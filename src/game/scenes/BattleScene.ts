@@ -148,7 +148,7 @@ export class BattleScene extends Phaser.Scene {
   private comboDecaySec = 0;
   private feverPct = 0;
   private feverActiveSec = 0;
-  private truckSpawnCooldown = 18;
+  private truckSpawnCooldown = 35;
   private hitstopMs = 0;
   private tapStrikeCooldown = 0;
 
@@ -1042,7 +1042,7 @@ export class BattleScene extends Phaser.Scene {
       dead: false,
       goldValue: stats.goldReward * 45,
       expValue: stats.expReward * 25,
-      diaValue: 5000,
+      diaValue: 1000 + Math.min(3000, Math.max(0, this.syncState.stage - 1) * 80),
     };
 
     this.units.push(truck);
@@ -1612,7 +1612,7 @@ export class BattleScene extends Phaser.Scene {
       if (!hasTruck) {
         this.truckSpawnCooldown -= rawDt;
         if (this.truckSpawnCooldown <= 0) {
-          this.truckSpawnCooldown = Phaser.Math.FloatBetween(26, 36);
+          this.truckSpawnCooldown = Phaser.Math.FloatBetween(42, 56);
           this.spawnBonusCashTruck();
         }
       }

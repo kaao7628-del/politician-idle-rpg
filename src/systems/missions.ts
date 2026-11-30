@@ -66,7 +66,7 @@ export function buildAttendanceReward(
   const G = getStageEnemyStats(Math.max(1, maxStage)).goldReward;
   switch (dayIndex) {
     case 1:
-      return { dia: 10000 };
+      return { dia: 5000 };
     case 2:
       return { dice: 3 };
     case 3:
@@ -74,7 +74,7 @@ export function buildAttendanceReward(
     case 4:
       return { dice: 5 };
     case 5:
-      return { gold: Math.floor(G * 600), dia: 30000 };
+      return { gold: Math.floor(G * 600), dia: 20000 };
     case 6:
       return { ingredients: { hanwoo: 2 }, dice: 5 };
     case 7: {

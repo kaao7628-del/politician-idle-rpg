@@ -84,11 +84,11 @@ export interface AttendanceDayDef {
 }
 
 export const ATTENDANCE_DAYS: AttendanceDayDef[] = [
-  { day: 1, label: '1일차', previewText: () => '특활비 10,000' },
+  { day: 1, label: '1일차', previewText: () => '특활비 5,000' },
   { day: 2, label: '2일차', previewText: () => '주사위 3' },
   { day: 3, label: '3일차', previewText: () => '소주·삼겹·김밥 각 3' },
   { day: 4, label: '4일차', previewText: () => '주사위 5' },
-  { day: 5, label: '5일차', previewText: () => '세비 대량 · 특활비 3만' },
+  { day: 5, label: '5일차', previewText: () => '세비 대량 · 특활비 2만' },
   { day: 6, label: '6일차', previewText: () => '한우 2 · 주사위 5' },
   {
     day: 7,

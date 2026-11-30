@@ -7,7 +7,7 @@ export const DAILY_CASH_STIPEND_WON = 150_000;
 export const DAILY_SPECIAL_FUND_LIMIT = 3;
 
 export function getDailySpecialFundAmount(maxStage: number): number {
-  return 12_000 + Math.max(0, maxStage - 1) * 600;
+  return 3_000 + Math.max(0, maxStage - 1) * 450;
 }
 
 export type PackageLimitType = 'PERMANENT' | 'MONTHLY' | 'DAILY' | 'ACCOUNT' | 'UNLIMITED';

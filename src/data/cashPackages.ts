@@ -1,7 +1,7 @@
 import { IngredientId, Rarity } from '../types/game';
 
-/** Daily virtual cash stipend automatically granted every calendar day on login (₩150,000). */
-export const DAILY_CASH_STIPEND_WON = 150_000;
+/** Daily virtual cash stipend automatically granted every calendar day on login (₩35,000). */
+export const DAILY_CASH_STIPEND_WON = 35_000;
 
 /** Daily free emergency special-activity-fund subsidy limit (replaces broken infinite 100k button). */
 export const DAILY_SPECIAL_FUND_LIMIT = 3;
@@ -9,6 +9,12 @@ export const DAILY_SPECIAL_FUND_LIMIT = 3;
 export function getDailySpecialFundAmount(maxStage: number): number {
   return 3_000 + Math.max(0, maxStage - 1) * 450;
 }
+
+/** 1~5 노란별 -> 6~10 붉은별 -> 11~15 달(🌙) 등급 각성 */
+export const MAX_HERO_STARS = 15;
+
+/** 유물 최대 강화 레벨 (Lv.1 ~ Lv.999 엔드게임 파밍) */
+export const MAX_RELIC_LEVEL = 999;
 
 export type PackageLimitType = 'PERMANENT' | 'MONTHLY' | 'DAILY' | 'ACCOUNT' | 'UNLIMITED';
 
@@ -45,11 +51,11 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     priceWon: 9_900,
     limitType: 'PERMANENT',
     maxPurchases: 1,
-    grantDia: 15_000,
+    grantDia: 5_000,
     perks: [
       '전투 3배속 영구 해금 & 자동 FEVER 발동',
       '세비 · 지지율 획득량 영구 +50%',
-      '구매 즉시 특활비 +15,000 지급',
+      '구매 즉시 특활비 +5,000 지급',
     ],
   },
   {
@@ -61,12 +67,12 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     priceWon: 14_900,
     limitType: 'PERMANENT',
     maxPurchases: 1,
-    grantDia: 20_000,
+    grantDia: 8_000,
     perks: [
       '오프라인 방치 최대 시간 +12시간 (최대 24시간)',
       '전투 및 방치 세비 · 지지율 획득 ×1.5배 증폭',
       '아군 전원 궁극기 쿨타임 영구 -10%',
-      '구매 즉시 특활비 +20,000 지급',
+      '구매 즉시 특활비 +8,000 지급',
     ],
   },
   {
@@ -78,11 +84,11 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     priceWon: 19_000,
     limitType: 'PERMANENT',
     maxPurchases: 1,
-    grantDia: 30_000,
+    grantDia: 10_000,
     perks: [
       '아군 전원 최종 피해량 영구 ×1.2배 (+20%)',
       '아군 전원 공격 속도 영구 +15%',
-      '구매 즉시 특활비 +30,000 지급',
+      '구매 즉시 특활비 +10,000 지급',
     ],
   },
   {
@@ -94,11 +100,11 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     priceWon: 55_000,
     limitType: 'PERMANENT',
     maxPurchases: 1,
-    grantDia: 80_000,
+    grantDia: 25_000,
     perks: [
       '아군 전원 최종 피해량 영구 ×2.0배 (+100%)',
       '보스 · 월드보스 대상 추가 피해 +35%',
-      '구매 즉시 특활비 +80,000 지급',
+      '구매 즉시 특활비 +25,000 지급',
     ],
   },
   {
@@ -109,50 +115,50 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     tone: 'gold',
     priceWon: 11_000,
     limitType: 'MONTHLY',
-    grantDia: 25_000,
-    grantDice: 15,
+    grantDia: 8_000,
+    grantDice: 10,
     perks: [
-      '구매 즉시 특활비 +25,000 · 주사위 +15 지급',
-      '30일간 매일 접속 시 특활비 +15,000 · 주사위 +10 자동 지급',
+      '구매 즉시 특활비 +8,000 · 주사위 +10 지급',
+      '30일간 매일 접속 시 특활비 +6,000 · 주사위 +5 자동 지급',
     ],
   },
   {
     id: 'pkg_mythic_starter',
     name: '신화 공천 스타터 패키지',
-    subtitle: '신화 16인 확정 영입 + 잠재력 주사위 폭탄',
+    subtitle: '신화 16인 확정 영입 + 잠재력 주사위 보급',
     badgeText: '계정 3회',
     tone: 'gold',
     priceWon: 33_000,
     limitType: 'ACCOUNT',
     maxPurchases: 3,
-    grantDia: 90_000,
-    grantDice: 50,
-    grantIngredients: { hanwoo: 3 },
+    grantDia: 20_000,
+    grantDice: 25,
+    grantIngredients: { hanwoo: 2 },
     guaranteedRarity: 'MYTHIC',
     perks: [
       '신화 등급 정치인 1명 즉시 확정 영입',
-      '특활비 +90,000 · 여론조사 주사위 +50',
-      '특등급 한우 회식 재료 +3개',
+      '특활비 +20,000 · 여론조사 주사위 +25',
+      '특등급 한우 회식 재료 +2개',
     ],
   },
   {
     id: 'pkg_transcendent_emperor',
     name: '여의도 초월 황제 트럭 패키지',
-    subtitle: '초월 4인방 확정 강림 + 종결급 성장 재화',
+    subtitle: '4일 후원금 적금 목표! 초월 4인방 확정 강림',
     badgeText: '일일 1회',
     tone: 'danger',
     priceWon: 119_000,
     limitType: 'DAILY',
     maxPurchases: 1,
-    grantDia: 250_000,
-    grantDice: 120,
-    grantPartyPoints: 5,
-    grantIngredients: { hanwoo: 5 },
+    grantDia: 45_000,
+    grantDice: 60,
+    grantPartyPoints: 3,
+    grantIngredients: { hanwoo: 3 },
     guaranteedRarity: 'TRANSCENDENT',
     perks: [
-      '초월 특전(세종·박정희·노무현·이순신) 1명 확정 강림!',
-      '특활비 +250,000 · 여론조사 주사위 +120',
-      '당헌 포인트 +5 · 특등급 한우 +5개',
+      '초월 등급(세종·박정희·노무현·이순신) 1명 확정 강림!',
+      '특활비 +45,000 · 여론조사 주사위 +60',
+      '당헌 포인트 +3 · 특등급 한우 +3개',
     ],
   },
   {
@@ -163,9 +169,9 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     tone: 'gold',
     priceWon: 15_000,
     limitType: 'UNLIMITED',
-    grantDia: 45_000,
-    grantDice: 15,
-    perks: ['특활비 +45,000 · 여론조사 주사위 +15 즉시 지급'],
+    grantDia: 9_000,
+    grantDice: 8,
+    perks: ['특활비 +9,000 · 여론조사 주사위 +8 즉시 지급'],
   },
 ];
 
@@ -184,12 +190,12 @@ export const SHARD_SOULSTONE_YIELD: Record<Rarity, number> = {
 };
 
 export function getBreakthroughCopyCost(curBreakthrough: number): number {
-  return 4 + Math.max(0, curBreakthrough) * 2;
+  return 6 + Math.max(0, curBreakthrough) * 3;
 }
 
-export const MAX_HERO_BREAKTHROUGH = 10;
+export const MAX_HERO_BREAKTHROUGH = 30;
 
-/** Total copies still required from `curBreakthrough` to reach `+10` MAX breakthrough. */
+/** Total copies still required from `curBreakthrough` to reach `+30` MAX breakthrough. */
 export function getRemainingBreakthroughCopies(curBreakthrough: number): number {
   let needed = 0;
   for (let b = Math.max(0, curBreakthrough); b < MAX_HERO_BREAKTHROUGH; b++) {
@@ -200,15 +206,15 @@ export function getRemainingBreakthroughCopies(curBreakthrough: number): number 
 
 /**
  * Safe overflow shard count eligible for SoulStone salvage:
- * reserves copies needed for ★10 Breakthrough (+1 ~ +10) so players never
- * accidentally destroy shards still needed to max out a ★10 hero.
+ * reserves copies needed for 🌙5 (15성) Breakthrough (+1 ~ +30) so players never
+ * accidentally destroy shards still needed to max out a hero.
  */
 export function getSalvageableShardCount(
   stars: number,
   breakthrough: number | undefined,
   copies: number
 ): number {
-  if (stars < 10 || copies <= 0) return 0;
+  if (stars < MAX_HERO_STARS || copies <= 0) return 0;
   const needed = getRemainingBreakthroughCopies(breakthrough || 0);
   return Math.max(0, copies - needed);
 }

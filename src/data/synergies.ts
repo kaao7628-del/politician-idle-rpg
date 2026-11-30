@@ -137,7 +137,7 @@ export const SYNERGIES: SynergyDef[] = [
     id: 'transcendent_four',
     name: '여의도 4대 초월',
     subtitle: '세종대왕 · 박정희 · 노무현 · 이순신 강림',
-    conditionText: '초월 특전 등급 영웅 3인 이상 편성',
+    conditionText: '초월 등급 영웅 3인 이상 편성',
     effectText: '최종 피해량 +45%, 공격력 +35%, 스킬 피해 +45%',
     color: 'from-yellow-300 via-amber-500 to-indigo-700',
     check: (heroes) => heroes.filter((h) => h.rarity === 'TRANSCENDENT').length >= 3,
@@ -147,7 +147,7 @@ export const SYNERGIES: SynergyDef[] = [
     id: 'yeouido_underdog_strike',
     name: '여의도 잡캐 총파업',
     subtitle: '알바·인턴·소시민이 멈추면 국회도 멈춘다!',
-    conditionText: '노말(N) 또는 레어(R) 등급 영웅 4인 이상 편성',
+    conditionText: '노말 또는 레어 등급 영웅 4인 이상 편성',
     effectText: '최종 피해량 +40%, 공격속도 +30%, 세비 획득 +50%',
     color: 'from-slate-500 via-sky-500 to-teal-500',
     check: (heroes) =>

@@ -13,8 +13,8 @@ import { sound } from '../utils/sound';
 export type BottomTabId = 'GROW' | 'HEROES' | 'DECK' | 'ADVENTURE' | 'SUMMON';
 
 export interface BottomNavProps {
-  activeTab: BottomTabId;
-  onChange: (tab: BottomTabId) => void;
+  activeTab: BottomTabId | null;
+  onChange: (tab: BottomTabId | null) => void;
 }
 
 const TABS: Array<{
@@ -80,7 +80,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChange }) => 
               onClick={() => {
                 haptic.tap();
                 sound.playClick();
-                onChange(tab.id);
+                onChange(active ? null : tab.id);
               }}
               className={`relative flex flex-col items-center justify-center min-h-tap transition-colors ${
                 active ? 'text-gold-200' : 'text-tx-lo active:text-tx-md'

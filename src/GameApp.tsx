@@ -36,6 +36,7 @@ import {
   BottomSheet,
   Button,
   ChevronRightIcon,
+  CloseIcon,
   OverlayHost,
   OverlayProvider,
   ScrollIcon,
@@ -149,10 +150,18 @@ const PatchHighlightSheet: React.FC<PatchHighlightSheetProps> = ({
   );
 };
 
+const DRAWER_TAB_TITLES: Record<BottomTabId, string> = {
+  GROW: '성장 · 당헌 특성',
+  HEROES: '정치인 · 도감 · 유물',
+  DECK: '10인 출전 덱 · 시너지',
+  ADVENTURE: '모험 · 던전 · 결투장',
+  SUMMON: '공천 소환 · 상점',
+};
+
 const GameShell: React.FC = () => {
   const { state, offlineReward, unlockAccess, saveNow } = useGame();
 
-  const [activeTab, setActiveTab] = useState<BottomTabId>('GROW');
+  const [activeTab, setActiveTab] = useState<BottomTabId | null>(null);
   const [upgradeSubTab, setUpgradeSubTab] = useState<UpgradeSubTab>('UPGRADE');
   const [upgradeNavNonce, setUpgradeNavNonce] = useState(0);
   const [adventureSubTab, setAdventureSubTab] = useState<AdventureSubTab>('DUNGEON');
@@ -341,6 +350,8 @@ const GameShell: React.FC = () => {
         else if (sub === 'ATTENDANCE') setAttendanceOpen(true);
         break;
       case 'BATTLE':
+        setActiveTab(null);
+        break;
       default:
         break;
     }
@@ -361,8 +372,8 @@ const GameShell: React.FC = () => {
     <div className="game-root w-full h-[100dvh] flex justify-center">
       {/* 9:16 Mobile Portrait Frame — ALL overlays/sheets render strictly inside here */}
       <div className="relative w-full max-w-[460px] h-full flex flex-col overflow-hidden border-x border-gold-700/45 bg-ink-950 shadow-[0_0_60px_rgba(0,0,0,0.92)]">
-        {/* TOP: Commercial 60FPS Phaser 3 Battle Arena (clamp 320px..460px, 50dvh) */}
-        <section className="relative shrink-0 h-[clamp(320px,50dvh,460px)] overflow-hidden bg-ink-950 border-b border-gold-700/70">
+        {/* TOP: Seven-Knights-Idle Style Panoramic 60FPS Phaser 3 Battle Arena (75~82% open by default!) */}
+        <section className="relative flex-1 min-h-[260px] overflow-hidden bg-ink-950 border-b border-gold-700/70 transition-all duration-200">
           <PhaserGame />
           <TopHud
             onOpenSettings={() => openSettings('MENU')}
@@ -385,32 +396,54 @@ const GameShell: React.FC = () => {
         {/* MID: Clickable Guide Quest Bar */}
         <GuideQuestBar onNavigate={navigateTo} />
 
-        {/* BOTTOM: 5-Tab Out-Game Growth Content */}
-        <main className="flex-1 min-h-0 overflow-hidden bg-ink-950">
-          {activeTab === 'GROW' && (
-            <UpgradeTab
-              key={`grow-${upgradeNavNonce}`}
-              initialSubTab={upgradeSubTab}
-            />
-          )}
-          {activeTab === 'HEROES' && <HeroesTab />}
-          {activeTab === 'DECK' && <DeckTab />}
-          {activeTab === 'ADVENTURE' && (
-            <AdventureTab
-              key={`adv-${adventureNavNonce}`}
-              initialSubTab={adventureSubTab}
-            />
-          )}
-          {activeTab === 'SUMMON' && (
-            <SummonTab
-              key={`summon-${summonNavNonce}`}
-              initialSubTab={summonSubTab}
-              onShowResults={(results, mode, autoLoop) =>
-                setSummonModalData({ results, mode, autoLoop })
-              }
-            />
-          )}
-        </main>
+        {/* COLLAPSIBLE BOTTOM DRAWER: Only mounts when a bottom tab is active */}
+        {activeTab !== null && (
+          <main className="shrink-0 h-[47dvh] max-h-[420px] min-h-[250px] flex flex-col overflow-hidden bg-ink-950 border-t border-gold-500/55 shadow-[0_-8px_24px_rgba(0,0,0,0.75)] z-20">
+            <div className="shrink-0 h-8 px-3 bg-gradient-to-r from-ink-900 via-ink-850 to-ink-900 border-b border-gold-700/45 flex items-center justify-between">
+              <span className="font-display text-cap text-gold-200 tracking-tight truncate">
+                {DRAWER_TAB_TITLES[activeTab]}
+              </span>
+              <button
+                type="button"
+                aria-label="하단 서랍 닫고 전장 넓게 보기"
+                onClick={() => {
+                  haptic.tap();
+                  setActiveTab(null);
+                }}
+                className="min-h-[32px] px-2 -mr-1 inline-flex items-center gap-1 text-cap font-bold text-tx-md hover:text-gold-200 active:scale-95 transition-transform"
+              >
+                <span>전장 확대</span>
+                <CloseIcon size={13} />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-hidden">
+              {activeTab === 'GROW' && (
+                <UpgradeTab
+                  key={`grow-${upgradeNavNonce}`}
+                  initialSubTab={upgradeSubTab}
+                />
+              )}
+              {activeTab === 'HEROES' && <HeroesTab />}
+              {activeTab === 'DECK' && <DeckTab />}
+              {activeTab === 'ADVENTURE' && (
+                <AdventureTab
+                  key={`adv-${adventureNavNonce}`}
+                  initialSubTab={adventureSubTab}
+                />
+              )}
+              {activeTab === 'SUMMON' && (
+                <SummonTab
+                  key={`summon-${summonNavNonce}`}
+                  initialSubTab={summonSubTab}
+                  onShowResults={(results, mode, autoLoop) =>
+                    setSummonModalData({ results, mode, autoLoop })
+                  }
+                />
+              )}
+            </div>
+          </main>
+        )}
 
         {/* Bottom 5-Tab Navigation */}
         <BottomNav activeTab={activeTab} onChange={setActiveTab} />

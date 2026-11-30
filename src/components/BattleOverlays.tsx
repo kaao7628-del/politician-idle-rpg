@@ -91,38 +91,35 @@ export const BattleOverlays: React.FC = () => {
         </div>
       )}
 
-      {/* 5. Mythic / Transcendent Ultimate Cut-In */}
+      {/* 5. Slim Top Semi-Transparent Ultimate Cut-In Toast (<=48px, z-15 below SideRails) */}
       {cutIn && (
         <div
-          style={{ top: 'calc(var(--hud-h, 88px) + 8px)' }}
-          className="absolute inset-x-2 z-30 pointer-events-none overflow-hidden"
+          style={{ top: 'calc(var(--hud-h, 88px) + 4px)' }}
+          className="absolute left-[64px] right-[64px] z-[15] pointer-events-none flex justify-center"
         >
           <div
-            className={`animate-cutin ui-frame ui-frame--ornate flex items-center gap-2.5 px-3 py-2 shadow-2xl ${
+            className={`animate-cutin w-full max-w-[276px] h-[44px] rounded-sm border backdrop-blur-sm flex items-center gap-2 px-2 py-1 shadow-lg ${
               cutIn.rarity === 'TRANSCENDENT'
-                ? 'bg-gradient-to-r from-gold-900/95 via-ink-850/95 to-patina-900/95 border-gold-200 shimmer-rainbow'
-                : 'ui-frame--danger bg-gradient-to-r from-dan-700/95 via-ink-900/95 to-gold-900/95 border-gold-400 shimmer-gold'
+                ? 'bg-ink-950/68 border-gold-300/80'
+                : 'bg-ink-950/68 border-dan-400/75'
             }`}
           >
             <div
               data-rarity={cutIn.rarity}
-              className="rarity-frame w-14 h-14 shrink-0 overflow-hidden"
+              className="rarity-frame w-8 h-8 rounded-xs shrink-0 overflow-hidden"
             >
-              <HeroAvatar heroId={cutIn.heroId} className="w-14 h-14" />
+              <HeroAvatar heroId={cutIn.heroId} className="w-8 h-8" />
             </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <span className="text-badge px-1.5 py-0.5 rounded-xs bg-gold-400 text-ink-950">
-                  {RARITY_META[cutIn.rarity].label} 궁극기
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="text-[9px] font-extrabold px-1 py-[1px] rounded-xs bg-gold-400/90 text-ink-950 shrink-0">
+                  {RARITY_META[cutIn.rarity].label}
                 </span>
-                <span className="text-body font-extrabold text-tx-hi truncate">
-                  {cutIn.heroName}
+                <span className="text-[11px] font-extrabold text-gold-100 truncate">
+                  {cutIn.heroName} · 〈{cutIn.skillName}〉
                 </span>
               </div>
-              <div className="font-display text-title text-gold-200 truncate mt-0.5">
-                〈{cutIn.skillName}〉
-              </div>
-              <div className="text-cap font-semibold text-paper-100/95 line-clamp-1">
+              <div className="text-[9.5px] font-medium text-paper-100/85 truncate mt-0.5">
                 “{cutIn.quote}”
               </div>
             </div>

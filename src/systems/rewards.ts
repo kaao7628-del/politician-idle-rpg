@@ -78,7 +78,35 @@ export function getBulkUpgradeCost(
 }
 
 export function getHeroAscendRequirement(stars: number): number {
-  return Math.max(1, stars + 1) * 2;
+  if (stars < 5) {
+    // ★1 ~ ★5 노란별: 2, 4, 6, 8, 10
+    return Math.max(1, stars + 1) * 2;
+  }
+  if (stars < 10) {
+    // ★6 ~ ★10 붉은별: 14, 18, 22, 26, 30
+    return 14 + (stars - 5) * 4;
+  }
+  // 🌙1 ~ 🌙5 달 등급 (11 ~ 15성): 40, 60, 80, 100, 120
+  return 40 + (stars - 10) * 20;
+}
+
+export function getHeroStarMultiplier(stars: number): number {
+  if (stars <= 10) {
+    return 1 + Math.max(0, stars) * 0.45;
+  }
+  // 달 등급(11~15성) 구간은 단계당 +0.90배 급상승!
+  return 1 + 10 * 0.45 + (stars - 10) * 0.9;
+}
+
+export function formatHeroStarText(stars: number): string {
+  if (stars <= 0) return '★0';
+  if (stars <= 5) return `★${stars}`;
+  if (stars <= 10) return `붉은★${stars - 5}`;
+  return `🌙${stars - 10}`;
+}
+
+export function getRelicUpgradeRequirement(level: number): number {
+  return Math.min(30, 2 + Math.floor(Math.max(1, level) / 3));
 }
 
 export function getHeroLevelUpCost(level: number): number {

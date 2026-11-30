@@ -92,10 +92,10 @@ export const SideRailRight: React.FC = () => {
       className="absolute right-1 z-20 flex flex-col gap-0.5 pointer-events-auto"
     >
       <IconButton
-        icon={<AutoIcon size={17} />}
-        ariaLabel={state.autoBoss ? '자동 보스 도전 켜짐' : '자동 보스 도전 꺼짐'}
-        label="자동"
-        tone={state.autoBoss ? 'patina' : 'default'}
+        icon={<AutoIcon size={16} />}
+        ariaLabel={state.autoBoss ? '자동 진군(보스 자동 돌파) 켜짐' : '자동 진군 꺼짐'}
+        label="자동진군"
+        tone={state.autoBoss ? 'gold' : 'default'}
         active={state.autoBoss}
         onClick={toggleAutoBoss}
       />

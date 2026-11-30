@@ -373,15 +373,13 @@ export const SummonModal: React.FC<SummonModalProps> = ({
             </div>
           )}
 
-          {/* 6-Column Card Grid (fits 30 pulls crisply with >=10px typography) */}
+          {/* 5-Column Full-Name Card Grid (zero ... truncation, 2-line wrap) */}
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden game-scroll py-2.5">
             <div
               className={`grid gap-1.5 ${
                 orderedResults.length === 1
-                  ? 'grid-cols-1 max-w-[132px] mx-auto'
-                  : orderedResults.length <= 10
-                    ? 'grid-cols-5'
-                    : 'grid-cols-6'
+                  ? 'grid-cols-1 max-w-[140px] mx-auto'
+                  : 'grid-cols-5'
               }`}
             >
               {orderedResults.map((item, idx) => {
@@ -392,13 +390,12 @@ export const SummonModal: React.FC<SummonModalProps> = ({
                   item.rarity === 'MYTHIC' ||
                   item.rarity === 'TRANSCENDENT';
                 const isInspected = inspectedIdx === idx;
-                const showName = isHigh || orderedResults.length <= 10;
 
                 if (!revealed) {
                   return (
                     <div
                       key={`back_${idx}`}
-                      className="aspect-square rounded-sm border border-gold-700/60 bg-ink-950 flex items-center justify-center"
+                      className="aspect-[4/5] rounded-sm border border-gold-700/60 bg-ink-950 flex items-center justify-center"
                     >
                       <EnvelopeIcon size={20} className="opacity-55" />
                     </div>
@@ -414,7 +411,7 @@ export const SummonModal: React.FC<SummonModalProps> = ({
                       setInspectedIdx((prev) => (prev === idx ? null : idx));
                     }}
                     data-rarity={item.rarity}
-                    className={`rarity-frame relative aspect-square p-0.5 flex flex-col items-center justify-center overflow-hidden transition-transform active:scale-95 ${
+                    className={`rarity-frame relative aspect-[4/5] p-0.5 flex flex-col items-center justify-between overflow-hidden transition-transform active:scale-95 ${
                       item.rarity === 'TRANSCENDENT'
                         ? 'shimmer-rainbow'
                         : isHigh
@@ -423,33 +420,31 @@ export const SummonModal: React.FC<SummonModalProps> = ({
                     } ${isInspected ? 'ring-2 ring-gold-200' : ''}`}
                   >
                     {item.isNew && (
-                      <span className="absolute top-0 left-0 px-1 rounded-br-xs bg-dan-500 text-tx-hi text-badge leading-tight z-10">
+                      <span className="absolute top-0 left-0 px-1 rounded-br-xs bg-dan-500 text-tx-hi text-[8.5px] font-extrabold leading-tight z-10">
                         NEW
                       </span>
                     )}
 
                     <span
-                      className={`absolute top-0 right-0.5 text-badge leading-tight z-10 ${meta.textColor}`}
+                      className={`absolute top-0 right-0.5 px-0.5 rounded-bl-xs bg-ink-950/80 text-[8.5px] font-extrabold leading-tight z-10 ${meta.textColor}`}
                     >
-                      {meta.short}
+                      {meta.label}
                     </span>
 
                     {item.kind === 'HERO' ? (
                       <HeroAvatar
                         heroId={item.id}
-                        className="w-full h-full pt-3 pb-2.5 px-1"
+                        className="w-full flex-1 min-h-0 pt-3 pb-0.5 px-0.5"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center">
-                        {renderRelicSvg(RELIC_MAP[item.id], 26)}
+                      <div className="w-full flex-1 min-h-0 flex items-center justify-center pt-2">
+                        {renderRelicSvg(RELIC_MAP[item.id], 24)}
                       </div>
                     )}
 
-                    {showName && (
-                      <span className="absolute inset-x-0 bottom-0 bg-ink-950/90 px-0.5 text-badge text-tx-hi truncate text-center leading-tight">
-                        {item.name}
-                      </span>
-                    )}
+                    <span className="w-full bg-ink-950/92 px-0.5 py-[2px] text-[9.5px] font-bold text-tx-hi break-keep line-clamp-2 text-center leading-[1.12] shrink-0">
+                      {item.name}
+                    </span>
                   </button>
                 );
               })}
@@ -458,20 +453,20 @@ export const SummonModal: React.FC<SummonModalProps> = ({
 
           {/* Selected Card Inspection Strip */}
           {inspectedItem && (
-            <div className="shrink-0 ui-slot px-2.5 py-1.5 mb-2 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
+            <div className="shrink-0 ui-slot px-2.5 py-2 mb-2 flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <span
                     className={`text-badge ${RARITY_META[inspectedItem.rarity].textColor}`}
                   >
                     [{RARITY_META[inspectedItem.rarity].label}]
                   </span>
-                  <span className="text-body font-extrabold text-tx-hi truncate">
+                  <span className="text-body font-extrabold text-tx-hi break-keep">
                     {inspectedItem.name}
                   </span>
                 </div>
                 {inspectedItem.quote && (
-                  <p className="text-cap text-tx-lo truncate">
+                  <p className="text-cap text-gold-100/90 break-keep leading-snug mt-0.5">
                     “{inspectedItem.quote}”
                   </p>
                 )}

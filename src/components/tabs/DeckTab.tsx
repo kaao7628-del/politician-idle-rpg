@@ -336,11 +336,23 @@ export const DeckTab: React.FC = () => {
                   {owned.stars > 0 && (
                     <span
                       className={`absolute top-0.5 right-0.5 inline-flex items-center text-badge num leading-none ${
-                        owned.stars > 5 ? 'text-dan-300' : 'text-gold-300'
+                        owned.stars > 10
+                          ? 'text-sky-300'
+                          : owned.stars > 5
+                            ? 'text-dan-300'
+                            : 'text-gold-300'
                       }`}
                     >
-                      <StarIcon size={9} crimson={owned.stars > 5} />
-                      {owned.stars}
+                      <StarIcon
+                        size={9}
+                        crimson={owned.stars > 5 && owned.stars <= 10}
+                        moon={owned.stars > 10}
+                      />
+                      {owned.stars > 10
+                        ? owned.stars - 10
+                        : owned.stars > 5
+                          ? owned.stars - 5
+                          : owned.stars}
                     </span>
                   )}
                   {(owned.breakthrough || 0) > 0 && (
@@ -622,9 +634,25 @@ export const DeckTab: React.FC = () => {
                             {RARITY_META[hero.rarity].short}
                           </span>
                           {owned && owned.stars > 0 && (
-                            <span className="inline-flex items-center gap-0.5 num text-gold-300">
-                              <StarIcon size={9} crimson={owned.stars > 5} />
-                              {owned.stars}
+                            <span
+                              className={`inline-flex items-center gap-0.5 num ${
+                                owned.stars > 10
+                                  ? 'text-sky-300'
+                                  : owned.stars > 5
+                                    ? 'text-dan-300'
+                                    : 'text-gold-300'
+                              }`}
+                            >
+                              <StarIcon
+                                size={9}
+                                crimson={owned.stars > 5 && owned.stars <= 10}
+                                moon={owned.stars > 10}
+                              />
+                              {owned.stars > 10
+                                ? owned.stars - 10
+                                : owned.stars > 5
+                                  ? owned.stars - 5
+                                  : owned.stars}
                               {owned.breakthrough ? `+${owned.breakthrough}` : ''}
                             </span>
                           )}
@@ -633,7 +661,7 @@ export const DeckTab: React.FC = () => {
                     </div>
 
                     <span
-                      className={`text-cap font-bold text-center truncate w-full mt-0.5 leading-tight ${
+                      className={`text-[10.5px] font-bold text-center break-keep line-clamp-2 w-full mt-0.5 leading-[1.15] ${
                         isDispatched ? 'text-tx-lo' : 'text-tx-hi'
                       }`}
                     >

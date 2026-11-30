@@ -71,8 +71,8 @@ export function rolloverDaily(
   return {
     ...state,
     cashWon: (state.cashWon ?? 0) + (grantDailyCash ? DAILY_CASH_STIPEND_WON : 0),
-    diamonds: state.diamonds + (hasMonthlyPass ? 15_000 : 0),
-    pollDice: state.pollDice + (hasMonthlyPass ? 10 : 0),
+    diamonds: state.diamonds + (hasMonthlyPass ? 6_000 : 0),
+    pollDice: state.pollDice + (hasMonthlyPass ? 5 : 0),
     monthlyPassDaysLeft: hasMonthlyPass
       ? Math.max(0, (state.monthlyPassDaysLeft || 0) - 1)
       : state.monthlyPassDaysLeft || 0,

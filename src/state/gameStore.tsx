@@ -16,6 +16,8 @@ import {
   getDailySpecialFundAmount,
   getSalvageableShardCount,
   MAX_HERO_BREAKTHROUGH,
+  MAX_HERO_STARS,
+  MAX_RELIC_LEVEL,
   SHARD_SHOP_ITEMS,
   SHARD_SOULSTONE_YIELD,
 } from '../data/cashPackages';
@@ -108,11 +110,14 @@ import {
 } from '../systems/potential';
 import {
   applyRewardBundle,
+  formatHeroStarText,
   formatRewardSummary,
   getBulkHeroLevelUpCost,
   getBulkUpgradeCost,
   getHeroAscendRequirement,
   getHeroLevelUpCost,
+  getHeroStarMultiplier,
+  getRelicUpgradeRequirement,
   getUpgradeCost,
   getUpgradeMaxLevel,
   mergeRewardBundles,
@@ -148,10 +153,13 @@ import {
 import { sound } from '../utils/sound';
 
 export {
+  formatHeroStarText,
   getBulkHeroLevelUpCost,
   getBulkUpgradeCost,
   getHeroAscendRequirement,
   getHeroLevelUpCost,
+  getHeroStarMultiplier,
+  getRelicUpgradeRequirement,
   getUpgradeCost,
   getUpgradeMaxLevel,
 };
@@ -304,15 +312,15 @@ export const GUIDE_QUESTS: GuideQuest[] = [
     rewardGold: 20000,
   },
   {
-    title: '소환 레벨 Lv.7(신화 해금) 도달',
-    target: 7,
+    title: '소환 레벨 Lv.8(신화 해금) 도달',
+    target: 8,
     progress: (s) => s.summonLevel,
     rewardDia: 20000,
     rewardGold: 50000,
   },
   {
-    title: '소환 레벨 Lv.10(초월 4인방 해금) 도달',
-    target: 10,
+    title: '소환 레벨 Lv.12(초월 4인방 해금) 도달',
+    target: 12,
     progress: (s) => s.summonLevel,
     rewardDia: 35000,
     rewardGold: 100000,
@@ -662,7 +670,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const pot = owned.potential ?? state.heroPotentials[def.id];
       const P = computePotentialBonuses(pot);
       const levelMult = 1 + (owned.level - 1) * 0.18;
-      const starMult = (1 + owned.stars * 0.45) * (1 + (owned.breakthrough || 0) * 0.3);
+      const starMult = getHeroStarMultiplier(owned.stars) * (1 + (owned.breakthrough || 0) * 0.3);
 
       const atk = Math.floor(
         def.baseAtk * levelMult * starMult * globalAtkMult * (1 + P.atkPct / 100)
@@ -1383,13 +1391,13 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const ascendHero = useCallback((heroId: string): boolean => {
     const cur = stateRef.current;
     const hero = cur.ownedHeroes[heroId];
-    if (!hero || hero.stars >= 10) return false;
+    if (!hero || hero.stars >= MAX_HERO_STARS) return false;
     const req = getHeroAscendRequirement(hero.stars);
     if (hero.copies < req) return false;
 
     setState((prev) => {
       const h = prev.ownedHeroes[heroId];
-      if (!h || h.stars >= 10) return prev;
+      if (!h || h.stars >= MAX_HERO_STARS) return prev;
       const r = getHeroAscendRequirement(h.stars);
       if (h.copies < r) return prev;
       return {
@@ -1400,7 +1408,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
       };
     });
-    sound.playSummonFanfare(true, false);
+    sound.playSummonFanfare(true, hero.stars + 1 > 10);
     vibrate([30, 40, 60]);
     return true;
   }, []);
@@ -1411,7 +1419,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     for (const oh of Object.values(cur.ownedHeroes)) {
       let stars = oh.stars;
       let copies = oh.copies;
-      while (stars < 10) {
+      while (stars < MAX_HERO_STARS) {
         const req = getHeroAscendRequirement(stars);
         if (copies < req) break;
         copies -= req;
@@ -1426,7 +1434,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let changed = 0;
       for (const id of Object.keys(nextOwned)) {
         const h = { ...nextOwned[id] };
-        while (h.stars < 10) {
+        while (h.stars < MAX_HERO_STARS) {
           const req = getHeroAscendRequirement(h.stars);
           if (h.copies < req) break;
           h.copies -= req;
@@ -1493,7 +1501,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             (def.baseAtk * 4 + def.baseHp * 0.4) *
             RARITY_META[def.rarity].powerMult *
             (1 + oh.level * 0.18) *
-            (1 + oh.stars * 0.45) *
+            getHeroStarMultiplier(oh.stars) *
             (1 + (oh.breakthrough || 0) * 0.3);
           return { id: oh.id, score };
         })
@@ -1612,7 +1620,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const results: SummonPullResult[] = [];
       const nextRelics = { ...cur.ownedRelics };
-      const lvForRelic = Math.max(4, cur.summonLevel);
+      const lvForRelic = Math.max(5, cur.summonLevel);
 
       for (let i = 0; i < count; i++) {
         const rarity = rollRarity(lvForRelic);
@@ -1625,17 +1633,15 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           nextRelics[picked.id] = { id: picked.id, level: 1, copies: 0 };
         } else {
           const curR = nextRelics[picked.id];
-          const nextCopies = curR.copies + 1;
-          const req = curR.level + 1;
-          if (nextCopies >= req) {
-            nextRelics[picked.id] = {
-              id: picked.id,
-              level: curR.level + 1,
-              copies: nextCopies - req,
-            };
-          } else {
-            nextRelics[picked.id] = { ...curR, copies: nextCopies };
+          let lv = curR.level;
+          let copies = curR.copies + 1;
+          while (lv < MAX_RELIC_LEVEL) {
+            const req = getRelicUpgradeRequirement(lv);
+            if (copies < req) break;
+            copies -= req;
+            lv += 1;
           }
+          nextRelics[picked.id] = { id: picked.id, level: lv, copies };
         }
         results.push({
           kind: 'RELIC',
@@ -1717,7 +1723,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       if ((cur.cashWon || 0) < pkg.priceWon) {
         vibrate([12, 30, 12]);
-        showToast('정치 후원금이 부족합니다. (매일 첫 접속 시 +150,000원 지급)');
+        showToast('정치 후원금이 부족합니다. (매일 첫 접속 시 +35,000원 지급)');
         return null;
       }
 
@@ -1792,7 +1798,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (heroId: string): boolean => {
       const cur = stateRef.current;
       const hero = cur.ownedHeroes[heroId];
-      if (!hero || hero.stars < 10) return false;
+      if (!hero || hero.stars < MAX_HERO_STARS) return false;
       const curBt = hero.breakthrough || 0;
       if (curBt >= MAX_HERO_BREAKTHROUGH) return false;
       const req = getBreakthroughCopyCost(curBt);
@@ -1800,7 +1806,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setState((prev) => {
         const h = prev.ownedHeroes[heroId];
-        if (!h || h.stars < 10) return prev;
+        if (!h || h.stars < MAX_HERO_STARS) return prev;
         const bt = h.breakthrough || 0;
         if (bt >= MAX_HERO_BREAKTHROUGH) return prev;
         const r = getBreakthroughCopyCost(bt);
@@ -1834,7 +1840,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         totalGained += salvageable * SHARD_SOULSTONE_YIELD[def.rarity];
       }
       if (totalGained <= 0) {
-        showToast('정산 가능한 초과 조각이 없습니다. (★10 돌파 +10 이후 잉여분만 정산)');
+        showToast('정산 가능한 초과 조각이 없습니다. (🌙5 달 등급 · 돌파 +30 이후 잉여분만 정산)');
         return 0;
       }
 

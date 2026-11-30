@@ -154,8 +154,11 @@ export class BattleScene extends Phaser.Scene {
 
   // Throttlers
   private hudEmitAcc = 0;
-  private bubbleTimer = 3.2;
+  private bubbleTimer = 1.6;
   private activeBubbleCount = 0;
+  private activeBubblePositions: Array<{ x: number; y: number }> = [];
+  private activeDamageTextCount = 0;
+  private lastHitExcuseMs = 0;
   private spawnTimer = 0;
   private cutInCooldown = 0;
   private modeTransitioning = false;
@@ -225,16 +228,16 @@ export class BattleScene extends Phaser.Scene {
     this.createSharedVfxTextures();
     this.buildArenaBackground();
 
-    this.unitLayer = this.add.layer();
-    this.vfxLayer = this.add.layer();
-    this.bubbleLayer = this.add.layer();
+    this.unitLayer = this.add.layer().setDepth(100);
+    this.vfxLayer = this.add.layer().setDepth(2000);
+    this.bubbleLayer = this.add.layer().setDepth(6000);
 
     this.generateFallbackMonsterTextures();
     this.texturesReady = true;
 
     // Interactive Tap-to-Slam Golden Gavel anywhere on the battlefield!
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (pointer.worldY < this.viewH * 0.25) return; // Ignore clicks on top HUD
+      if (pointer.worldY < 90 || pointer.worldX < 64 || pointer.worldX > this.viewW - 64) return;
       this.triggerTapGavelStrike(pointer.worldX, pointer.worldY);
     });
 
@@ -244,6 +247,12 @@ export class BattleScene extends Phaser.Scene {
     this.scale.on('resize', () => {
       this.syncHiDpiCamera();
       this.layoutArenaBackground();
+      const b = this.getArenaBounds();
+      for (const u of this.units) {
+        if (u.dead || u.isTruck) continue;
+        u.container.x = Phaser.Math.Clamp(u.container.x, b.minX, b.maxX);
+        u.container.y = Phaser.Math.Clamp(u.container.y, b.minY, b.maxY);
+      }
     });
   }
 
@@ -591,14 +600,15 @@ export class BattleScene extends Phaser.Scene {
     });
 
     const slamText = this.add
-      .text(x, y - 22, '🔨 땅!', {
+      .text(x + Phaser.Math.Between(-10, 10), y - 18, '🔨 땅!', {
         fontFamily: '"Black Han Sans", "Noto Sans KR", sans-serif',
-        fontSize: '18px',
+        fontSize: '13px',
         color: '#fef08a',
         stroke: '#7c2d12',
-        strokeThickness: 5,
+        strokeThickness: 3.5,
       })
       .setResolution(this.dpr)
+      .setAlpha(0.78)
       .setOrigin(0.5);
     this.vfxLayer.add(slamText);
     this.tweens.add({
@@ -658,12 +668,41 @@ export class BattleScene extends Phaser.Scene {
   private getArenaBounds() {
     const w = this.viewW;
     const h = this.viewH;
+    const minY = Math.max(106, h * 0.24);
+    const maxY = Math.max(minY + 64, h - 104);
     return {
-      minX: 58,
-      maxX: w - 48,
-      minY: h * 0.37,
-      maxY: h * 0.68,
+      minX: 68,
+      maxX: Math.max(204, w - 68),
+      minY,
+      maxY,
     };
+  }
+
+  private getRoleCombatRange(role: CombatHeroConfig['def']['role'], rawRange: number): number {
+    switch (role) {
+      case 'TANK':
+        return Phaser.Math.Clamp(rawRange, 44, 58);
+      case 'MELEE':
+        return Phaser.Math.Clamp(Math.max(82, rawRange), 82, 98);
+      case 'RANGED':
+        return Phaser.Math.Clamp(Math.max(158, rawRange), 158, 192);
+      case 'SUPPORT':
+        return Phaser.Math.Clamp(Math.max(178, rawRange), 178, 212);
+    }
+  }
+
+  private getAllyHomeX(role: CombatHeroConfig['def']['role'], bounds: { minX: number; maxX: number }): number {
+    const spanX = Math.max(120, bounds.maxX - bounds.minX);
+    switch (role) {
+      case 'SUPPORT':
+        return bounds.minX + Math.min(20, spanX * 0.06);
+      case 'RANGED':
+        return bounds.minX + Math.min(54, spanX * 0.17);
+      case 'MELEE':
+        return bounds.minX + Math.min(98, spanX * 0.30);
+      case 'TANK':
+        return bounds.minX + Math.min(138, spanX * 0.42);
+    }
   }
 
   private rebuildAllies() {
@@ -672,25 +711,28 @@ export class BattleScene extends Phaser.Scene {
     if (!this.syncState || this.syncState.heroes.length === 0) return;
 
     const bounds = this.getArenaBounds();
-    const spanY = bounds.maxY - bounds.minY;
+    const spanY = Math.max(48, bounds.maxY - bounds.minY - 16);
     const roleRank = { TANK: 0, MELEE: 1, RANGED: 2, SUPPORT: 3 };
     const ordered = [...this.syncState.heroes].sort(
       (a, b) => roleRank[a.def.role] - roleRank[b.def.role]
     );
 
-    ordered.forEach((cfg, idx) => {
-      const col =
-        cfg.def.role === 'TANK'
-          ? 2.1
-          : cfg.def.role === 'MELEE'
-            ? 1.45
-            : cfg.def.role === 'RANGED'
-              ? 0.72
-              : 0.3;
-      const x = Math.min(this.viewW * 0.41, 60 + col * 42 + (idx % 2) * 12);
-      const y = bounds.minY + ((idx + 0.5) / Math.max(1, ordered.length)) * spanY;
-      this.spawnHeroUnit(cfg, 'ALLY', x, y);
-    });
+    // Group by role so each tactical line fans vertically across the courtyard
+    const byRole = new Map<CombatHeroConfig['def']['role'], CombatHeroConfig[]>();
+    for (const cfg of ordered) {
+      const list = byRole.get(cfg.def.role) || [];
+      list.push(cfg);
+      byRole.set(cfg.def.role, list);
+    }
+
+    for (const [role, group] of byRole.entries()) {
+      const baseX = this.getAllyHomeX(role, bounds);
+      group.forEach((cfg, idx) => {
+        const x = Phaser.Math.Clamp(baseX + (idx % 2) * 12, bounds.minX, bounds.maxX - 40);
+        const y = bounds.minY + 8 + ((idx + 0.5) / Math.max(1, group.length)) * spanY;
+        this.spawnHeroUnit(cfg, 'ALLY', x, y);
+      });
+    }
   }
 
   private refreshAllyStatsInPlace() {
@@ -719,6 +761,7 @@ export class BattleScene extends Phaser.Scene {
         u.maxHp = next.maxHp;
         u.hp = Math.min(u.maxHp, Math.max(1, u.maxHp * hpRatio));
         u.def = next.defStat;
+        u.range = this.getRoleCombatRange(next.def.role, next.def.attackRange);
         u.critRate = next.critRate;
         u.critDmg = next.critDmg;
         u.attackSpeed = next.def.attackSpeed * next.aspdMult;
@@ -821,7 +864,7 @@ export class BattleScene extends Phaser.Scene {
       hp: isClone ? cfg.maxHp * 0.45 : cfg.maxHp,
       atk: isClone ? cfg.atk * 0.55 : cfg.atk,
       def: cfg.defStat,
-      range: cfg.def.attackRange,
+      range: this.getRoleCombatRange(cfg.def.role, cfg.def.attackRange),
       attackSpeed: cfg.def.attackSpeed * cfg.aspdMult,
       moveSpeed: cfg.def.moveSpeed,
       critRate: cfg.critRate,
@@ -1076,8 +1119,9 @@ export class BattleScene extends Phaser.Scene {
           ? biomeIdx % NORMAL_MONSTERS.length
           : Math.floor(Math.random() * NORMAL_MONSTERS.length);
       const tpl = NORMAL_MONSTERS[poolIdx];
-      const x = this.viewW - 34 - Math.random() * 68;
-      const y = Phaser.Math.FloatBetween(bounds.minY + 12, bounds.maxY - 12);
+      const minEnemyX = Math.min(bounds.maxX - 30, Math.max(bounds.minX + 130, this.viewW * 0.62));
+      const x = Phaser.Math.FloatBetween(minEnemyX, bounds.maxX - 4);
+      const y = Phaser.Math.FloatBetween(bounds.minY + 10, bounds.maxY - 10);
       this.spawnMonsterUnit(tpl, this.syncState.stage, x, y);
     }
   }
@@ -1102,10 +1146,12 @@ export class BattleScene extends Phaser.Scene {
     this.cameras.main.shake(280, 0.011);
 
     const bounds = this.getArenaBounds();
+    const bossX = Math.min(bounds.maxX - 18, this.viewW * 0.72);
+    const guardX = Math.min(bounds.maxX - 6, this.viewW * 0.79);
     this.spawnMonsterUnit(
       bossTpl,
       this.syncState.stage,
-      this.viewW * 0.78,
+      bossX,
       (bounds.minY + bounds.maxY) * 0.5
     );
     for (let i = 0; i < 2; i++) {
@@ -1113,7 +1159,7 @@ export class BattleScene extends Phaser.Scene {
       this.spawnMonsterUnit(
         tpl,
         this.syncState.stage,
-        this.viewW * 0.86,
+        guardX,
         bounds.minY + (i === 0 ? 22 : bounds.maxY - bounds.minY - 22)
       );
     }
@@ -1134,18 +1180,20 @@ export class BattleScene extends Phaser.Scene {
 
     const bounds = this.getArenaBounds();
     const cy = (bounds.minY + bounds.maxY) * 0.5;
+    const bossX = Math.min(bounds.maxX - 18, this.viewW * 0.72);
+    const guardX = Math.min(bounds.maxX - 6, this.viewW * 0.79);
 
     if (mode === 'TOWER') {
       const floor = this.syncState.towerFloor;
       const bossTpl = STAGE_BOSSES[(floor - 1) % STAGE_BOSSES.length];
       this.activeBossName = `본회의장 ${floor}층 · ${bossTpl.name}`;
-      this.spawnMonsterUnit(bossTpl, floor + 2, this.viewW * 0.78, cy, 1.15, 1.1);
+      this.spawnMonsterUnit(bossTpl, floor + 2, bossX, cy, 1.15, 1.1);
       for (let i = 0; i < 3; i++) {
         const m = NORMAL_MONSTERS[i % NORMAL_MONSTERS.length];
         this.spawnMonsterUnit(
           m,
           floor + 1,
-          this.viewW * 0.86,
+          guardX,
           bounds.minY + 18 + i * ((bounds.maxY - bounds.minY - 36) / 2)
         );
       }
@@ -1159,7 +1207,7 @@ export class BattleScene extends Phaser.Scene {
       const bossTpl = DUNGEON_BOSSES[key];
       const lv = Math.max(2, this.syncState.stage);
       this.activeBossName = bossTpl.name;
-      this.spawnMonsterUnit(bossTpl, lv, this.viewW * 0.77, cy);
+      this.spawnMonsterUnit(bossTpl, lv, bossX, cy);
       EventBus.emit<BossWarningEvent>(EVT.BOSS_WARNING, {
         bossName: bossTpl.name,
         warningText:
@@ -1218,8 +1266,12 @@ export class BattleScene extends Phaser.Scene {
         evasionPct: 5,
       };
       const col = def.role === 'TANK' ? 2 : def.role === 'MELEE' ? 1.4 : def.role === 'RANGED' ? 0.65 : 0.25;
-      const x = Math.max(this.viewW * 0.64, this.viewW - 44 - col * 48 - (idx % 2) * 14);
-      const y = bounds.minY + ((idx + 0.5) / Math.max(1, deckToSpawn.length)) * spanY;
+      const x = Phaser.Math.Clamp(
+        bounds.maxX - 10 - col * 38 - (idx % 2) * 12,
+        Math.max(bounds.minX + 130, this.viewW * 0.56),
+        bounds.maxX - 6
+      );
+      const y = bounds.minY + 8 + ((idx + 0.5) / Math.max(1, deckToSpawn.length)) * Math.max(48, spanY - 16);
       this.spawnHeroUnit(cfg, 'ENEMY', x, y);
     });
 
@@ -1633,15 +1685,15 @@ export class BattleScene extends Phaser.Scene {
       u.container.setDepth(100 + Math.floor(u.container.y));
     }
 
-    // Speech bubbles ticker
+    // Speech bubbles ticker (frequent spicy political satire banter!)
     this.bubbleTimer -= rawDt;
     if (this.bubbleTimer <= 0 && allies.length > 0) {
-      this.bubbleTimer = Phaser.Math.FloatBetween(2.4, 3.8);
+      this.bubbleTimer = Phaser.Math.FloatBetween(1.65, 2.75);
       const speaker = allies[Math.floor(Math.random() * allies.length)];
       if (speaker && speaker.heroConfig && !speaker.isClone) {
         const lines = getCharacterDialogues(speaker.heroConfig.def.id, speaker.heroConfig.variant).battleLines;
         const line = lines[Math.floor(Math.random() * lines.length)];
-        if (line) this.showSpeechBubble(speaker, line, false);
+        if (line) this.showSpeechBubble(speaker, line, 'ATTACK');
       }
     }
 
@@ -1907,26 +1959,69 @@ export class BattleScene extends Phaser.Scene {
       }
     }
 
+    const bounds = this.getArenaBounds();
+
+    // Always-on Boids Separation (prevents 10v6 / 10v10 single-point dogpiles even while attacking!)
+    let sepX = 0;
+    let sepY = 0;
+    for (const ally of allies) {
+      if (ally === u) continue;
+      let adx = u.container.x - ally.container.x;
+      let ady = u.container.y - ally.container.y;
+      if (Math.abs(adx) < 0.5 && Math.abs(ady) < 0.5) {
+        adx = (u.uid > ally.uid ? 1 : -1) * 2;
+        ady = (u.uid > ally.uid ? 1 : -1) * 3;
+      }
+      const ad = Math.hypot(adx, ady);
+      if (ad > 0.05 && ad < 42) {
+        const push = (42 - ad) / 42;
+        sepX += (adx / ad) * push * 58;
+        sepY += (ady / ad) * push * 92; // Stronger Y separation fans squads into readable vertical ranks!
+      }
+    }
+    for (const foe of opponents) {
+      if (foe.isTruck) continue;
+      const fdx = u.container.x - foe.container.x;
+      const fdy = u.container.y - foe.container.y;
+      const fd = Math.hypot(fdx, fdy);
+      if (fd > 0.05 && fd < 32) {
+        const push = (32 - fd) / 32;
+        sepX += (fdx / fd) * push * 64;
+        sepY += (fdy / fd) * push * 48;
+      }
+    }
+
+    // Gentle formation anchor so frontline skirmish stays near courtyard center, never pinned into left corner!
+    let anchorVx = 0;
+    if (u.team === 'ALLY' && u.isHero && u.heroConfig) {
+      const role = u.heroConfig.def.role;
+      const homeX = this.getAllyHomeX(role, bounds);
+      if (u.container.x < homeX - 18) {
+        anchorVx = Math.min(48, (homeX - u.container.x) * 1.15);
+      } else if ((role === 'RANGED' || role === 'SUPPORT') && dist < u.range * 0.55 && dx > 0) {
+        anchorVx = -42; // Backliners step back cleanly behind tanks!
+      }
+    } else if (u.team === 'ENEMY' && !u.isBoss && !u.isWorldBoss) {
+      const frontlineStopX = bounds.minX + 96;
+      if (u.container.x < frontlineStopX && opponents.some((a) => a.heroConfig?.def.role === 'TANK' || a.heroConfig?.def.role === 'MELEE')) {
+        anchorVx = (frontlineStopX - u.container.x) * 1.8;
+      }
+    }
+
     if (dist > u.range) {
       const nx = dx / Math.max(1, dist);
       const ny = dy / Math.max(1, dist);
 
-      let sepX = 0;
-      let sepY = 0;
-      for (const ally of allies) {
-        if (ally === u) continue;
-        const adx = u.container.x - ally.container.x;
-        const ady = u.container.y - ally.container.y;
-        const ad = Math.hypot(adx, ady);
-        if (ad > 0.1 && ad < 38) {
-          sepX += (adx / ad) * (38 - ad) * 1.5;
-          sepY += (ady / ad) * (38 - ad) * 1.5;
-        }
-      }
-
-      const bounds = this.getArenaBounds();
-      u.container.x = Phaser.Math.Clamp(u.container.x + (nx * u.moveSpeed + sepX) * dt, bounds.minX, bounds.maxX);
-      u.container.y = Phaser.Math.Clamp(u.container.y + (ny * u.moveSpeed + sepY) * dt, bounds.minY, bounds.maxY);
+      u.container.x = Phaser.Math.Clamp(
+        u.container.x + (nx * u.moveSpeed + sepX + anchorVx) * dt,
+        bounds.minX,
+        bounds.maxX
+      );
+      u.container.y = Phaser.Math.Clamp(
+        u.container.y + (ny * u.moveSpeed + sepY) * dt,
+        bounds.minY,
+        bounds.maxY
+      );
 
       // Elastic Seven-Knights-Idle bouncy squash & stretch gallop!
       u.wobblePhase += dt * 13;
@@ -1940,6 +2035,18 @@ export class BattleScene extends Phaser.Scene {
         this.spawnAfterimage(u);
       }
     } else {
+      // Even while attacking in range, apply soft separation & formation anchor so units never stack!
+      u.container.x = Phaser.Math.Clamp(
+        u.container.x + (sepX * 0.65 + anchorVx * 0.75) * dt,
+        bounds.minX,
+        bounds.maxX
+      );
+      u.container.y = Phaser.Math.Clamp(
+        u.container.y + sepY * 0.75 * dt,
+        bounds.minY,
+        bounds.maxY
+      );
+
       u.wobblePhase += dt * 5.5;
       const breath = Math.sin(u.wobblePhase) * 0.035;
       u.sprite.setAngle(0);
@@ -2067,7 +2174,7 @@ export class BattleScene extends Phaser.Scene {
           : def.dualForm.antiUltName || skill.name
         : skill.name;
 
-    this.showSpeechBubble(caster, `⚡ ${activeSkillName}!`, true);
+    this.showSpeechBubble(caster, dialogues.ultLine || `⚡ ${activeSkillName}!`, 'SKILL');
 
     if (
       caster.team === 'ALLY' &&
@@ -2461,6 +2568,30 @@ export class BattleScene extends Phaser.Scene {
 
     this.flashUnitOnHit(target);
 
+    if (
+      target.team === 'ALLY' &&
+      target.isHero &&
+      !target.isClone &&
+      this.time.now - this.lastHitExcuseMs > 2600 &&
+      Math.random() < 0.22
+    ) {
+      this.lastHitExcuseMs = this.time.now;
+      const EXCUSE_LINES = [
+        '기억이 전혀 나지 않습니다!',
+        '이건 명백한 정치 탄압입니다!',
+        '유감입니다만 사퇴는 안 합니다!',
+        '실무진의 단순 착오였습니다!',
+        '제 유체이탈 화법 못 보셨나요?!',
+        '청문회 위증이라니, 오해입니다!',
+        '특활비 영수증은 기밀입니다!',
+        '재택근무 중인데 왜 때려요?!',
+        '국민 눈높이에서 반사하겠습니다!',
+        '법적·도의적 책임은... 검토 중!',
+      ];
+      const excuse = EXCUSE_LINES[Math.floor(Math.random() * EXCUSE_LINES.length)];
+      this.showSpeechBubble(target, excuse, 'HIT');
+    }
+
     this.spawnDamageNumber(target.container.x, target.container.y - 28, dmg, isCrit, isSkill);
     this.spawnBurstParticles(target.container.x, target.container.y - 8, 0xfde047, 7);
 
@@ -2530,6 +2661,30 @@ export class BattleScene extends Phaser.Scene {
     }
 
     this.flashUnitOnHit(target);
+
+    if (
+      target.team === 'ALLY' &&
+      target.isHero &&
+      !target.isClone &&
+      this.time.now - this.lastHitExcuseMs > 2600 &&
+      Math.random() < 0.22
+    ) {
+      this.lastHitExcuseMs = this.time.now;
+      const EXCUSE_LINES = [
+        '기억이 전혀 나지 않습니다!',
+        '이건 명백한 정치 탄압입니다!',
+        '유감입니다만 사퇴는 안 합니다!',
+        '실무진의 단순 착오였습니다!',
+        '제 유체이탈 화법 못 보셨나요?!',
+        '청문회 위증이라니, 오해입니다!',
+        '특활비 영수증은 기밀입니다!',
+        '재택근무 중인데 왜 때려요?!',
+        '국민 눈높이에서 반사하겠습니다!',
+        '법적·도의적 책임은... 검토 중!',
+      ];
+      const excuse = EXCUSE_LINES[Math.floor(Math.random() * EXCUSE_LINES.length)];
+      this.showSpeechBubble(target, excuse, 'HIT');
+    }
 
     if (attacker.team === 'ALLY') {
       this.comboCount += 1;
@@ -2680,31 +2835,41 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private spawnDamageNumber(x: number, y: number, dmg: number, isCrit: boolean, isSkill: boolean) {
-    const jitterX = Phaser.Math.Between(-20, 20);
+    if (!isCrit && !isSkill && this.activeDamageTextCount >= 14) return;
+    this.activeDamageTextCount += 1;
+
+    const jitterX = Phaser.Math.Between(-28, 28);
+    const jitterY = Phaser.Math.Between(-14, 10);
     const label = isCrit ? `${formatNum(dmg)}!` : formatNum(dmg);
-    const color = isCrit ? (isSkill ? '#fb7185' : '#fde047') : '#ffffff';
-    const fontSize = isCrit ? (isSkill ? '21px' : '17px') : '12.5px';
+    const color = isCrit ? (isSkill ? '#fb7185' : '#fde047') : '#e2e8f0';
+    // 30% smaller, semi-transparent typography so combat formations & satire speech bubbles shine!
+    const fontSize = isCrit ? (isSkill ? '14.5px' : '12px') : '9px';
+    const startAlpha = isCrit ? (isSkill ? 0.82 : 0.72) : 0.56;
 
     const text = this.add
-      .text(x + jitterX, y, label, {
+      .text(x + jitterX, y + jitterY, label, {
         fontFamily: '"Black Han Sans", "Noto Sans KR", sans-serif',
         fontSize,
         color,
         stroke: '#020617',
-        strokeThickness: isCrit ? 5 : 3.5,
+        strokeThickness: isCrit ? 3 : 2,
       })
       .setResolution(this.dpr)
+      .setAlpha(startAlpha)
       .setOrigin(0.5);
     this.vfxLayer.add(text);
 
     this.tweens.add({
       targets: text,
-      y: y - (isCrit ? 48 : 30),
-      scale: isCrit ? 1.32 : 1.0,
-      alpha: { from: 1, to: 0 },
-      duration: isCrit ? 720 : 520,
+      y: y + jitterY - (isCrit ? 34 : 22),
+      scale: isCrit ? 1.16 : 0.96,
+      alpha: 0,
+      duration: isCrit ? 620 : 440,
       ease: 'Cubic.easeOut',
-      onComplete: () => text.destroy(),
+      onComplete: () => {
+        this.activeDamageTextCount = Math.max(0, this.activeDamageTextCount - 1);
+        text.destroy();
+      },
     });
   }
 
@@ -2767,39 +2932,88 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
-  private showSpeechBubble(unit: CombatUnit, message: string, isSkill: boolean) {
+  private showSpeechBubble(
+    unit: CombatUnit,
+    message: string,
+    kind: 'ATTACK' | 'SKILL' | 'HIT' = 'ATTACK'
+  ) {
     if (unit.dead) return;
-    if (!isSkill && this.activeBubbleCount >= 1) return;
-    if (this.activeBubbleCount >= 2) return;
+    const isSkill = kind === 'SKILL';
+    const isHit = kind === 'HIT';
+    if (!isSkill && this.activeBubbleCount >= 2) return;
+    if (this.activeBubbleCount >= 3) return;
+
+    const x = Phaser.Math.Clamp(unit.container.x, 96, Math.max(120, this.viewW - 96));
+    let y = Math.max(102, unit.container.y - 56);
+
+    // Avoid overlapping with another active speech bubble
+    for (const pos of this.activeBubblePositions) {
+      if (Math.abs(pos.x - x) < 96 && Math.abs(pos.y - y) < 34) {
+        if (!isSkill) return;
+        y = Math.max(96, pos.y - 36);
+      }
+    }
 
     this.activeBubbleCount += 1;
-    const x = Phaser.Math.Clamp(unit.container.x, 78, this.viewW - 78);
-    const y = Math.max(58, unit.container.y - 54);
+    const posRecord = { x, y };
+    this.activeBubblePositions.push(posRecord);
 
-    const bubble = this.add
-      .text(x, y, message, {
+    const textObj = this.add
+      .text(0, 0, message, {
         fontFamily: '"Noto Sans KR", sans-serif',
-        fontSize: isSkill ? '10.5px' : '9.5px',
+        fontSize: isSkill ? '11px' : '10.5px',
         fontStyle: 'bold',
-        color: isSkill ? '#fef08a' : '#f8fafc',
-        backgroundColor: isSkill ? 'rgba(127, 29, 29, 0.92)' : 'rgba(15, 23, 42, 0.86)',
-        padding: { x: 7, y: 3 },
-        wordWrap: { width: 146 },
+        color: isSkill ? '#fef08a' : isHit ? '#fecdd3' : '#fffbeb',
+        wordWrap: { width: 158 },
         align: 'center',
       })
       .setResolution(this.dpr)
       .setOrigin(0.5);
-    this.bubbleLayer.add(bubble);
+
+    const padX = 8;
+    const padY = 4.5;
+    const bw = Math.max(54, textObj.width + padX * 2);
+    const bh = Math.max(22, textObj.height + padY * 2);
+    const bgFill = isSkill ? 0x450a0a : isHit ? 0x3b0724 : 0x090d16;
+    const borderCol = isSkill ? 0xfacc15 : isHit ? 0xfb7185 : 0xe9c46a;
+
+    const bg = this.add.graphics();
+    bg.fillStyle(bgFill, 0.94);
+    bg.lineStyle(1.6, borderCol, 0.95);
+    bg.fillRoundedRect(-bw / 2, -bh / 2, bw, bh, 6);
+    bg.strokeRoundedRect(-bw / 2, -bh / 2, bw, bh, 6);
+
+    // Comic speech pointer tail pointing down toward speaker
+    const tailOffsetX = Phaser.Math.Clamp(unit.container.x - x, -bw / 2 + 10, bw / 2 - 10);
+    bg.fillStyle(bgFill, 0.94);
+    bg.fillTriangle(tailOffsetX - 5, bh / 2 - 1, tailOffsetX + 5, bh / 2 - 1, tailOffsetX, bh / 2 + 6);
+    bg.lineStyle(1.5, borderCol, 0.95);
+    bg.lineBetween(tailOffsetX - 5, bh / 2, tailOffsetX, bh / 2 + 6);
+    bg.lineBetween(tailOffsetX + 5, bh / 2, tailOffsetX, bh / 2 + 6);
+
+    const bubbleContainer = this.add.container(x, y, [bg, textObj]).setScale(0.88);
+    this.bubbleLayer.add(bubbleContainer);
 
     this.tweens.add({
-      targets: bubble,
-      y: y - 14,
-      alpha: { from: 1, to: 0 },
-      delay: isSkill ? 780 : 1050,
-      duration: 360,
+      targets: bubbleContainer,
+      scale: 1,
+      y: y - 5,
+      duration: 150,
+      ease: 'Back.easeOut',
       onComplete: () => {
-        this.activeBubbleCount = Math.max(0, this.activeBubbleCount - 1);
-        bubble.destroy();
+        this.tweens.add({
+          targets: bubbleContainer,
+          y: y - 16,
+          alpha: 0,
+          delay: isSkill ? 1150 : 1350,
+          duration: 320,
+          onComplete: () => {
+            this.activeBubbleCount = Math.max(0, this.activeBubbleCount - 1);
+            const idx = this.activeBubblePositions.indexOf(posRecord);
+            if (idx >= 0) this.activeBubblePositions.splice(idx, 1);
+            bubbleContainer.destroy();
+          },
+        });
       },
     });
   }

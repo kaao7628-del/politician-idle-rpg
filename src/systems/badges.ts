@@ -1,4 +1,8 @@
-import { getBreakthroughCopyCost, MAX_HERO_BREAKTHROUGH } from '../data/cashPackages';
+import {
+  getBreakthroughCopyCost,
+  MAX_HERO_BREAKTHROUGH,
+  MAX_HERO_STARS,
+} from '../data/cashPackages';
 import { DISH_MAX_ACTIVE, DISH_UNLOCK_STAGE } from '../data/dishes';
 import { TRAIT_UNLOCK_STAGE } from '../data/traits';
 import { GameState, StatUpgrades } from '../types/game';
@@ -55,10 +59,10 @@ export function selectBadges(s: GameState, now: number = Date.now()): BadgeSumma
   // HEROES: ascendable or breakthrough-ready hero count
   let ascendable = 0;
   for (const oh of Object.values(s.ownedHeroes)) {
-    if (oh.stars < 10 && oh.copies >= getHeroAscendRequirement(oh.stars)) {
+    if (oh.stars < MAX_HERO_STARS && oh.copies >= getHeroAscendRequirement(oh.stars)) {
       ascendable += 1;
     } else if (
-      oh.stars >= 10 &&
+      oh.stars >= MAX_HERO_STARS &&
       (oh.breakthrough || 0) < MAX_HERO_BREAKTHROUGH &&
       oh.copies >= getBreakthroughCopyCost(oh.breakthrough || 0)
     ) {

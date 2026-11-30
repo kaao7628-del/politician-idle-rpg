@@ -239,7 +239,7 @@ export const TopHud: React.FC<TopHudProps> = ({
                 }
               }}
               className="ui-slot w-[84px] h-[22px] px-1.5 flex items-center gap-0.5 border border-amber-500/70 active:scale-95 transition-transform"
-              title="정치 후원금 캐시 (매일 +150,000원 지급 · 패키지 상점)"
+              title="정치 후원금 캐시 (매일 +35,000원 지급 · 패키지 상점)"
             >
               <span className="text-[10px] font-extrabold text-gold-300 leading-none shrink-0">
                 ₩

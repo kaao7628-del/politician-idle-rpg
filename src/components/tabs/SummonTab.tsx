@@ -207,7 +207,7 @@ export const SummonTab: React.FC<SummonTabProps> = ({
                   소환 Lv.{prog.level}/{MAX_SUMMON_LEVEL}
                 </TitlePlate>
                 <span className="font-display text-title text-gold-100 truncate">
-                  공천 소환 제단
+                  여의도 공천·국감 증인 소환
                 </span>
               </div>
 

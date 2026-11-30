@@ -102,12 +102,14 @@ export const SkillDock: React.FC = () => {
                 : 'bg-ink-900 border-ink-600 text-tx-lo'
             }`}
           >
-            <AutoIcon
-              size={12}
+            <SparkleIcon
+              size={11}
               className={state.autoSkill ? 'text-patina-300' : 'text-tx-lo'}
             />
-            <span className="text-[10px] font-extrabold tracking-tighter leading-none mt-0.5">
+            <span className="text-[8.5px] font-extrabold tracking-tighter leading-[1.02] text-center mt-0.5">
               자동
+              <br />
+              스킬
             </span>
           </span>
         </button>

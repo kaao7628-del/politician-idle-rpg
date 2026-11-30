@@ -4,14 +4,19 @@ import {
   getBreakthroughCopyCost,
   getSalvageableShardCount,
   MAX_HERO_BREAKTHROUGH,
+  MAX_HERO_STARS,
+  MAX_RELIC_LEVEL,
   SHARD_SOULSTONE_YIELD,
 } from '../../data/cashPackages';
 import { getEffectLabel } from '../../data/effectLabels';
 import { RELICS } from '../../data/relics';
 import { haptic, useHoldRepeat } from '../../hooks/useHoldRepeat';
 import {
+  formatHeroStarText,
   getBulkHeroLevelUpCost,
   getHeroAscendRequirement,
+  getHeroStarMultiplier,
+  getRelicUpgradeRequirement,
   useGame,
 } from '../../state/gameStore';
 import { getDispatchedHeroIds } from '../../systems/expedition';
@@ -128,12 +133,13 @@ const StarStrip: React.FC<{ stars: number; size?: number }> = ({ stars, size = 1
   if (stars <= 0) {
     return <span className="text-badge text-tx-lo">미승급</span>;
   }
-  const crimson = stars > 5;
-  const count = crimson ? stars - 5 : stars;
+  const moon = stars > 10;
+  const crimson = !moon && stars > 5;
+  const count = moon ? stars - 10 : crimson ? stars - 5 : stars;
   return (
-    <span className="inline-flex items-center gap-0.5" aria-label={`${stars}성`}>
+    <span className="inline-flex items-center gap-0.5" aria-label={formatHeroStarText(stars)}>
       {Array.from({ length: count }).map((_, i) => (
-        <StarIcon key={i} size={size} filled crimson={crimson} />
+        <StarIcon key={i} size={size} filled crimson={crimson} moon={moon} />
       ))}
     </span>
   );
@@ -254,8 +260,8 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
         case 'ASCENDABLE':
           return Boolean(
             owned &&
-              ((owned.stars < 10 && owned.copies >= getHeroAscendRequirement(owned.stars)) ||
-                (owned.stars >= 10 &&
+              ((owned.stars < MAX_HERO_STARS && owned.copies >= getHeroAscendRequirement(owned.stars)) ||
+                (owned.stars >= MAX_HERO_STARS &&
                   (owned.breakthrough || 0) < MAX_HERO_BREAKTHROUGH &&
                   owned.copies >= getBreakthroughCopyCost(owned.breakthrough || 0)))
           );
@@ -278,7 +284,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
   const batchAscendCount = useMemo(
     () =>
       Object.values(state.ownedHeroes).filter(
-        (h) => h.stars < 10 && h.copies >= getHeroAscendRequirement(h.stars)
+        (h) => h.stars < MAX_HERO_STARS && h.copies >= getHeroAscendRequirement(h.stars)
       ).length,
     [state.ownedHeroes]
   );
@@ -287,8 +293,8 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
     () =>
       Object.values(state.ownedHeroes).filter(
         (h) =>
-          (h.stars < 10 && h.copies >= getHeroAscendRequirement(h.stars)) ||
-          (h.stars >= 10 &&
+          (h.stars < MAX_HERO_STARS && h.copies >= getHeroAscendRequirement(h.stars)) ||
+          (h.stars >= MAX_HERO_STARS &&
             (h.breakthrough || 0) < MAX_HERO_BREAKTHROUGH &&
             h.copies >= getBreakthroughCopyCost(h.breakthrough || 0))
       ).length,
@@ -473,7 +479,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                   const isDispatched = dispatchedSet.has(hero.id);
                   const curBt = owned?.breakthrough || 0;
                   const reqCopies = owned
-                    ? owned.stars < 10
+                    ? owned.stars < MAX_HERO_STARS
                       ? getHeroAscendRequirement(owned.stars)
                       : curBt < MAX_HERO_BREAKTHROUGH
                         ? getBreakthroughCopyCost(curBt)
@@ -481,8 +487,8 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                     : 0;
                   const canAscend = Boolean(
                     owned &&
-                      ((owned.stars < 10 && owned.copies >= reqCopies) ||
-                        (owned.stars >= 10 && curBt < MAX_HERO_BREAKTHROUGH && owned.copies >= reqCopies))
+                      ((owned.stars < MAX_HERO_STARS && owned.copies >= reqCopies) ||
+                        (owned.stars >= MAX_HERO_STARS && curBt < MAX_HERO_BREAKTHROUGH && owned.copies >= reqCopies))
                   );
                   const copyPct = owned
                     ? reqCopies > 0
@@ -539,11 +545,23 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                           {owned && owned.stars > 0 && (
                             <span
                               className={`inline-flex items-center gap-0.5 text-badge num leading-none ${
-                                owned.stars > 5 ? 'text-dan-300' : 'text-gold-300'
+                                owned.stars > 10
+                                  ? 'text-sky-300'
+                                  : owned.stars > 5
+                                    ? 'text-dan-300'
+                                    : 'text-gold-300'
                               }`}
                             >
-                              <StarIcon size={10} crimson={owned.stars > 5} />
-                              {owned.stars}
+                              <StarIcon
+                                size={10}
+                                crimson={owned.stars > 5 && owned.stars <= 10}
+                                moon={owned.stars > 10}
+                              />
+                              {owned.stars > 10
+                                ? owned.stars - 10
+                                : owned.stars > 5
+                                  ? owned.stars - 5
+                                  : owned.stars}
                               {curBt > 0 ? `+${curBt}` : ''}
                             </span>
                           )}
@@ -560,9 +578,9 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                         />
                       </div>
 
-                      {/* Hero Name (11px cap, >=10px) */}
+                      {/* Hero Name (2-line wrap without ... punchline truncation) */}
                       <span
-                        className={`text-cap font-bold text-center truncate w-full mt-0.5 leading-tight ${
+                        className={`text-[10.5px] font-bold text-center break-keep line-clamp-2 w-full mt-0.5 leading-[1.15] ${
                           owned ? 'text-tx-hi' : 'text-tx-lo'
                         }`}
                       >
@@ -647,10 +665,22 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                   </div>
                   <div className="shrink-0 text-right">
                     {owned ? (
-                      <div className="inline-flex items-center gap-0.5 text-cap num text-gold-300">
-                        <StarIcon size={12} crimson={owned.stars > 5} />
+                      <div
+                        className={`inline-flex items-center gap-0.5 text-cap num ${
+                          owned.stars > 10
+                            ? 'text-sky-300'
+                            : owned.stars > 5
+                              ? 'text-dan-300'
+                              : 'text-gold-300'
+                        }`}
+                      >
+                        <StarIcon
+                          size={12}
+                          crimson={owned.stars > 5 && owned.stars <= 10}
+                          moon={owned.stars > 10}
+                        />
                         <span>
-                          {owned.stars}
+                          {formatHeroStarText(owned.stars)}
                           {owned.breakthrough ? `+${owned.breakthrough}` : ''}
                         </span>
                       </div>
@@ -709,10 +739,16 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                         {relic.name}
                       </span>
                       {owned && (
-                        <span className="text-badge num text-gold-300">Lv.{owned.level}</span>
+                        <span className="text-badge num text-gold-300">
+                          Lv.{owned.level}/{MAX_RELIC_LEVEL}
+                        </span>
                       )}
                     </div>
-                    <p className="text-cap text-tx-lo truncate mt-0.5">{relic.flavorText}</p>
+                    <p className="text-cap text-tx-lo truncate mt-0.5">
+                      {owned && owned.level < MAX_RELIC_LEVEL
+                        ? `다음 강화 조각 ${owned.copies}/${getRelicUpgradeRequirement(owned.level)} · ${relic.flavorText}`
+                        : relic.flavorText}
+                    </p>
                   </div>
                 </div>
                 <div className="shrink-0 text-right">
@@ -836,7 +872,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                         )}
                         <span className="text-badge num text-tx-lo">
                           조각 {selectedOwned.copies} /{' '}
-                          {selectedOwned.stars >= 10
+                          {selectedOwned.stars >= MAX_HERO_STARS
                             ? (selectedOwned.breakthrough || 0) >= MAX_HERO_BREAKTHROUGH
                               ? 'MAX'
                               : getBreakthroughCopyCost(selectedOwned.breakthrough || 0)
@@ -1089,41 +1125,43 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                         </div>
                       </div>
 
-                      {/* Star Ascension Card with Next ★ Preview */}
+                      {/* Star Ascension Card with Next ★/🌙 Preview (노란별 1~5 -> 붉은별 6~10 -> 달 등급 11~15) */}
                       {(() => {
-                        const isMaxStar = selectedOwned.stars >= 10;
+                        const isMaxStar = selectedOwned.stars >= MAX_HERO_STARS;
                         const req = getHeroAscendRequirement(selectedOwned.stars);
                         const canAscend = !isMaxStar && selectedOwned.copies >= req;
                         const pct = isMaxStar
                           ? 100
                           : Math.min(100, (selectedOwned.copies / Math.max(1, req)) * 100);
-                        const curMult = 1 + selectedOwned.stars * 0.45;
-                        const nextMult = 1 + (selectedOwned.stars + 1) * 0.45;
+                        const curMult = getHeroStarMultiplier(selectedOwned.stars);
+                        const nextMult = getHeroStarMultiplier(selectedOwned.stars + 1);
                         const unlockHint =
                           selectedOwned.stars === 0
                             ? '★1 승급 시 잠재력 1번 슬롯 해금'
                             : selectedOwned.stars === 2
                               ? '★3 승급 시 잠재력 2번 슬롯 해금'
                               : selectedOwned.stars === 4
-                                ? '★5 승급 시 잠재력 3번 슬롯 해금'
-                                : null;
+                                ? '★5 승급 시 잠재력 3번 슬롯 해금 (다음 단계부터 붉은별!)'
+                                : selectedOwned.stars === 9
+                                  ? '다음 승급 시 🌙 달 등급 각성 진입!'
+                                  : null;
 
                         return (
                           <div className="ui-frame ui-frame--ornate p-3 space-y-2.5">
                             <div className="flex items-center justify-between">
                               <span className="font-display text-label text-gold-200">
-                                별 초월 승급
+                                성급 초월 (노란별 → 붉은별 → 달🌙)
                               </span>
                               <span className="text-cap num text-gold-300">
                                 {isMaxStar
-                                  ? '최대 초월 ★10'
+                                  ? '최대 달 각성 🌙5'
                                   : `조각 ${selectedOwned.copies} / ${req}`}
                               </span>
                             </div>
 
                             <div className="ui-bar h-2.5">
                               <div
-                                className="ui-bar__fill bg-gradient-to-r from-gold-500 via-gold-300 to-gold-100"
+                                className="ui-bar__fill bg-gradient-to-r from-gold-500 via-gold-300 to-sky-300"
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
@@ -1132,7 +1170,8 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                               <div className="ui-slot px-2.5 py-2 space-y-1">
                                 <div className="flex items-center justify-between text-cap">
                                   <span className="text-tx-lo">
-                                    ★{selectedOwned.stars} → ★{selectedOwned.stars + 1} 효과
+                                    {formatHeroStarText(selectedOwned.stars)} →{' '}
+                                    {formatHeroStarText(selectedOwned.stars + 1)} 효과
                                   </span>
                                   <span className="num text-patina-300">
                                     공·체 ×{curMult.toFixed(2)} → ×{nextMult.toFixed(2)}
@@ -1149,10 +1188,18 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                               fullWidth
                               hapticTap
                               disabled={!canAscend}
-                              leftIcon={<StarIcon size={16} crimson={selectedOwned.stars >= 5} />}
+                              leftIcon={
+                                <StarIcon
+                                  size={16}
+                                  crimson={selectedOwned.stars >= 5 && selectedOwned.stars < 10}
+                                  moon={selectedOwned.stars >= 10}
+                                />
+                              }
                               onClick={() => ascendHero(selectedDef.id)}
                             >
-                              {isMaxStar ? '최대 초월 ★10 완료' : '별 초월 승급'}
+                              {isMaxStar
+                                ? '최대 달 각성 🌙5 완료'
+                                : `${formatHeroStarText(selectedOwned.stars + 1)} 초월 승급`}
                             </Button>
 
                             {isMaxStar && (() => {

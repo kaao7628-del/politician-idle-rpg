@@ -273,23 +273,41 @@ export const FlameIcon: React.FC<GameIconProps> = ({ size = 18, className, ...re
   </svg>
 );
 
-/** 별 (승급 ★1~5 금 / ★6~10 붉은 금) */
+/** 별·달 (승급 ★1~5 황금별 / ★6~10 붉은별 / 🌙11~15 달 등급) */
 export const StarIcon: React.FC<
-  GameIconProps & { filled?: boolean; crimson?: boolean }
-> = ({ size = 16, filled = true, crimson = false, className, ...rest }) => (
-  <svg {...baseProps(size, className)} {...rest}>
-    <path
-      d="M12 2.4l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.2l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9L12 2.4z"
-      fill={filled ? (crimson ? '#e3604f' : '#f2c94c') : 'transparent'}
-      stroke={filled ? (crimson ? '#f7e2a1' : '#7a5909') : '#525b6e'}
-      strokeWidth="1.4"
-      strokeLinejoin="round"
-    />
-    {filled && (
-      <path d="M12 4.8l1.6 3.5 3.6.6-2.5 2.4" stroke="#fff6d6" strokeWidth="1" strokeLinecap="round" opacity="0.7" />
-    )}
-  </svg>
-);
+  GameIconProps & { filled?: boolean; crimson?: boolean; moon?: boolean }
+> = ({ size = 16, filled = true, crimson = false, moon = false, className, ...rest }) => {
+  if (moon) {
+    return (
+      <svg {...baseProps(size, className)} {...rest}>
+        <path
+          d="M15.6 3.2A8.8 8.8 0 1 0 20.8 16.4 7.1 7.1 0 0 1 15.6 3.2z"
+          fill={filled ? '#38bdf8' : 'transparent'}
+          stroke={filled ? '#fef08a' : '#525b6e'}
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+        {filled && (
+          <circle cx="16.8" cy="7.2" r="1.7" fill="#fef08a" />
+        )}
+      </svg>
+    );
+  }
+  return (
+    <svg {...baseProps(size, className)} {...rest}>
+      <path
+        d="M12 2.4l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.2l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9L12 2.4z"
+        fill={filled ? (crimson ? '#e3604f' : '#f2c94c') : 'transparent'}
+        stroke={filled ? (crimson ? '#f7e2a1' : '#7a5909') : '#525b6e'}
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      {filled && (
+        <path d="M12 4.8l1.6 3.5 3.6.6-2.5 2.4" stroke="#fff6d6" strokeWidth="1" strokeLinecap="round" opacity="0.7" />
+      )}
+    </svg>
+  );
+};
 
 /** 자물쇠 (잠재력 잠금 / 당헌 미해금) */
 export const LockIcon: React.FC<GameIconProps & { unlocked?: boolean }> = ({

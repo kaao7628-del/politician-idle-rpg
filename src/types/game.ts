@@ -530,7 +530,7 @@ export const RARITY_META: Record<
 > = {
   NORMAL: {
     label: '노말',
-    short: 'N',
+    short: '노말',
     textColor: 'text-slate-300',
     borderColor: 'border-slate-500',
     bgGrad: 'from-slate-700 to-slate-900',
@@ -540,7 +540,7 @@ export const RARITY_META: Record<
   },
   RARE: {
     label: '레어',
-    short: 'R',
+    short: '레어',
     textColor: 'text-sky-300',
     borderColor: 'border-sky-400',
     bgGrad: 'from-sky-800 to-slate-900',
@@ -550,7 +550,7 @@ export const RARITY_META: Record<
   },
   EPIC: {
     label: '에픽',
-    short: 'SR',
+    short: '에픽',
     textColor: 'text-purple-300',
     borderColor: 'border-purple-400',
     bgGrad: 'from-purple-800 to-slate-950',
@@ -559,8 +559,8 @@ export const RARITY_META: Record<
     powerMult: 2.15,
   },
   LEGEND: {
-    label: '레전드',
-    short: 'SSR',
+    label: '전설',
+    short: '전설',
     textColor: 'text-amber-300',
     borderColor: 'border-amber-400',
     bgGrad: 'from-amber-700 via-orange-900 to-slate-950',
@@ -570,7 +570,7 @@ export const RARITY_META: Record<
   },
   MYTHIC: {
     label: '신화',
-    short: 'UR',
+    short: '신화',
     textColor: 'text-rose-300',
     borderColor: 'border-rose-400',
     bgGrad: 'from-rose-700 via-red-900 to-amber-950',
@@ -579,8 +579,8 @@ export const RARITY_META: Record<
     powerMult: 5.5,
   },
   TRANSCENDENT: {
-    label: '초월 특전',
-    short: 'EX',
+    label: '초월',
+    short: '초월',
     textColor: 'text-yellow-200',
     borderColor: 'border-yellow-300',
     bgGrad: 'from-yellow-500 via-amber-600 to-indigo-900',

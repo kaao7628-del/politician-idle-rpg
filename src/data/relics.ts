@@ -37,7 +37,7 @@ export const RELICS: RelicDef[] = [
   {
     id: 'immunity_clause',
     name: '불체포 특권 조항',
-    subtitle: '레전드 방탄 법안',
+    subtitle: '전설 방탄 법안',
     rarity: 'LEGEND',
     icon: '🛡️',
     statType: 'HP_PCT',
@@ -48,7 +48,7 @@ export const RELICS: RelicDef[] = [
   {
     id: 'golden_corp_card',
     name: '한도 없는 황금 법카',
-    subtitle: '레전드 재정 유물',
+    subtitle: '전설 재정 유물',
     rarity: 'LEGEND',
     icon: '💳',
     statType: 'GOLD_PCT',
@@ -59,7 +59,7 @@ export const RELICS: RelicDef[] = [
   {
     id: 'ace_aide',
     name: '10년차 특급 보좌관',
-    subtitle: '레전드 인재 카드',
+    subtitle: '전설 인재 카드',
     rarity: 'LEGEND',
     icon: '🧑‍💼',
     statType: 'ASPD_PCT',

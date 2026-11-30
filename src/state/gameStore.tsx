@@ -1,0 +1,2941 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { CHARACTERS, CHARACTER_MAP, getCharacterDialogues } from '../data/characters';
+import {
+  CASH_PACKAGE_MAP,
+  DAILY_CASH_STIPEND_WON,
+  DAILY_SPECIAL_FUND_LIMIT,
+  getBreakthroughCopyCost,
+  getDailySpecialFundAmount,
+  getSalvageableShardCount,
+  MAX_HERO_BREAKTHROUGH,
+  SHARD_SHOP_ITEMS,
+  SHARD_SOULSTONE_YIELD,
+} from '../data/cashPackages';
+import { DISH_RECIPE_MAP, DISH_UNLOCK_STAGE } from '../data/dishes';
+import {
+  EXPEDITION_INSTANT_DAILY_LIMIT,
+  EXPEDITION_REGION_MAP,
+} from '../data/expeditions';
+import {
+  ACHIEVEMENT_MAP,
+  DAILY_ALL_CLEAR_REWARD,
+  DAILY_MISSIONS,
+} from '../data/missions';
+import { getStageEnemyStats } from '../data/monsters';
+import {
+  DICE_DAILY_BUY_LIMIT,
+  DICE_DIA_PRICE,
+  POTENTIAL_UNLOCK_STAGE,
+} from '../data/potentials';
+import { RELICS, RELIC_MAP } from '../data/relics';
+import { calculateSummonLevel, rollRarity } from '../data/summonRates';
+import { AggregatedSynergyBonuses, evaluateSynergies } from '../data/synergies';
+import { TRAIT_NODE_MAP, TRAIT_RESET_DIA_COST } from '../data/traits';
+import {
+  BattleHudUpdate,
+  BattleModeCompleteEvent,
+  BattleSyncPayload,
+  BossWarningEvent,
+  CombatHeroConfig,
+  CutInEvent,
+  EventBus,
+  EVT,
+  RewardGainedEvent,
+} from '../game/EventBus';
+import { skinService } from '../services/skinService';
+import {
+  calculateOfflineRewards,
+  clearLocalGameState,
+  decodeSaveCode,
+  encodeSaveCode,
+  fetchRoomRankings,
+  loadLocalGameState,
+  localTodayKey,
+  migrateSave,
+  recordPvPResult,
+  SAVE_VERSION,
+  saveLocalGameState,
+  syncPlayerRanking,
+} from '../services/storageAdapter';
+import { BadgeSummary, selectBadges } from '../systems/badges';
+import {
+  makeEmptyDaily,
+  makeEmptyLifetimeStats,
+  rolloverDaily,
+} from '../systems/daily';
+import {
+  canAffordDish,
+  computeCookResult,
+  computeDishBonuses,
+  deductDishIngredients,
+  DishBonuses,
+  pruneExpiredBuffs,
+} from '../systems/dishes';
+import {
+  computeExpeditionSnapshot,
+  getDispatchedHeroIds,
+  getInstantExpeditionCost,
+  isExpeditionComplete,
+  isExpeditionSlotUnlocked,
+  makeEmptyExpeditions,
+  resolveExpeditionClaimReward,
+} from '../systems/expedition';
+import {
+  buildAttendanceReward,
+  canClaimAttendanceToday,
+  canClaimDailyAllClear,
+  getActiveDailyMissions,
+  getNextAttendanceSlot,
+  getUnlockedTitles,
+  isAchievementClaimable,
+  isDailyMissionClaimable,
+} from '../systems/missions';
+import {
+  canLockLine,
+  computePotentialBonuses,
+  normalizePotential,
+  rerollCost,
+  rollPotential,
+  unlockedLineCount,
+} from '../systems/potential';
+import {
+  applyRewardBundle,
+  formatRewardSummary,
+  getBulkHeroLevelUpCost,
+  getBulkUpgradeCost,
+  getHeroAscendRequirement,
+  getHeroLevelUpCost,
+  getUpgradeCost,
+  getUpgradeMaxLevel,
+  mergeRewardBundles,
+} from '../systems/rewards';
+import {
+  canLevelTrait,
+  computeTraitBonuses,
+  TraitBonuses,
+  traitSpent,
+} from '../systems/traits';
+import {
+  computeWorldBossRewards,
+  WORLD_BOSS_DAILY_ATTEMPTS,
+  WORLD_BOSS_EXTRA_DAILY_LIMIT,
+  WORLD_BOSS_EXTRA_DIA_COST,
+  WORLD_BOSS_UNLOCK_STAGE,
+} from '../systems/worldBoss';
+import {
+  CharacterDef,
+  GameState,
+  HeroPotential,
+  HeroVariant,
+  OfflineRewardSummary,
+  OwnedHero,
+  RARITY_META,
+  RankingEntry,
+  ResultModalData,
+  RewardBundle,
+  StatUpgrades,
+  SummonPullResult,
+  UnlockBannerNotice,
+} from '../types/game';
+import { sound } from '../utils/sound';
+
+export {
+  getBulkHeroLevelUpCost,
+  getBulkUpgradeCost,
+  getHeroAscendRequirement,
+  getHeroLevelUpCost,
+  getUpgradeCost,
+  getUpgradeMaxLevel,
+};
+
+export const ACCESS_CODE =
+  (import.meta.env.VITE_ACCESS_CODE as string | undefined) || 'yeouido777';
+
+function vibrate(pattern: number | number[]) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(pattern);
+    } catch {
+      // Ignore unsupported environments
+    }
+  }
+}
+
+function makeDefaultState(): GameState {
+  const playerId =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? `p_${crypto.randomUUID().slice(0, 8)}`
+      : `p_${Math.random().toString(36).slice(2, 10)}`;
+  const today = localTodayKey();
+
+  return {
+    saveVersion: SAVE_VERSION,
+    playerId,
+    nickname: '초선 당대표',
+    roomCode: ACCESS_CODE,
+    accessGranted: false,
+    gold: 1500,
+    diamonds: 15000,
+    exp: 600,
+    cashWon: DAILY_CASH_STIPEND_WON,
+    soulStones: 0,
+    pollDice: 10,
+    dicePity: 0,
+    stage: 1,
+    maxStage: 1,
+    towerFloor: 1,
+    arenaScore: 1000,
+    arenaWins: 0,
+    arenaLosses: 0,
+    autoBoss: true,
+    autoSkill: true,
+    satireMode: 'ANTI',
+    heroVariants: {},
+    gameSpeed: 1,
+    vipPassActive: false,
+    sfxEnabled: true,
+    bgmEnabled: true,
+    ownedPackages: {},
+    monthlyPassDaysLeft: 0,
+    summonLevel: 1,
+    summonExp: 0,
+    totalSummons: 0,
+    relicSummons: 0,
+    specialFundClicks: 0,
+    upgrades: {
+      atk: 1,
+      hp: 1,
+      critRate: 1,
+      critDmg: 1,
+      aspd: 1,
+      goldGain: 1,
+    },
+    ownedHeroes: {
+      rookie_mp: { id: 'rookie_mp', level: 1, stars: 0, copies: 0 },
+      special_fund_clerk: { id: 'special_fund_clerk', level: 1, stars: 0, copies: 0 },
+      chief_spokesperson: { id: 'chief_spokesperson', level: 1, stars: 0, copies: 0 },
+      youtube_pundit: { id: 'youtube_pundit', level: 1, stars: 0, copies: 0 },
+    },
+    heroPotentials: {},
+    deck: ['rookie_mp', 'special_fund_clerk', 'chief_spokesperson', 'youtube_pundit'],
+    ownedRelics: {},
+    dungeonTickets: {
+      gold: 3,
+      exp: 3,
+      raid: 3,
+      lastResetDate: today,
+    },
+    partyPointsEarned: 0,
+    traits: {},
+    traitResetsUsed: 0,
+    expeditions: makeEmptyExpeditions(),
+    ingredients: { soju: 0, pork: 0, kimbap: 0, hanwoo: 0 },
+    activeBuffs: [],
+    worldBoss: {
+      date: today,
+      attemptsLeft: WORLD_BOSS_DAILY_ATTEMPTS,
+      extraBought: 0,
+      bestDamage: 0,
+      bestTier: 0,
+      lastDamage: 0,
+    },
+    daily: makeEmptyDaily(today, true),
+    stats: makeEmptyLifetimeStats(),
+    attendance: { cycle: 1, day: 0, lastClaimDate: '' },
+    achievements: {},
+    equippedTitle: null,
+    unlockedMilestones: [],
+    questStep: 0,
+    lastSavedAt: Date.now(),
+  };
+}
+
+export interface GuideQuest {
+  title: string;
+  target: number;
+  progress: (s: GameState) => number;
+  rewardDia: number;
+  rewardGold: number;
+  rewardDice?: number;
+}
+
+export const GUIDE_QUESTS: GuideQuest[] = [
+  {
+    title: '언변력 Lv.10 달성하기',
+    target: 10,
+    progress: (s) => s.upgrades.atk,
+    rewardDia: 20000,
+    rewardGold: 3000,
+  },
+  {
+    title: '정치인 소환 30회 달성하기',
+    target: 30,
+    progress: (s) => s.totalSummons,
+    rewardDia: 30000,
+    rewardGold: 5000,
+  },
+  {
+    title: '출전 덱 8명 이상 편성하기',
+    target: 8,
+    progress: (s) => s.deck.length,
+    rewardDia: 30000,
+    rewardGold: 8000,
+  },
+  {
+    title: '스테이지 3 돌파하기',
+    target: 3,
+    progress: (s) => s.maxStage,
+    rewardDia: 50000,
+    rewardGold: 15000,
+  },
+  {
+    title: '일일 추경 보급 1회 받기',
+    target: 1,
+    progress: (s) => s.specialFundClicks,
+    rewardDia: 25000,
+    rewardGold: 20000,
+  },
+  {
+    title: '소환 레벨 Lv.7(신화 해금) 도달',
+    target: 7,
+    progress: (s) => s.summonLevel,
+    rewardDia: 60000,
+    rewardGold: 50000,
+  },
+  {
+    title: '소환 레벨 Lv.10(초월 4인방 해금) 도달',
+    target: 10,
+    progress: (s) => s.summonLevel,
+    rewardDia: 90000,
+    rewardGold: 100000,
+  },
+  {
+    title: '본회의장 무한의 탑 5층 도달',
+    target: 5,
+    progress: (s) => s.towerFloor,
+    rewardDia: 100000,
+    rewardGold: 150000,
+  },
+  {
+    title: '스테이지 15 돌파하기',
+    target: 15,
+    progress: (s) => s.maxStage,
+    rewardDia: 150000,
+    rewardGold: 300000,
+  },
+  {
+    title: '잠재력 리롤 1회 실시',
+    target: 1,
+    progress: (s) => s.stats.rerolls,
+    rewardDia: 50000,
+    rewardGold: 200000,
+    rewardDice: 3,
+  },
+  {
+    title: '당헌 특성 1포인트 투자',
+    target: 1,
+    progress: (s) => traitSpent(s.traits),
+    rewardDia: 50000,
+    rewardGold: 250000,
+    rewardDice: 3,
+  },
+  {
+    title: '여의도 회식 1회 열기',
+    target: 1,
+    progress: (s) => s.stats.dishes,
+    rewardDia: 80000,
+    rewardGold: 400000,
+    rewardDice: 5,
+  },
+  {
+    title: '월드보스 1회 도전하기',
+    target: 1,
+    progress: (s) => s.stats.worldBoss,
+    rewardDia: 100000,
+    rewardGold: 600000,
+    rewardDice: 5,
+  },
+];
+
+export interface ComputedBonuses {
+  synergies: AggregatedSynergyBonuses;
+  traitBonuses: TraitBonuses;
+  dishBonuses: DishBonuses;
+  codexAtkPct: number;
+  codexHpPct: number;
+  relicAtkPct: number;
+  relicHpPct: number;
+  relicCritRate: number;
+  relicCritDmg: number;
+  relicGoldPct: number;
+  relicExpPct: number;
+  relicSkillDmgPct: number;
+  relicAspdPct: number;
+  baseGoldBonusPct: number;
+  baseExpBonusPct: number;
+  totalGoldBonusPct: number;
+  totalExpBonusPct: number;
+  combatPower: number;
+  deckConfigs: CombatHeroConfig[];
+  heroStatsMap: Record<string, CombatHeroConfig>;
+}
+
+export interface GameContextValue {
+  state: GameState;
+  bonuses: ComputedBonuses;
+  badges: BadgeSummary;
+  hud: BattleHudUpdate;
+  bossWarning: BossWarningEvent | null;
+  cutIn: CutInEvent | null;
+  offlineReward: OfflineRewardSummary | null;
+  lastResultModal: ResultModalData | null;
+  dismissResultModal: () => void;
+  unlockBanner: UnlockBannerNotice | null;
+  dismissUnlockBanner: () => void;
+  rankings: RankingEntry[];
+  skinVersion: number;
+  toastMessage: string | null;
+  showToast: (msg: string) => void;
+  saveNow: () => void;
+
+  // Core / Existing actions
+  unlockAccess: (code: string, nickname: string) => boolean;
+  updateNickname: (name: string) => void;
+  upgradeStat: (stat: keyof StatUpgrades, count: 1 | 10 | 100 | 'MAX') => number;
+  getBulkUpgradeCost: (
+    stat: keyof StatUpgrades,
+    count: number | 'MAX'
+  ) => { levels: number; cost: number };
+  levelUpHero: (heroId: string, times: 1 | 10) => boolean;
+  ascendHero: (heroId: string) => boolean;
+  ascendAllHeroes: () => number;
+  toggleDeckHero: (heroId: string) => void;
+  autoBuildBestDeck: () => void;
+  summonHeroes: (count: 10 | 30) => SummonPullResult[] | null;
+  summonRelics: (count: 10) => SummonPullResult[] | null;
+  claimSpecialActivityFund: () => void;
+  toggleVipPass: () => void;
+  toggleAutoBoss: () => void;
+  toggleAutoSkill: () => void;
+  getHeroVariant: (heroId: string) => HeroVariant;
+  toggleGlobalSatireMode: () => void;
+  setHeroVariant: (heroId: string, variant: HeroVariant) => void;
+  triggerFever: () => void;
+  triggerHeroSkill: (heroId: string) => void;
+  cycleGameSpeed: () => void;
+  toggleSfx: () => void;
+  toggleBgm: () => void;
+  buyCashPackage: (pkgId: string) => SummonPullResult[] | null;
+  breakthroughHero: (heroId: string) => boolean;
+  salvageOverflowShards: (heroId?: string) => number;
+  buyShardShopItem: (itemId: string) => SummonPullResult[] | null;
+  claimGuideQuest: () => void;
+  claimOfflineReward: () => void;
+  challengeBossNow: () => void;
+  enterDungeon: (kind: 'gold' | 'exp' | 'raid') => void;
+  enterTower: () => void;
+  startPvP: (rival: RankingEntry) => void;
+  abandonBattle: () => void;
+  refreshRankings: () => Promise<void>;
+  resetSaveData: () => void;
+  bumpSkinVersion: () => void;
+
+  // v1.0 Reward & Systems actions
+  grantRewards: (bundle: RewardBundle, sourceLabel?: string) => void;
+  rerollPotential: (heroId: string) => {
+    ok: boolean;
+    hitSss?: boolean;
+    hitSOrAbove?: boolean;
+    error?: string;
+  };
+  confirmPotential: (heroId: string, accept: boolean) => void;
+  togglePotentialLock: (heroId: string, lineIdx: 0 | 1 | 2) => boolean;
+  buyDiceWithDia: (count: number) => boolean;
+  levelTrait: (nodeId: string) => boolean;
+  resetTraits: () => boolean;
+  startExpedition: (slotIndex: 0 | 1 | 2, regionId: string, heroIds: string[]) => boolean;
+  claimExpedition: (slotIndex: 0 | 1 | 2) => RewardBundle | null;
+  claimAllExpeditions: () => RewardBundle | null;
+  instantExpedition: (slotIndex: 0 | 1 | 2) => boolean;
+  cookDish: (
+    recipeId: string,
+    replaceOldest?: boolean
+  ) => {
+    ok: boolean;
+    needsConfirmReplace?: boolean;
+    replacedRecipeId?: string;
+    error?: string;
+  };
+  enterWorldBoss: (buyExtra?: boolean) => boolean;
+  claimMission: (missionId: string) => RewardBundle | null;
+  claimAllMissions: () => RewardBundle | null;
+  claimAttendance: () => RewardBundle | null;
+  claimAchievement: (achId: string) => RewardBundle | null;
+  equipTitle: (title: string | null) => void;
+  exportSaveCode: () => string;
+  importSaveCode: (rawCode: string) => { ok: boolean; error?: string };
+  exportSave: () => string;
+  importSave: (rawCode: string) => { ok: boolean; error?: string };
+}
+
+const GameContext = createContext<GameContextValue | null>(null);
+
+export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [state, setState] = useState<GameState>(() => {
+    const def = makeDefaultState();
+    const saved = loadLocalGameState();
+    if (!saved) return def;
+    const migrated = migrateSave(saved, def);
+    return rolloverDaily(migrated, localTodayKey());
+  });
+
+  const [hud, setHud] = useState<BattleHudUpdate>({
+    mode: 'IDLE_STAGE',
+    stageNumber: state.stage,
+    waveKills: 0,
+    waveRequired: 8,
+    isBossActive: false,
+    comboCount: 0,
+    feverPct: 0,
+    feverActiveSec: 0,
+    truckActive: false,
+    skillSlots: [],
+  });
+  const [bossWarning, setBossWarning] = useState<BossWarningEvent | null>(null);
+  const [cutIn, setCutIn] = useState<CutInEvent | null>(null);
+  const [offlineReward, setOfflineReward] = useState<OfflineRewardSummary | null>(null);
+  const [lastResultModal, setLastResultModal] = useState<ResultModalData | null>(null);
+  const [unlockQueue, setUnlockQueue] = useState<UnlockBannerNotice[]>([]);
+  const [rankings, setRankings] = useState<RankingEntry[]>([]);
+  const [skinVersion, setSkinVersion] = useState(0);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // dishTick ONLY bumps when an active dish buff expires, keeping bonuses & Phaser sync zero-noise
+  const [nowMinuteTick, setNowMinuteTick] = useState(0);
+  // badgeTick bumps periodically for real-time expedition completion badge updates
+  const [badgeTick, setBadgeTick] = useState(0);
+
+  const toastTimerRef = useRef<number | null>(null);
+  const lastDungeonKindRef = useRef<'gold' | 'exp' | 'raid'>('gold');
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const unlockBanner = unlockQueue.length > 0 ? unlockQueue[0] : null;
+  const dismissUnlockBanner = useCallback(() => {
+    setUnlockQueue((q) => q.slice(1));
+  }, []);
+  const dismissResultModal = useCallback(() => {
+    setLastResultModal(null);
+  }, []);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMessage(null), 2200);
+  }, []);
+
+  const saveNow = useCallback(() => {
+    saveLocalGameState(stateRef.current);
+  }, []);
+
+  // Q1 PERFORMANCE FIX (§1.2, §1.6, §2.0.1):
+  // Narrow dependency list so gold/exp/diamond/kill ticks NEVER recompute bonuses or re-emit SYNC_STATE_TO_PHASER!
+  const bonuses = useMemo<ComputedBonuses>(() => {
+    const now = Date.now();
+    const deckDefs = state.deck
+      .map((id) => CHARACTER_MAP[id])
+      .filter((c): c is CharacterDef => Boolean(c));
+    const synergies = evaluateSynergies(deckDefs);
+    const traitBonuses = computeTraitBonuses(state.traits);
+    const dishBonuses = computeDishBonuses(state.activeBuffs, now);
+
+    // 정계 인맥 도감 (Collection Codex permanent stats from ALL owned heroes)
+    let codexAtkPct = 0;
+    let codexHpPct = 0;
+    Object.values(state.ownedHeroes).forEach((oh) => {
+      const def = CHARACTER_MAP[oh.id];
+      if (!def) return;
+      const tierVal = RARITY_META[def.rarity].powerMult;
+      const bt = oh.breakthrough || 0;
+      codexAtkPct += Math.round(tierVal * 4 + (oh.stars + bt * 1.5) * tierVal * 3);
+      codexHpPct += Math.round(tierVal * 5 + (oh.stars + bt * 1.5) * tierVal * 3.5);
+    });
+
+    // Relics aggregate
+    let relicAtkPct = 0;
+    let relicHpPct = 0;
+    let relicCritRate = 0;
+    let relicCritDmg = 0;
+    let relicGoldPct = 0;
+    let relicExpPct = 0;
+    let relicSkillDmgPct = 0;
+    let relicAspdPct = 0;
+
+    Object.values(state.ownedRelics).forEach((or) => {
+      const def = RELIC_MAP[or.id];
+      if (!def) return;
+      const val = def.baseBonus + (or.level - 1) * def.perLevelBonus;
+      switch (def.statType) {
+        case 'ATK_PCT':
+          relicAtkPct += val;
+          break;
+        case 'HP_PCT':
+          relicHpPct += val;
+          break;
+        case 'CRIT_RATE':
+          relicCritRate += val;
+          break;
+        case 'CRIT_DMG':
+          relicCritDmg += val;
+          break;
+        case 'GOLD_PCT':
+          relicGoldPct += val;
+          break;
+        case 'EXP_PCT':
+          relicExpPct += val;
+          break;
+        case 'SKILL_DMG':
+          relicSkillDmgPct += val;
+          break;
+        case 'ASPD_PCT':
+          relicAspdPct += val;
+          break;
+      }
+    });
+
+    // Economy (A * T * D * Package buckets, §2.0.1)
+    const pkgs = state.ownedPackages || {};
+    const hasAutoHuntPkg = Boolean(pkgs.pkg_auto_hunt_master);
+    const hasDmg12xPkg = Boolean(pkgs.pkg_dmg_12x);
+    const hasDmg20xPkg = Boolean(pkgs.pkg_dmg_20x);
+
+    const rawGoldBonusPct =
+      (state.upgrades.goldGain - 1) * 12 +
+      synergies.goldPct +
+      relicGoldPct +
+      (state.vipPassActive ? 50 : 0);
+    const rawExpBonusPct = relicExpPct + (state.vipPassActive ? 50 : 0);
+
+    const autoHuntEconMult = hasAutoHuntPkg ? 1.5 : 1;
+    const baseGoldMult =
+      (1 + rawGoldBonusPct / 100) * (1 + traitBonuses.goldPct / 100) * autoHuntEconMult;
+    const baseExpMult =
+      (1 + rawExpBonusPct / 100) * (1 + traitBonuses.expPct / 100) * autoHuntEconMult;
+    const baseGoldBonusPct = (baseGoldMult - 1) * 100;
+    const baseExpBonusPct = (baseExpMult - 1) * 100;
+
+    const totalGoldBonusPct = (baseGoldMult * dishBonuses.goldMult - 1) * 100;
+    const totalExpBonusPct = (baseExpMult * dishBonuses.expMult - 1) * 100;
+
+    // Combat multipliers (separate multiplicative buckets: Upgrade * A * T * D * P * Packages)
+    const upgAtkMult = 1 + (state.upgrades.atk - 1) * 0.22;
+    const upgHpMult = 1 + (state.upgrades.hp - 1) * 0.24;
+    const addAtkPct = codexAtkPct + relicAtkPct + synergies.atkPct;
+    const addHpPct = codexHpPct + relicHpPct + synergies.hpPct;
+
+    const globalAtkMult =
+      upgAtkMult *
+      (1 + addAtkPct / 100) *
+      (1 + traitBonuses.atkPct / 100) *
+      dishBonuses.atkMult;
+    const globalHpMult =
+      upgHpMult *
+      (1 + addHpPct / 100) *
+      (1 + traitBonuses.hpPct / 100) *
+      dishBonuses.hpMult;
+    const globalDefMult = (1 + synergies.defPct / 100) * (1 + traitBonuses.defPct / 100);
+
+    const bossDmgMult = 1 + (traitBonuses.bossDmgPct + (hasDmg20xPkg ? 35 : 0)) / 100;
+    const dmgTakenMult = Math.max(0.1, 1 - traitBonuses.dmgReducePct / 100);
+    const pkgFinalMult = (hasDmg12xPkg ? 1.2 : 1) * (hasDmg20xPkg ? 2.0 : 1);
+    const pkgAspdPct = hasDmg12xPkg ? 15 : 0;
+    const pkgCdrPct = hasAutoHuntPkg ? 10 : 0;
+
+    const buildHeroConfig = (def: CharacterDef, owned: OwnedHero): CombatHeroConfig => {
+      const pot = owned.potential ?? state.heroPotentials[def.id];
+      const P = computePotentialBonuses(pot);
+      const levelMult = 1 + (owned.level - 1) * 0.18;
+      const starMult = (1 + owned.stars * 0.45) * (1 + (owned.breakthrough || 0) * 0.3);
+
+      const atk = Math.floor(
+        def.baseAtk * levelMult * starMult * globalAtkMult * (1 + P.atkPct / 100)
+      );
+      const maxHp = Math.floor(
+        def.baseHp * levelMult * starMult * globalHpMult * 2.2 * (1 + P.hpPct / 100)
+      );
+      const defStat = Math.floor(def.baseDef * levelMult * starMult * globalDefMult);
+
+      const critRate = Math.min(
+        95,
+        12 +
+          (state.upgrades.critRate - 1) * 0.5 +
+          synergies.critRatePct +
+          relicCritRate +
+          P.critRatePct
+      );
+      const critDmg =
+        160 +
+        (state.upgrades.critDmg - 1) * 8 +
+        synergies.critDmgPct +
+        relicCritDmg +
+        traitBonuses.critDmgPct +
+        dishBonuses.critDmgPct +
+        P.critDmgPct;
+      const aspdMult =
+        (1 +
+          ((state.upgrades.aspd - 1) * 1 +
+            synergies.aspdPct +
+            relicAspdPct +
+            pkgAspdPct +
+            P.aspdPct) /
+            100) *
+        dishBonuses.aspdMult;
+      const skillDmgMult =
+        (1 + (synergies.skillDmgPct + relicSkillDmgPct + P.skillDmgPct) / 100) *
+        (1 + traitBonuses.skillDmgPct / 100);
+      const finalDmgMult =
+        (1 + synergies.finalDmgPct / 100) *
+        (1 + P.finalDmgPct / 100) *
+        dishBonuses.finalMult *
+        pkgFinalMult;
+      const cdrPct = Math.min(55, synergies.cdrPct + pkgCdrPct + P.cdrPct);
+
+      return {
+        def,
+        variant: state.heroVariants[def.id] || state.satireMode || 'ANTI',
+        level: owned.level,
+        stars: owned.stars,
+        atk,
+        maxHp,
+        defStat,
+        critRate,
+        critDmg,
+        aspdMult,
+        cdrPct,
+        skillDmgMult,
+        finalDmgMult,
+        evasionPct: synergies.evasionPct,
+        bossDmgMult,
+        dmgTakenMult,
+      };
+    };
+
+    const heroStatsMap: Record<string, CombatHeroConfig> = {};
+    for (const oh of Object.values(state.ownedHeroes)) {
+      const def = CHARACTER_MAP[oh.id];
+      if (!def) continue;
+      heroStatsMap[oh.id] = buildHeroConfig(def, oh);
+    }
+
+    const deckConfigs: CombatHeroConfig[] = deckDefs.map((def) => {
+      if (heroStatsMap[def.id]) return heroStatsMap[def.id];
+      const fallback: OwnedHero = { id: def.id, level: 1, stars: 0, copies: 0 };
+      return buildHeroConfig(def, fallback);
+    });
+
+    const combatPower = deckConfigs.reduce(
+      (sum, h) =>
+        sum +
+        Math.floor(
+          h.atk *
+            (1 + (h.critRate / 100) * (h.critDmg / 100)) *
+            h.aspdMult *
+            h.finalDmgMult *
+            3.5 +
+            h.maxHp * 0.28 +
+            h.defStat * 4
+        ),
+      0
+    );
+
+    return {
+      synergies,
+      traitBonuses,
+      dishBonuses,
+      codexAtkPct,
+      codexHpPct,
+      relicAtkPct,
+      relicHpPct,
+      relicCritRate,
+      relicCritDmg,
+      relicGoldPct,
+      relicExpPct,
+      relicSkillDmgPct,
+      relicAspdPct,
+      baseGoldBonusPct,
+      baseExpBonusPct,
+      totalGoldBonusPct,
+      totalExpBonusPct,
+      combatPower,
+      deckConfigs,
+      heroStatsMap,
+    };
+  }, [
+    state.deck,
+    state.ownedHeroes,
+    state.heroPotentials,
+    state.ownedRelics,
+    state.upgrades,
+    state.vipPassActive,
+    state.ownedPackages,
+    state.heroVariants,
+    state.satireMode,
+    state.traits,
+    state.activeBuffs,
+    nowMinuteTick,
+  ]);
+
+  const bonusesRef = useRef(bonuses);
+  bonusesRef.current = bonuses;
+
+  const badges = useMemo<BadgeSummary>(() => {
+    void badgeTick;
+    return selectBadges(state, Date.now());
+  }, [state, badgeTick]);
+
+  // Periodic midnight rollover (Q3), dish expiry watch (§2.4.3), and expedition badge tick
+  useEffect(() => {
+    const tick = () => {
+      const now = Date.now();
+      const today = localTodayKey(now);
+      let buffExpired = false;
+
+      setState((prev) => {
+        let next = rolloverDaily(prev, today);
+        const pruned = pruneExpiredBuffs(next.activeBuffs, now);
+        if (pruned.length !== next.activeBuffs.length) {
+          buffExpired = true;
+          next = { ...next, activeBuffs: pruned };
+        }
+        return next;
+      });
+
+      if (buffExpired) {
+        setNowMinuteTick((t) => t + 1);
+      }
+      setBadgeTick((t) => t + 1);
+    };
+
+    const intervalId = window.setInterval(tick, 15000);
+    const onFocus = () => tick();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  // Probe public/characters/{id}.png on startup + subscribe to skin uploads
+  useEffect(() => {
+    skinService.probePublicFolderSkins(CHARACTERS.map((c) => c.id));
+    return skinService.subscribe((heroId) => {
+      setSkinVersion((v) => v + 1);
+      EventBus.emit(EVT.RELOAD_HERO_TEXTURE, { heroId });
+    });
+  }, []);
+
+  // Sound & BGM preference sync
+  useEffect(() => {
+    sound.setEnabled(state.sfxEnabled);
+    sound.setBgmEnabled(state.bgmEnabled ?? true);
+  }, [state.sfxEnabled, state.bgmEnabled]);
+
+  // Check offline rewards once access is granted
+  const checkedOfflineRef = useRef(false);
+  useEffect(() => {
+    if (!state.accessGranted || checkedOfflineRef.current) return;
+    checkedOfflineRef.current = true;
+    const b = bonusesRef.current;
+    const autoHuntCap = stateRef.current.ownedPackages?.pkg_auto_hunt_master ? 12 : 0;
+    const summary = calculateOfflineRewards(
+      stateRef.current,
+      b.baseGoldBonusPct,
+      b.baseExpBonusPct,
+      12 + b.traitBonuses.offlineCapBonusH + autoHuntCap
+    );
+    if (summary) setOfflineReward(summary);
+  }, [state.accessGranted]);
+
+  // Auto-save to localStorage every 2.5s + flush on unload/unmount
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      saveLocalGameState(stateRef.current);
+    }, 2500);
+    const onBeforeUnload = () => {
+      saveLocalGameState(stateRef.current);
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      saveLocalGameState(stateRef.current);
+    };
+  }, []);
+
+  const buildSyncPayload = useCallback((): BattleSyncPayload => {
+    const s = stateRef.current;
+    const b = bonusesRef.current;
+    const T = b.traitBonuses;
+    return {
+      stage: s.stage,
+      towerFloor: s.towerFloor,
+      gameSpeed: s.gameSpeed,
+      autoBoss: s.autoBoss,
+      autoSkill: s.autoSkill ?? true,
+      vipPassActive: s.vipPassActive,
+      goldBonusPct: b.totalGoldBonusPct,
+      expBonusPct: b.totalExpBonusPct,
+      heroes: b.deckConfigs,
+      bossTimerBonusSec: T.bossTimerBonusSec,
+      feverBonusSec: T.feverBonusSec,
+      feverFinalDmgPct: T.feverFinalDmgPct,
+      reviveOnce: T.reviveOnce,
+    };
+  }, []);
+
+  // Push combat state to Phaser ONLY when combat-relevant state changes
+  useEffect(() => {
+    if (!state.accessGranted) return;
+    EventBus.emit<BattleSyncPayload>(EVT.SYNC_STATE_TO_PHASER, buildSyncPayload());
+  }, [
+    state.accessGranted,
+    state.stage,
+    state.towerFloor,
+    state.gameSpeed,
+    state.autoBoss,
+    state.autoSkill,
+    state.vipPassActive,
+    bonuses,
+    buildSyncPayload,
+  ]);
+
+  const buildSelfRankingEntry = useCallback((): RankingEntry => {
+    const s = stateRef.current;
+    return {
+      player_id: s.playerId,
+      nickname: s.nickname,
+      room_code: s.roomCode,
+      max_stage: s.maxStage,
+      tower_floor: s.towerFloor,
+      combat_power: bonusesRef.current.combatPower,
+      arena_score: s.arenaScore,
+      wins: s.arenaWins,
+      losses: s.arenaLosses,
+      world_boss_best: s.worldBoss.bestDamage,
+      equipped_title: s.equippedTitle,
+      deck_snapshot: s.deck.map((id) => ({
+        id,
+        level: s.ownedHeroes[id]?.level || 1,
+        stars: s.ownedHeroes[id]?.stars || 0,
+      })),
+      updated_at: new Date().toISOString(),
+    };
+  }, []);
+
+  const refreshRankings = useCallback(async () => {
+    const selfEntry = buildSelfRankingEntry();
+    await syncPlayerRanking(selfEntry);
+    const list = await fetchRoomRankings(stateRef.current.roomCode, selfEntry);
+    setRankings(list);
+  }, [buildSelfRankingEntry]);
+
+  // Listen to Phaser events
+  useEffect(() => {
+    const unsubs = [
+      EventBus.on<void>(EVT.REQUEST_INITIAL_SYNC, () => {
+        if (stateRef.current.accessGranted) {
+          EventBus.emit<BattleSyncPayload>(EVT.SYNC_STATE_TO_PHASER, buildSyncPayload());
+        }
+      }),
+      EventBus.on<RewardGainedEvent>(EVT.REWARD_GAINED, ({ gold, exp, dia, kills }) => {
+        const killAdd = kills && kills > 0 ? kills : 0;
+        setState((prev) => ({
+          ...prev,
+          gold: prev.gold + gold,
+          exp: prev.exp + exp,
+          diamonds: prev.diamonds + (dia || 0),
+          daily:
+            killAdd > 0
+              ? {
+                  ...prev.daily,
+                  counters: {
+                    ...prev.daily.counters,
+                    kills: prev.daily.counters.kills + killAdd,
+                  },
+                }
+              : prev.daily,
+          stats:
+            killAdd > 0
+              ? {
+                  ...prev.stats,
+                  kills: prev.stats.kills + killAdd,
+                }
+              : prev.stats,
+        }));
+      }),
+      EventBus.on<BattleHudUpdate>(EVT.HUD_UPDATE, (update) => {
+        setHud(update);
+      }),
+      EventBus.on<BossWarningEvent>(EVT.BOSS_WARNING, (ev) => {
+        setBossWarning(ev);
+        window.setTimeout(() => setBossWarning((cur) => (cur === ev ? null : cur)), 1750);
+      }),
+      EventBus.on<CutInEvent>(EVT.ULT_CUTIN, (ev) => {
+        setCutIn(ev);
+        window.setTimeout(() => setCutIn((cur) => (cur === ev ? null : cur)), 1200);
+      }),
+      EventBus.on<{ clearedStage: number }>(EVT.STAGE_CLEARED, ({ clearedStage }) => {
+        const newlyUnlocked: UnlockBannerNotice[] = [];
+
+        setState((prev) => {
+          if (clearedStage !== prev.stage) return prev;
+          const nextStage = clearedStage + 1;
+          const prevMax = prev.maxStage;
+          const nextMax = Math.max(prevMax, nextStage);
+
+          let bonusPartyPoints = 0;
+          let bonusDice = 0;
+          let nextIngredients = prev.ingredients;
+          const milestones = new Set(prev.unlockedMilestones || []);
+
+          if (nextMax > prevMax) {
+            bonusPartyPoints = nextMax - prevMax;
+            for (let s = prevMax + 1; s <= nextMax; s++) {
+              if (s % 3 === 0) bonusDice += 1;
+            }
+
+            if (nextMax >= 10 && !milestones.has('stage_10')) {
+              milestones.add('stage_10');
+              newlyUnlocked.push({
+                id: 'stage_10',
+                title: '여론조사 잠재력 해금',
+                subtitle: '영웅 상세 › 잠재력에서 주사위로 옵션을 리롤하세요.',
+              });
+            }
+            if (nextMax >= 12 && !milestones.has('stage_12')) {
+              milestones.add('stage_12');
+              newlyUnlocked.push({
+                id: 'stage_12',
+                title: '당헌·당규 특성 해금',
+                subtitle: '성장 › 당헌에서 강경파·방탄파·특활비파 노선을 선택하세요.',
+              });
+            }
+            if (nextMax >= 15 && !milestones.has('stage_15')) {
+              milestones.add('stage_15');
+              nextIngredients = {
+                ...prev.ingredients,
+                soju: (prev.ingredients.soju || 0) + 3,
+                pork: (prev.ingredients.pork || 0) + 3,
+                kimbap: (prev.ingredients.kimbap || 0) + 3,
+              };
+              newlyUnlocked.push({
+                id: 'stage_15',
+                title: '파견 2슬롯 · 여의도 회식 해금',
+                subtitle: '회식 재료 세트(소주·삼겹살·김밥 각 3개)가 지급되었습니다.',
+                rewardText: '소주·삼겹살·김밥 +3',
+              });
+            }
+            if (nextMax >= 20 && !milestones.has('stage_20')) {
+              milestones.add('stage_20');
+              bonusDice += 5;
+              newlyUnlocked.push({
+                id: 'stage_20',
+                title: '월드보스 해금',
+                subtitle: '거대 언론 카르텔 메카 60초 누적딜에 도전하세요.',
+                rewardText: '주사위 +5',
+              });
+            }
+          }
+
+          const stageClearDia =
+            2500 + Math.min(7500, clearedStage * 150) + (nextMax > prevMax ? 4500 : 0);
+
+          return {
+            ...prev,
+            stage: nextStage,
+            maxStage: nextMax,
+            diamonds: prev.diamonds + stageClearDia,
+            pollDice: prev.pollDice + bonusDice,
+            partyPointsEarned: prev.partyPointsEarned + bonusPartyPoints,
+            ingredients: nextIngredients,
+            unlockedMilestones: Array.from(milestones),
+          };
+        });
+
+        if (newlyUnlocked.length > 0) {
+          setUnlockQueue((q) => [...q, ...newlyUnlocked]);
+        }
+      }),
+      EventBus.on<BattleModeCompleteEvent>(EVT.MODE_COMPLETE, (ev) => {
+        const cur = stateRef.current;
+        const T = bonusesRef.current.traitBonuses;
+        const newlyUnlocked: UnlockBannerNotice[] = [];
+
+        if (ev.mode === 'WORLD_BOSS') {
+          const damage = Math.max(0, Math.floor(ev.damageDealt || 0));
+          const G = getStageEnemyStats(cur.maxStage).goldReward;
+          const wbRes = computeWorldBossRewards(damage, G, cur.worldBoss.bestTier);
+
+          setState((prev) => {
+            const { nextState } = applyRewardBundle(prev, wbRes.rewards);
+            return {
+              ...nextState,
+              worldBoss: {
+                ...nextState.worldBoss,
+                lastDamage: damage,
+                bestDamage: Math.max(nextState.worldBoss.bestDamage, damage),
+                bestTier: Math.max(nextState.worldBoss.bestTier, wbRes.tier),
+              },
+              daily: {
+                ...nextState.daily,
+                counters: {
+                  ...nextState.daily.counters,
+                  worldBoss: nextState.daily.counters.worldBoss + 1,
+                },
+              },
+              stats: {
+                ...nextState.stats,
+                worldBoss: nextState.stats.worldBoss + 1,
+              },
+            };
+          });
+
+          setLastResultModal({
+            mode: 'WORLD_BOSS',
+            victory: true,
+            title: '거대 언론 카르텔 메카',
+            subtitle: `티어 ${wbRes.tier} · 등급 ${wbRes.grade}`,
+            rewards: wbRes.rewards,
+            damageDealt: damage,
+            wbTier: wbRes.tier,
+            wbGrade: wbRes.grade,
+            isNewRecord: wbRes.isNewRecord,
+            canRetry:
+              cur.worldBoss.attemptsLeft > 0 ||
+              cur.worldBoss.extraBought < WORLD_BOSS_EXTRA_DAILY_LIMIT,
+          });
+          sound.playSummonFanfare(wbRes.tier >= 7, wbRes.isNewRecord);
+          if (wbRes.isNewRecord) vibrate([30, 40, 60]);
+          // Refresh rankings after state update
+          window.setTimeout(() => {
+            refreshRankings();
+          }, 150);
+          return;
+        }
+
+        const isDungeon =
+          ev.mode === 'DUNGEON_GOLD' ||
+          ev.mode === 'DUNGEON_EXP' ||
+          ev.mode === 'DUNGEON_RAID';
+        const dungeonMult = isDungeon ? 1 + T.dungeonRewardPct / 100 : 1;
+        const finalGold = Math.floor(ev.goldReward * dungeonMult);
+        const finalExp = Math.floor(ev.expReward * dungeonMult);
+        const finalDia = Math.floor(ev.diaReward * dungeonMult);
+
+        const towerBonusDice =
+          ev.mode === 'TOWER' && ev.victory && ev.stageOrFloor % 5 === 0 ? 3 : 0;
+        const towerBonusPartyPts = ev.mode === 'TOWER' && ev.victory ? 1 : 0;
+
+        setState((prev) => {
+          const milestones = new Set(prev.unlockedMilestones || []);
+          const nextTowerFloor =
+            ev.mode === 'TOWER' && ev.victory ? prev.towerFloor + 1 : prev.towerFloor;
+
+          if (ev.mode === 'TOWER' && ev.victory && nextTowerFloor >= 10 && !milestones.has('tower_10')) {
+            milestones.add('tower_10');
+            newlyUnlocked.push({
+              id: 'tower_10',
+              title: '지역구 파견 3슬롯 해금',
+              subtitle: '이제 최대 3개 지역에 동시에 벤치 영웅을 파견할 수 있습니다.',
+            });
+          }
+
+          const nextCounters = { ...prev.daily.counters };
+          const nextStats = { ...prev.stats };
+
+          if (isDungeon && ev.victory) {
+            nextCounters.dungeonClears += 1;
+            nextStats.dungeonClears += 1;
+          }
+          if (ev.mode === 'TOWER') {
+            nextCounters.towerAttempts = (nextCounters.towerAttempts || 0) + 1;
+            nextStats.towerAttempts = (nextStats.towerAttempts || 0) + 1;
+          }
+          if (ev.mode === 'PVP_ARENA') {
+            nextStats.pvpBattles += 1;
+          }
+
+          const next: GameState = {
+            ...prev,
+            gold: prev.gold + finalGold,
+            exp: prev.exp + finalExp,
+            diamonds: prev.diamonds + finalDia,
+            pollDice: prev.pollDice + towerBonusDice,
+            partyPointsEarned: prev.partyPointsEarned + towerBonusPartyPts,
+            towerFloor: nextTowerFloor,
+            daily: { ...prev.daily, counters: nextCounters },
+            stats: nextStats,
+            unlockedMilestones: Array.from(milestones),
+          };
+
+          if (ev.mode === 'PVP_ARENA') {
+            if (ev.victory) {
+              next.arenaScore = prev.arenaScore + 35;
+              next.arenaWins = prev.arenaWins + 1;
+            } else {
+              next.arenaScore = Math.max(800, prev.arenaScore - 15);
+              next.arenaLosses = prev.arenaLosses + 1;
+            }
+          }
+          return next;
+        });
+
+        if (newlyUnlocked.length > 0) {
+          setUnlockQueue((q) => [...q, ...newlyUnlocked]);
+        }
+
+        const rewardsBundle: RewardBundle = {
+          ...(finalGold > 0 ? { gold: finalGold } : {}),
+          ...(finalExp > 0 ? { exp: finalExp } : {}),
+          ...(finalDia > 0 ? { dia: finalDia } : {}),
+          ...(towerBonusDice > 0 ? { dice: towerBonusDice } : {}),
+          ...(towerBonusPartyPts > 0 ? { partyPoints: towerBonusPartyPts } : {}),
+        };
+
+        const modeTitleMap: Record<string, string> = {
+          DUNGEON_GOLD: '세비 금고',
+          DUNGEON_EXP: '지지율 유세',
+          DUNGEON_RAID: '국정감사 레이드',
+          TOWER: `본회의장 ${ev.stageOrFloor}층`,
+          PVP_ARENA: ev.rival ? `결투장 · vs ${ev.rival.nickname}` : '10v10 결투장',
+        };
+        const dungeonKindMap: Record<string, 'gold' | 'exp' | 'raid'> = {
+          DUNGEON_GOLD: 'gold',
+          DUNGEON_EXP: 'exp',
+          DUNGEON_RAID: 'raid',
+        };
+
+        setLastResultModal({
+          mode: ev.mode,
+          victory: ev.victory,
+          title: modeTitleMap[ev.mode] || '전투 결과',
+          subtitle:
+            ev.mode === 'PVP_ARENA'
+              ? ev.victory
+                ? '서열 점수 +35'
+                : '서열 점수 -15'
+              : undefined,
+          rewards: rewardsBundle,
+          dungeonKind: isDungeon ? dungeonKindMap[ev.mode] || lastDungeonKindRef.current : undefined,
+          rival: ev.rival,
+          canRetry: ev.mode === 'PVP_ARENA' ? Boolean(ev.rival) : true,
+        });
+
+        if (ev.mode === 'PVP_ARENA' && ev.rival) {
+          recordPvPResult(
+            stateRef.current.roomCode,
+            buildSelfRankingEntry(),
+            ev.rival,
+            ev.victory,
+            ev.victory ? 35 : -15
+          ).then(() => refreshRankings());
+        }
+      }),
+    ];
+    return () => unsubs.forEach((fn) => fn());
+  }, [buildSyncPayload, buildSelfRankingEntry, refreshRankings]);
+
+  // Initial rankings load once unlocked
+  useEffect(() => {
+    if (state.accessGranted) {
+      refreshRankings();
+    }
+  }, [state.accessGranted, refreshRankings]);
+
+  // ==================== Core Actions ====================
+  const grantRewards = useCallback(
+    (bundle: RewardBundle, sourceLabel?: string) => {
+      setState((prev) => applyRewardBundle(prev, bundle).nextState);
+      const summary = formatRewardSummary(bundle);
+      if (summary) {
+        showToast(sourceLabel ? `${sourceLabel}: ${summary}` : summary);
+      }
+    },
+    [showToast]
+  );
+
+  const unlockAccess = useCallback((code: string, nickname: string): boolean => {
+    if (code.trim().toLowerCase() !== ACCESS_CODE.toLowerCase()) return false;
+    sound.playSummonFanfare(true, false);
+    setState((prev) => {
+      const next = {
+        ...prev,
+        accessGranted: true,
+        nickname: nickname.trim() || prev.nickname,
+        roomCode: ACCESS_CODE,
+        lastSavedAt: Date.now(),
+      };
+      saveLocalGameState(next);
+      return next;
+    });
+    return true;
+  }, []);
+
+  const updateNickname = useCallback(
+    (name: string) => {
+      const clean = name.trim().slice(0, 14);
+      if (!clean) return;
+      setState((prev) => ({ ...prev, nickname: clean }));
+      showToast(`닉네임이 "${clean}"(으)로 변경되었습니다.`);
+    },
+    [showToast]
+  );
+
+  const getBulkUpgradeCostBound = useCallback(
+    (stat: keyof StatUpgrades, count: number | 'MAX') => {
+      const s = stateRef.current;
+      const discountPct = bonusesRef.current.traitBonuses.upgradeDiscountPct;
+      return getBulkUpgradeCost(stat, s.upgrades[stat], count, s.gold, discountPct);
+    },
+    []
+  );
+
+  const upgradeStat = useCallback(
+    (stat: keyof StatUpgrades, count: 1 | 10 | 100 | 'MAX'): number => {
+      const cur = stateRef.current;
+      const discountPct = bonusesRef.current.traitBonuses.upgradeDiscountPct;
+      const preview = getBulkUpgradeCost(
+        stat,
+        cur.upgrades[stat],
+        count,
+        cur.gold,
+        discountPct
+      );
+      if (preview.levels <= 0 || cur.gold < preview.cost) return 0;
+
+      setState((prev) => {
+        const disc = computeTraitBonuses(prev.traits).upgradeDiscountPct;
+        const res = getBulkUpgradeCost(stat, prev.upgrades[stat], count, prev.gold, disc);
+        if (res.levels <= 0 || prev.gold < res.cost) return prev;
+        return {
+          ...prev,
+          gold: prev.gold - res.cost,
+          upgrades: { ...prev.upgrades, [stat]: prev.upgrades[stat] + res.levels },
+          daily: {
+            ...prev.daily,
+            counters: {
+              ...prev.daily.counters,
+              upgrades: prev.daily.counters.upgrades + res.levels,
+            },
+          },
+          stats: {
+            ...prev.stats,
+            upgrades: prev.stats.upgrades + res.levels,
+          },
+        };
+      });
+      sound.playUpgrade();
+      return preview.levels;
+    },
+    []
+  );
+
+  const levelUpHero = useCallback((heroId: string, times: 1 | 10): boolean => {
+    const cur = stateRef.current;
+    const hero = cur.ownedHeroes[heroId];
+    if (!hero) return false;
+    const preview = getBulkHeroLevelUpCost(hero.level, times, cur.exp);
+    if (preview.levels <= 0 || cur.exp < preview.cost) return false;
+
+    setState((prev) => {
+      const h = prev.ownedHeroes[heroId];
+      if (!h) return prev;
+      const res = getBulkHeroLevelUpCost(h.level, times, prev.exp);
+      if (res.levels <= 0 || prev.exp < res.cost) return prev;
+      return {
+        ...prev,
+        exp: prev.exp - res.cost,
+        ownedHeroes: {
+          ...prev.ownedHeroes,
+          [heroId]: { ...h, level: h.level + res.levels },
+        },
+      };
+    });
+    sound.playUpgrade();
+    return true;
+  }, []);
+
+  const ascendHero = useCallback((heroId: string): boolean => {
+    const cur = stateRef.current;
+    const hero = cur.ownedHeroes[heroId];
+    if (!hero || hero.stars >= 10) return false;
+    const req = getHeroAscendRequirement(hero.stars);
+    if (hero.copies < req) return false;
+
+    setState((prev) => {
+      const h = prev.ownedHeroes[heroId];
+      if (!h || h.stars >= 10) return prev;
+      const r = getHeroAscendRequirement(h.stars);
+      if (h.copies < r) return prev;
+      return {
+        ...prev,
+        ownedHeroes: {
+          ...prev.ownedHeroes,
+          [heroId]: { ...h, stars: h.stars + 1, copies: h.copies - r },
+        },
+      };
+    });
+    sound.playSummonFanfare(true, false);
+    vibrate([30, 40, 60]);
+    return true;
+  }, []);
+
+  const ascendAllHeroes = useCallback((): number => {
+    const cur = stateRef.current;
+    let totalAscends = 0;
+    for (const oh of Object.values(cur.ownedHeroes)) {
+      let stars = oh.stars;
+      let copies = oh.copies;
+      while (stars < 10) {
+        const req = getHeroAscendRequirement(stars);
+        if (copies < req) break;
+        copies -= req;
+        stars += 1;
+        totalAscends += 1;
+      }
+    }
+    if (totalAscends === 0) return 0;
+
+    setState((prev) => {
+      const nextOwned = { ...prev.ownedHeroes };
+      let changed = 0;
+      for (const id of Object.keys(nextOwned)) {
+        const h = { ...nextOwned[id] };
+        while (h.stars < 10) {
+          const req = getHeroAscendRequirement(h.stars);
+          if (h.copies < req) break;
+          h.copies -= req;
+          h.stars += 1;
+          changed += 1;
+        }
+        nextOwned[id] = h;
+      }
+      if (changed === 0) return prev;
+      return { ...prev, ownedHeroes: nextOwned };
+    });
+
+    sound.playSummonFanfare(true, true);
+    vibrate([30, 40, 60]);
+    showToast(`일괄 승급 ${totalAscends}회 완료`);
+    return totalAscends;
+  }, [showToast]);
+
+  const toggleDeckHero = useCallback(
+    (heroId: string) => {
+      const cur = stateRef.current;
+      if (!cur.ownedHeroes[heroId]) return;
+      if (!cur.deck.includes(heroId)) {
+        const dispatched = getDispatchedHeroIds(cur.expeditions);
+        if (dispatched.has(heroId)) {
+          vibrate([12, 30, 12]);
+          showToast('파견 중인 영웅은 편성할 수 없습니다.');
+          return;
+        }
+        if (cur.deck.length >= 10) {
+          vibrate([12, 30, 12]);
+          showToast('출전 덱은 최대 10명까지 편성 가능합니다.');
+          return;
+        }
+      }
+      sound.playClick();
+      setState((prev) => {
+        if (!prev.ownedHeroes[heroId]) return prev;
+        if (prev.deck.includes(heroId)) {
+          if (prev.deck.length <= 1) return prev;
+          return { ...prev, deck: prev.deck.filter((id) => id !== heroId) };
+        }
+        const dispatched = getDispatchedHeroIds(prev.expeditions);
+        if (dispatched.has(heroId) || prev.deck.length >= 10) return prev;
+        return { ...prev, deck: [...prev.deck, heroId] };
+      });
+    },
+    [showToast]
+  );
+
+  const autoBuildBestDeck = useCallback(() => {
+    sound.playUpgrade();
+    setState((prev) => {
+      const dispatched = getDispatchedHeroIds(prev.expeditions);
+      const ownedList = Object.values(prev.ownedHeroes).filter(
+        (oh) => !dispatched.has(oh.id)
+      );
+      if (ownedList.length === 0) return prev;
+      const scored = ownedList
+        .map((oh) => {
+          const def = CHARACTER_MAP[oh.id];
+          if (!def) return { id: oh.id, score: 0 };
+          const score =
+            (def.baseAtk * 4 + def.baseHp * 0.4) *
+            RARITY_META[def.rarity].powerMult *
+            (1 + oh.level * 0.18) *
+            (1 + oh.stars * 0.45) *
+            (1 + (oh.breakthrough || 0) * 0.3);
+          return { id: oh.id, score };
+        })
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 10)
+        .map((x) => x.id);
+      if (scored.length === 0) return prev;
+      return { ...prev, deck: scored };
+    });
+    showToast('최강 10인 덱 자동 편성 완료');
+  }, [showToast]);
+
+  const summonHeroes = useCallback(
+    (count: 10 | 30): SummonPullResult[] | null => {
+      const cost = count === 10 ? 1000 : 2700;
+      const cur = stateRef.current;
+      if (cur.diamonds < cost) {
+        showToast('특활비가 부족합니다. 긴급 추경으로 보충하세요.');
+        return null;
+      }
+
+      const results: SummonPullResult[] = [];
+      const byRarity = new Map<string, typeof CHARACTERS>();
+      for (const c of CHARACTERS) {
+        const list = byRarity.get(c.rarity) || [];
+        list.push(c);
+        byRarity.set(c.rarity, list);
+      }
+
+      const dispatched = getDispatchedHeroIds(cur.expeditions);
+      const nextOwned = { ...cur.ownedHeroes };
+      const nextDeck = [...cur.deck];
+      let tempTotal = cur.totalSummons;
+
+      for (let i = 0; i < count; i++) {
+        const { level: curLv } = calculateSummonLevel(tempTotal);
+        let rarity = rollRarity(curLv);
+        let pool = byRarity.get(rarity);
+        if (!pool || pool.length === 0) {
+          pool = CHARACTERS;
+          rarity = 'NORMAL';
+        }
+        const picked = pool[Math.floor(Math.random() * pool.length)];
+        const existed = Boolean(nextOwned[picked.id]);
+        if (!existed) {
+          nextOwned[picked.id] = { id: picked.id, level: 1, stars: 0, copies: 0 };
+          if (
+            nextDeck.length < 10 &&
+            !dispatched.has(picked.id) &&
+            !nextDeck.includes(picked.id)
+          ) {
+            nextDeck.push(picked.id);
+          }
+        } else {
+          nextOwned[picked.id] = {
+            ...nextOwned[picked.id],
+            copies: nextOwned[picked.id].copies + 1,
+          };
+        }
+        tempTotal += 1;
+        results.push({
+          kind: 'HERO',
+          id: picked.id,
+          name: picked.name,
+          rarity: picked.rarity,
+          isNew: !existed,
+          quote: getCharacterDialogues(picked.id).summonLine,
+        });
+      }
+
+      const prog = calculateSummonLevel(tempTotal);
+      const hasUltra = results.some(
+        (r) => r.rarity === 'MYTHIC' || r.rarity === 'TRANSCENDENT'
+      );
+      const hasHigh = results.some(
+        (r) =>
+          r.rarity === 'LEGEND' || r.rarity === 'MYTHIC' || r.rarity === 'TRANSCENDENT'
+      );
+      sound.playSummonFanfare(hasHigh, hasUltra);
+      if (hasHigh) vibrate(hasUltra ? [30, 40, 60] : 25);
+
+      setState((prev) => ({
+        ...prev,
+        diamonds: prev.diamonds - cost,
+        totalSummons: tempTotal,
+        summonLevel: prog.level,
+        summonExp: prog.currentExp,
+        ownedHeroes: nextOwned,
+        deck: nextDeck,
+        daily: {
+          ...prev.daily,
+          counters: {
+            ...prev.daily.counters,
+            summons: prev.daily.counters.summons + count,
+          },
+        },
+        stats: {
+          ...prev.stats,
+          summons: prev.stats.summons + count,
+        },
+      }));
+
+      return results;
+    },
+    [showToast]
+  );
+
+  const summonRelics = useCallback(
+    (count: 10): SummonPullResult[] | null => {
+      const cost = 1500;
+      const cur = stateRef.current;
+      if (cur.diamonds < cost) {
+        showToast('특활비가 부족합니다. 긴급 추경으로 보충하세요.');
+        return null;
+      }
+
+      const results: SummonPullResult[] = [];
+      const nextRelics = { ...cur.ownedRelics };
+      const lvForRelic = Math.max(4, cur.summonLevel);
+
+      for (let i = 0; i < count; i++) {
+        const rarity = rollRarity(lvForRelic);
+        const pool = RELICS.filter((r) => r.rarity === rarity);
+        const picked = (pool.length > 0 ? pool : RELICS)[
+          Math.floor(Math.random() * (pool.length > 0 ? pool.length : RELICS.length))
+        ];
+        const existed = Boolean(nextRelics[picked.id]);
+        if (!existed) {
+          nextRelics[picked.id] = { id: picked.id, level: 1, copies: 0 };
+        } else {
+          const curR = nextRelics[picked.id];
+          const nextCopies = curR.copies + 1;
+          const req = curR.level + 1;
+          if (nextCopies >= req) {
+            nextRelics[picked.id] = {
+              id: picked.id,
+              level: curR.level + 1,
+              copies: nextCopies - req,
+            };
+          } else {
+            nextRelics[picked.id] = { ...curR, copies: nextCopies };
+          }
+        }
+        results.push({
+          kind: 'RELIC',
+          id: picked.id,
+          name: picked.name,
+          rarity: picked.rarity,
+          isNew: !existed,
+          quote: picked.flavorText,
+        });
+      }
+
+      const hasUltra = results.some(
+        (r) => r.rarity === 'MYTHIC' || r.rarity === 'TRANSCENDENT'
+      );
+      const hasHigh = results.some((r) => r.rarity === 'LEGEND' || hasUltra);
+      sound.playSummonFanfare(hasHigh, hasUltra);
+
+      setState((prev) => ({
+        ...prev,
+        diamonds: prev.diamonds - cost,
+        relicSummons: prev.relicSummons + count,
+        ownedRelics: nextRelics,
+      }));
+
+      return results;
+    },
+    [showToast]
+  );
+
+  const claimSpecialActivityFund = useCallback(() => {
+    const cur = stateRef.current;
+    const usedToday = cur.daily.specialFundClaimedCount || 0;
+    if (usedToday >= DAILY_SPECIAL_FUND_LIMIT) {
+      vibrate([12, 30, 12]);
+      showToast(`오늘 무료 추경 보급(${DAILY_SPECIAL_FUND_LIMIT}회)을 모두 받았습니다. 자정에 충전됩니다.`);
+      return;
+    }
+    const grantDia = getDailySpecialFundAmount(cur.maxStage);
+    sound.playCoin();
+    vibrate(15);
+    setState((prev) => {
+      const used = prev.daily.specialFundClaimedCount || 0;
+      if (used >= DAILY_SPECIAL_FUND_LIMIT) return prev;
+      const amt = getDailySpecialFundAmount(prev.maxStage);
+      return {
+        ...prev,
+        diamonds: prev.diamonds + amt,
+        specialFundClicks: prev.specialFundClicks + 1,
+        daily: {
+          ...prev.daily,
+          specialFundClaimedCount: used + 1,
+        },
+      };
+    });
+    showToast(
+      `일일 추경 보급 (${usedToday + 1}/${DAILY_SPECIAL_FUND_LIMIT}): 특활비 +${grantDia.toLocaleString()}`
+    );
+  }, [showToast]);
+
+  const buyCashPackage = useCallback(
+    (pkgId: string): SummonPullResult[] | null => {
+      const pkg = CASH_PACKAGE_MAP[pkgId];
+      if (!pkg) return null;
+      const cur = stateRef.current;
+      const ownedCount = cur.ownedPackages?.[pkgId] || 0;
+      const dailyCount = cur.daily.packageDailyPurchases?.[pkgId] || 0;
+
+      if (
+        (pkg.limitType === 'PERMANENT' || pkg.limitType === 'ACCOUNT') &&
+        pkg.maxPurchases &&
+        ownedCount >= pkg.maxPurchases
+      ) {
+        showToast('이미 최대 구매 한도에 도달한 패키지입니다.');
+        return null;
+      }
+      if (pkg.limitType === 'DAILY' && pkg.maxPurchases && dailyCount >= pkg.maxPurchases) {
+        showToast('오늘 구매 한도에 도달한 패키지입니다.');
+        return null;
+      }
+      if ((cur.cashWon || 0) < pkg.priceWon) {
+        vibrate([12, 30, 12]);
+        showToast('정치 후원금이 부족합니다. (매일 첫 접속 시 +150,000원 지급)');
+        return null;
+      }
+
+      let guaranteedPull: SummonPullResult | null = null;
+      let pickedHeroId: string | null = null;
+      let pickedIsNew = false;
+
+      if (pkg.guaranteedRarity) {
+        const pool = CHARACTERS.filter((c) => c.rarity === pkg.guaranteedRarity);
+        const unownedPool = pool.filter((c) => !cur.ownedHeroes[c.id]);
+        const finalPool = unownedPool.length > 0 ? unownedPool : pool;
+        const picked = finalPool[Math.floor(Math.random() * finalPool.length)];
+        if (picked) {
+          pickedHeroId = picked.id;
+          pickedIsNew = !cur.ownedHeroes[picked.id];
+          guaranteedPull = {
+            kind: 'HERO',
+            id: picked.id,
+            name: picked.name,
+            rarity: picked.rarity,
+            isNew: pickedIsNew,
+            quote: getCharacterDialogues(picked.id).summonLine,
+          };
+        }
+      }
+
+      sound.playSummonFanfare(true, Boolean(pkg.guaranteedRarity) || pkg.priceWon >= 50000);
+      vibrate([25, 35, 55]);
+
+      setState((prev) => {
+        if ((prev.cashWon || 0) < pkg.priceWon) return prev;
+        const bundle: RewardBundle = {
+          ...(pkg.grantDia ? { dia: pkg.grantDia } : {}),
+          ...(pkg.grantDice ? { dice: pkg.grantDice } : {}),
+          ...(pkg.grantPartyPoints ? { partyPoints: pkg.grantPartyPoints } : {}),
+          ...(pkg.grantIngredients ? { ingredients: pkg.grantIngredients } : {}),
+          ...(pickedHeroId ? { heroCopies: [{ heroId: pickedHeroId, n: 1 }] } : {}),
+        };
+        const { nextState } = applyRewardBundle(prev, bundle);
+        const isAdRemove = pkgId === 'pkg_ad_remove_vip';
+        const isMonthly = pkgId === 'pkg_monthly_pass';
+
+        return {
+          ...nextState,
+          cashWon: (nextState.cashWon || 0) - pkg.priceWon,
+          vipPassActive: isAdRemove ? true : nextState.vipPassActive,
+          gameSpeed: isAdRemove ? 3 : nextState.gameSpeed,
+          monthlyPassDaysLeft: isMonthly
+            ? (nextState.monthlyPassDaysLeft || 0) + 30
+            : nextState.monthlyPassDaysLeft || 0,
+          ownedPackages: {
+            ...(nextState.ownedPackages || {}),
+            [pkgId]: (nextState.ownedPackages?.[pkgId] || 0) + 1,
+          },
+          daily: {
+            ...nextState.daily,
+            packageDailyPurchases: {
+              ...(nextState.daily.packageDailyPurchases || {}),
+              [pkgId]: (nextState.daily.packageDailyPurchases?.[pkgId] || 0) + 1,
+            },
+          },
+        };
+      });
+
+      showToast(`🎉 [${pkg.name}] 구매 완료!`);
+      return guaranteedPull ? [guaranteedPull] : null;
+    },
+    [showToast]
+  );
+
+  const breakthroughHero = useCallback(
+    (heroId: string): boolean => {
+      const cur = stateRef.current;
+      const hero = cur.ownedHeroes[heroId];
+      if (!hero || hero.stars < 10) return false;
+      const curBt = hero.breakthrough || 0;
+      if (curBt >= MAX_HERO_BREAKTHROUGH) return false;
+      const req = getBreakthroughCopyCost(curBt);
+      if (hero.copies < req) return false;
+
+      setState((prev) => {
+        const h = prev.ownedHeroes[heroId];
+        if (!h || h.stars < 10) return prev;
+        const bt = h.breakthrough || 0;
+        if (bt >= MAX_HERO_BREAKTHROUGH) return prev;
+        const r = getBreakthroughCopyCost(bt);
+        if (h.copies < r) return prev;
+        return {
+          ...prev,
+          ownedHeroes: {
+            ...prev.ownedHeroes,
+            [heroId]: { ...h, breakthrough: bt + 1, copies: h.copies - r },
+          },
+        };
+      });
+      sound.playSummonFanfare(true, true);
+      vibrate([30, 40, 60]);
+      showToast(`${CHARACTER_MAP[heroId]?.name || heroId} 초월 돌파 +${curBt + 1} 달성!`);
+      return true;
+    },
+    [showToast]
+  );
+
+  const salvageOverflowShards = useCallback(
+    (targetHeroId?: string): number => {
+      const cur = stateRef.current;
+      let totalGained = 0;
+      for (const oh of Object.values(cur.ownedHeroes)) {
+        if (targetHeroId && oh.id !== targetHeroId) continue;
+        const salvageable = getSalvageableShardCount(oh.stars, oh.breakthrough, oh.copies);
+        if (salvageable <= 0) continue;
+        const def = CHARACTER_MAP[oh.id];
+        if (!def) continue;
+        totalGained += salvageable * SHARD_SOULSTONE_YIELD[def.rarity];
+      }
+      if (totalGained <= 0) {
+        showToast('정산 가능한 초과 조각이 없습니다. (★10 돌파 +10 이후 잉여분만 정산)');
+        return 0;
+      }
+
+      setState((prev) => {
+        const nextOwned = { ...prev.ownedHeroes };
+        let gained = 0;
+        for (const id of Object.keys(nextOwned)) {
+          if (targetHeroId && id !== targetHeroId) continue;
+          const h = nextOwned[id];
+          const salvageable = getSalvageableShardCount(h.stars, h.breakthrough, h.copies);
+          if (salvageable <= 0) continue;
+          const def = CHARACTER_MAP[id];
+          if (!def) continue;
+          gained += salvageable * SHARD_SOULSTONE_YIELD[def.rarity];
+          nextOwned[id] = { ...h, copies: h.copies - salvageable };
+        }
+        if (gained <= 0) return prev;
+        return {
+          ...prev,
+          soulStones: (prev.soulStones || 0) + gained,
+          ownedHeroes: nextOwned,
+        };
+      });
+
+      sound.playCoin();
+      vibrate(20);
+      showToast(`★10 초과 조각 정산 완료: 공천 인장 +${totalGained.toLocaleString()}`);
+      return totalGained;
+    },
+    [showToast]
+  );
+
+  const buyShardShopItem = useCallback(
+    (itemId: string): SummonPullResult[] | null => {
+      const item = SHARD_SHOP_ITEMS.find((x) => x.id === itemId);
+      if (!item) return null;
+      const cur = stateRef.current;
+      if ((cur.soulStones || 0) < item.costSoulStones) {
+        vibrate([12, 30, 12]);
+        showToast('공천 인장이 부족합니다.');
+        return null;
+      }
+
+      let guaranteedPull: SummonPullResult | null = null;
+      let pickedHeroId: string | null = null;
+
+      if (item.guaranteedRarity) {
+        const pool = CHARACTERS.filter((c) => c.rarity === item.guaranteedRarity);
+        const unownedPool = pool.filter((c) => !cur.ownedHeroes[c.id]);
+        const finalPool = unownedPool.length > 0 ? unownedPool : pool;
+        const picked = finalPool[Math.floor(Math.random() * finalPool.length)];
+        if (picked) {
+          pickedHeroId = picked.id;
+          guaranteedPull = {
+            kind: 'HERO',
+            id: picked.id,
+            name: picked.name,
+            rarity: picked.rarity,
+            isNew: !cur.ownedHeroes[picked.id],
+            quote: getCharacterDialogues(picked.id).summonLine,
+          };
+        }
+      }
+
+      sound.playSummonFanfare(true, item.guaranteedRarity === 'TRANSCENDENT');
+      vibrate(25);
+
+      setState((prev) => {
+        if ((prev.soulStones || 0) < item.costSoulStones) return prev;
+        const bundle: RewardBundle = {
+          ...(item.grantDia ? { dia: item.grantDia } : {}),
+          ...(item.grantDice ? { dice: item.grantDice } : {}),
+          ...(item.grantIngredients ? { ingredients: item.grantIngredients } : {}),
+          ...(pickedHeroId ? { heroCopies: [{ heroId: pickedHeroId, n: 1 }] } : {}),
+        };
+        const { nextState } = applyRewardBundle(prev, bundle);
+        return {
+          ...nextState,
+          soulStones: (nextState.soulStones || 0) - item.costSoulStones,
+        };
+      });
+
+      showToast(`[${item.name}] 교환 완료!`);
+      return guaranteedPull ? [guaranteedPull] : null;
+    },
+    [showToast]
+  );
+
+  const toggleVipPass = useCallback(() => {
+    if (stateRef.current.vipPassActive || stateRef.current.ownedPackages?.pkg_ad_remove_vip) {
+      showToast('광고제거 · 3배속 영구 패스가 영구 적용 중입니다.');
+      return;
+    }
+    showToast('패키지 상점에서 무료 후원금(₩9,900)으로 해금할 수 있습니다.');
+  }, [showToast]);
+
+  const toggleAutoBoss = useCallback(() => {
+    sound.playClick();
+    setState((prev) => ({ ...prev, autoBoss: !prev.autoBoss }));
+  }, []);
+
+  const toggleAutoSkill = useCallback(() => {
+    sound.playClick();
+    setState((prev) => ({ ...prev, autoSkill: !(prev.autoSkill ?? true) }));
+  }, []);
+
+  const getHeroVariant = useCallback(
+    (heroId: string): HeroVariant => {
+      return state.heroVariants[heroId] || state.satireMode || 'ANTI';
+    },
+    [state.heroVariants, state.satireMode]
+  );
+
+  const toggleGlobalSatireMode = useCallback(() => {
+    sound.playSummonFanfare(true, false);
+    const nextIsPro = stateRef.current.satireMode === 'ANTI';
+    setState((prev) => {
+      const nextMode: HeroVariant = prev.satireMode === 'ANTI' ? 'PRO' : 'ANTI';
+      return { ...prev, satireMode: nextMode, heroVariants: {} };
+    });
+    showToast(
+      nextIsPro
+        ? '지지자 모드로 전환되었습니다.'
+        : '풍자 모드로 전환되었습니다.'
+    );
+  }, [showToast]);
+
+  const setHeroVariant = useCallback((heroId: string, variant: HeroVariant) => {
+    sound.playClick();
+    setState((prev) => ({
+      ...prev,
+      heroVariants: { ...prev.heroVariants, [heroId]: variant },
+    }));
+  }, []);
+
+  const triggerFever = useCallback(() => {
+    EventBus.emit(EVT.TRIGGER_FEVER, undefined);
+  }, []);
+
+  const triggerHeroSkill = useCallback((heroId: string) => {
+    sound.playClick();
+    EventBus.emit(EVT.TRIGGER_HERO_SKILL, { heroId });
+  }, []);
+
+  const cycleGameSpeed = useCallback(() => {
+    sound.playClick();
+    setState((prev) => {
+      const maxSpeed = prev.vipPassActive ? 3 : 2;
+      const nextSpeed = prev.gameSpeed >= maxSpeed ? 1 : ((prev.gameSpeed + 1) as 1 | 2 | 3);
+      return { ...prev, gameSpeed: nextSpeed };
+    });
+  }, []);
+
+  const toggleSfx = useCallback(() => {
+    setState((prev) => ({ ...prev, sfxEnabled: !prev.sfxEnabled }));
+  }, []);
+
+  const toggleBgm = useCallback(() => {
+    setState((prev) => ({ ...prev, bgmEnabled: !(prev.bgmEnabled ?? true) }));
+  }, []);
+
+  const claimGuideQuest = useCallback(() => {
+    const cur = stateRef.current;
+    const quest = GUIDE_QUESTS[cur.questStep];
+    if (!quest || quest.progress(cur) < quest.target) return;
+    sound.playCoin();
+    setState((prev) => ({
+      ...prev,
+      diamonds: prev.diamonds + quest.rewardDia,
+      gold: prev.gold + quest.rewardGold,
+      pollDice: prev.pollDice + (quest.rewardDice || 0),
+      questStep: prev.questStep + 1,
+    }));
+    const bundle: RewardBundle = {
+      dia: quest.rewardDia,
+      gold: quest.rewardGold,
+      ...(quest.rewardDice ? { dice: quest.rewardDice } : {}),
+    };
+    showToast(`가이드 완료: ${formatRewardSummary(bundle)}`);
+  }, [showToast]);
+
+  const claimOfflineReward = useCallback(() => {
+    if (!offlineReward) return;
+    sound.playCoin();
+    setState((prev) => ({
+      ...prev,
+      gold: prev.gold + offlineReward.goldEarned,
+      exp: prev.exp + offlineReward.expEarned,
+    }));
+    setOfflineReward(null);
+  }, [offlineReward]);
+
+  const challengeBossNow = useCallback(() => {
+    sound.playClick();
+    EventBus.emit(EVT.CHALLENGE_BOSS, undefined);
+  }, []);
+
+  const enterDungeon = useCallback(
+    (kind: 'gold' | 'exp' | 'raid') => {
+      const cur = stateRef.current;
+      if (cur.dungeonTickets[kind] <= 0) {
+        if (cur.diamonds < 1000) {
+          showToast('입장권 소진: 특활비 1,000으로 추가 입장할 수 있습니다.');
+          return;
+        }
+        setState((prev) => ({ ...prev, diamonds: prev.diamonds - 1000 }));
+      } else {
+        setState((prev) => ({
+          ...prev,
+          dungeonTickets: {
+            ...prev.dungeonTickets,
+            [kind]: prev.dungeonTickets[kind] - 1,
+          },
+        }));
+      }
+      lastDungeonKindRef.current = kind;
+      const map = {
+        gold: 'DUNGEON_GOLD',
+        exp: 'DUNGEON_EXP',
+        raid: 'DUNGEON_RAID',
+      } as const;
+      EventBus.emit(EVT.START_DUNGEON, { mode: map[kind] });
+    },
+    [showToast]
+  );
+
+  const enterTower = useCallback(() => {
+    sound.playClick();
+    EventBus.emit(EVT.START_TOWER, undefined);
+  }, []);
+
+  const startPvP = useCallback((rival: RankingEntry) => {
+    sound.playClick();
+    EventBus.emit(EVT.START_PVP, { rival, rivalDeck: rival.deck_snapshot });
+  }, []);
+
+  const abandonBattle = useCallback(() => {
+    sound.playClick();
+    EventBus.emit(EVT.RETURN_IDLE, undefined);
+  }, []);
+
+  // ==================== v1.0 Potential Actions (§2.1) ====================
+  const rerollPotential = useCallback(
+    (heroId: string) => {
+      const cur = stateRef.current;
+      if (cur.maxStage < POTENTIAL_UNLOCK_STAGE) {
+        return { ok: false, error: `스테이지 ${POTENTIAL_UNLOCK_STAGE} 돌파 시 해금됩니다.` };
+      }
+      const hero = cur.ownedHeroes[heroId];
+      if (!hero) return { ok: false, error: '미보유 영웅입니다.' };
+      if (unlockedLineCount(hero.stars) === 0) {
+        return { ok: false, error: '★1 승급 후 잠재력을 열 수 있습니다.' };
+      }
+      const curPot = normalizePotential(hero.potential ?? cur.heroPotentials[heroId]);
+      if (curPot.pending) {
+        return { ok: false, error: '먼저 이전 리롤 결과를 유지 또는 변경하세요.' };
+      }
+      const cost = rerollCost(curPot.lines);
+      if (cur.pollDice < cost) {
+        vibrate([12, 30, 12]);
+        showToast('여론조사 주사위가 부족합니다.');
+        return { ok: false, error: '주사위 부족' };
+      }
+
+      const rolled = rollPotential(curPot, hero.stars, cur.dicePity);
+      const nextPot: HeroPotential = {
+        lines: curPot.lines,
+        pending: rolled.pending,
+      };
+
+      setState((prev) => {
+        const h = prev.ownedHeroes[heroId];
+        if (!h || prev.pollDice < cost) return prev;
+        return {
+          ...prev,
+          pollDice: prev.pollDice - cost,
+          dicePity: rolled.nextPity,
+          ownedHeroes: {
+            ...prev.ownedHeroes,
+            [heroId]: { ...h, potential: nextPot },
+          },
+          heroPotentials: {
+            ...prev.heroPotentials,
+            [heroId]: nextPot,
+          },
+          daily: {
+            ...prev.daily,
+            counters: {
+              ...prev.daily.counters,
+              rerolls: prev.daily.counters.rerolls + 1,
+            },
+          },
+          stats: {
+            ...prev.stats,
+            rerolls: prev.stats.rerolls + 1,
+          },
+        };
+      });
+
+      if (rolled.hitSss) {
+        sound.playSummonFanfare(true, true);
+        vibrate([30, 40, 60]);
+      } else if (rolled.hitSOrAbove) {
+        sound.playSummonFanfare(true, false);
+        vibrate(20);
+      } else {
+        sound.playClick();
+        vibrate(8);
+      }
+
+      return {
+        ok: true,
+        hitSss: rolled.hitSss,
+        hitSOrAbove: rolled.hitSOrAbove,
+      };
+    },
+    [showToast]
+  );
+
+  const confirmPotential = useCallback((heroId: string, accept: boolean) => {
+    sound.playClick();
+    setState((prev) => {
+      const hero = prev.ownedHeroes[heroId];
+      if (!hero) return prev;
+      const curPot = normalizePotential(hero.potential ?? prev.heroPotentials[heroId]);
+      if (!curPot.pending) return prev;
+      const nextPot: HeroPotential = {
+        lines: accept ? curPot.pending : curPot.lines,
+      };
+      return {
+        ...prev,
+        ownedHeroes: {
+          ...prev.ownedHeroes,
+          [heroId]: { ...hero, potential: nextPot },
+        },
+        heroPotentials: {
+          ...prev.heroPotentials,
+          [heroId]: nextPot,
+        },
+      };
+    });
+  }, []);
+
+  const togglePotentialLock = useCallback(
+    (heroId: string, lineIdx: 0 | 1 | 2): boolean => {
+      const cur = stateRef.current;
+      const hero = cur.ownedHeroes[heroId];
+      if (!hero) return false;
+      const curPot = normalizePotential(hero.potential ?? cur.heroPotentials[heroId]);
+      if (curPot.pending) {
+        showToast('결과 선택을 먼저 완료하세요.');
+        return false;
+      }
+      if (!canLockLine(curPot.lines, lineIdx, hero.stars)) {
+        vibrate([12, 30, 12]);
+        showToast('최소 1줄은 잠금 해제 상태여야 합니다.');
+        return false;
+      }
+
+      sound.playClick();
+      setState((prev) => {
+        const h = prev.ownedHeroes[heroId];
+        if (!h) return prev;
+        const p = normalizePotential(h.potential ?? prev.heroPotentials[heroId]);
+        if (p.pending || !canLockLine(p.lines, lineIdx, h.stars)) return prev;
+        const nextLines = p.lines.map((line, i) =>
+          i === lineIdx && line ? { ...line, locked: !line.locked } : line
+        );
+        const nextPot: HeroPotential = { lines: nextLines };
+        return {
+          ...prev,
+          ownedHeroes: {
+            ...prev.ownedHeroes,
+            [heroId]: { ...h, potential: nextPot },
+          },
+          heroPotentials: {
+            ...prev.heroPotentials,
+            [heroId]: nextPot,
+          },
+        };
+      });
+      return true;
+    },
+    [showToast]
+  );
+
+  const buyDiceWithDia = useCallback(
+    (count: number): boolean => {
+      const cur = stateRef.current;
+      const remaining = Math.max(0, DICE_DAILY_BUY_LIMIT - cur.daily.diceBought);
+      const buyN = Math.min(Math.max(1, Math.floor(count)), remaining);
+      if (buyN <= 0) {
+        vibrate([12, 30, 12]);
+        showToast(`오늘 주사위 환전 한도(${DICE_DAILY_BUY_LIMIT}개)에 도달했습니다.`);
+        return false;
+      }
+      const cost = buyN * DICE_DIA_PRICE;
+      if (cur.diamonds < cost) {
+        vibrate([12, 30, 12]);
+        showToast('특활비가 부족합니다.');
+        return false;
+      }
+      sound.playCoin();
+      setState((prev) => {
+        const rem = Math.max(0, DICE_DAILY_BUY_LIMIT - prev.daily.diceBought);
+        const n = Math.min(buyN, rem);
+        const c = n * DICE_DIA_PRICE;
+        if (n <= 0 || prev.diamonds < c) return prev;
+        return {
+          ...prev,
+          diamonds: prev.diamonds - c,
+          pollDice: prev.pollDice + n,
+          daily: {
+            ...prev.daily,
+            diceBought: prev.daily.diceBought + n,
+          },
+        };
+      });
+      showToast(`여론조사 주사위 +${buyN} 환전 완료`);
+      return true;
+    },
+    [showToast]
+  );
+
+  // ==================== v1.0 Trait Actions (§2.2) ====================
+  const levelTrait = useCallback((nodeId: string): boolean => {
+    const cur = stateRef.current;
+    const check = canLevelTrait(cur, nodeId);
+    if (!check.ok) return false;
+
+    setState((prev) => {
+      if (!canLevelTrait(prev, nodeId).ok) return prev;
+      return {
+        ...prev,
+        traits: {
+          ...prev.traits,
+          [nodeId]: (prev.traits[nodeId] || 0) + 1,
+        },
+      };
+    });
+    sound.playUpgrade();
+    vibrate(8);
+    return true;
+  }, []);
+
+  const resetTraits = useCallback((): boolean => {
+    const cur = stateRef.current;
+    if (traitSpent(cur.traits) === 0) return false;
+    const isFree = cur.traitResetsUsed === 0;
+    if (!isFree && cur.diamonds < TRAIT_RESET_DIA_COST) {
+      vibrate([12, 30, 12]);
+      showToast(`초기화 비용(특활비 ${TRAIT_RESET_DIA_COST.toLocaleString()})이 부족합니다.`);
+      return false;
+    }
+
+    setState((prev) => {
+      if (traitSpent(prev.traits) === 0) return prev;
+      const free = prev.traitResetsUsed === 0;
+      if (!free && prev.diamonds < TRAIT_RESET_DIA_COST) return prev;
+      return {
+        ...prev,
+        diamonds: free ? prev.diamonds : prev.diamonds - TRAIT_RESET_DIA_COST,
+        traits: {},
+        traitResetsUsed: prev.traitResetsUsed + 1,
+      };
+    });
+    sound.playClick();
+    showToast('당헌·당규 특성이 초기화되었습니다.');
+    return true;
+  }, [showToast]);
+
+  // ==================== v1.0 Expedition Actions (§2.3) ====================
+  const startExpedition = useCallback(
+    (slotIndex: 0 | 1 | 2, regionId: string, heroIds: string[]): boolean => {
+      const cur = stateRef.current;
+      if (!isExpeditionSlotUnlocked(slotIndex, cur)) {
+        showToast('아직 해금되지 않은 파견 슬롯입니다.');
+        return false;
+      }
+      const slot = cur.expeditions[slotIndex];
+      if (!slot || slot.regionId !== null) {
+        showToast('이미 파견이 진행 중인 슬롯입니다.');
+        return false;
+      }
+      const region = EXPEDITION_REGION_MAP[regionId];
+      if (!region) return false;
+
+      const uniqueIds = Array.from(new Set(heroIds));
+      if (uniqueIds.length < region.minHeroes || uniqueIds.length > 3) {
+        showToast(`최소 ${region.minHeroes}명 ~ 최대 3명을 선택하세요.`);
+        return false;
+      }
+
+      const dispatched = getDispatchedHeroIds(cur.expeditions);
+      for (const id of uniqueIds) {
+        if (!cur.ownedHeroes[id]) return false;
+        if (cur.deck.includes(id)) {
+          showToast('출전 덱에 편성된 영웅은 파견할 수 없습니다.');
+          return false;
+        }
+        if (dispatched.has(id)) {
+          showToast('이미 다른 지역에 파견된 영웅입니다.');
+          return false;
+        }
+      }
+
+      const now = Date.now();
+      const { reward } = computeExpeditionSnapshot(
+        regionId,
+        uniqueIds,
+        cur.ownedHeroes,
+        cur.maxStage
+      );
+
+      setState((prev) => {
+        const nextSlots = prev.expeditions.map((s) =>
+          s.index === slotIndex
+            ? {
+                index: slotIndex,
+                regionId,
+                heroIds: uniqueIds,
+                startedAt: now,
+                endsAt: now + region.durationMin * 60_000,
+                rewardSnapshot: reward,
+              }
+            : s
+        );
+        return { ...prev, expeditions: nextSlots };
+      });
+
+      sound.playUpgrade();
+      showToast(`${region.name} 파견 출발`);
+      return true;
+    },
+    [showToast]
+  );
+
+  const claimExpedition = useCallback(
+    (slotIndex: 0 | 1 | 2): RewardBundle | null => {
+      const cur = stateRef.current;
+      const now = Date.now();
+      const slot = cur.expeditions[slotIndex];
+      if (!slot || !isExpeditionComplete(slot, now)) return null;
+
+      const reward = resolveExpeditionClaimReward(slot, cur.ownedHeroes);
+
+      setState((prev) => {
+        const s = prev.expeditions[slotIndex];
+        if (!s || !isExpeditionComplete(s, now)) return prev;
+        const { nextState } = applyRewardBundle(prev, reward);
+        const nextSlots = nextState.expeditions.map((item) =>
+          item.index === slotIndex
+            ? {
+                index: slotIndex,
+                regionId: null,
+                heroIds: [],
+                startedAt: 0,
+                endsAt: 0,
+              }
+            : item
+        );
+        return {
+          ...nextState,
+          expeditions: nextSlots,
+          daily: {
+            ...nextState.daily,
+            counters: {
+              ...nextState.daily.counters,
+              expeditionClaims: nextState.daily.counters.expeditionClaims + 1,
+            },
+          },
+          stats: {
+            ...nextState.stats,
+            expeditionClaims: nextState.stats.expeditionClaims + 1,
+          },
+        };
+      });
+
+      sound.playCoin();
+      vibrate(15);
+      const summary = formatRewardSummary(reward);
+      if (summary) showToast(`파견 수령: ${summary}`);
+      return reward;
+    },
+    [showToast]
+  );
+
+  const claimAllExpeditions = useCallback((): RewardBundle | null => {
+    const cur = stateRef.current;
+    const now = Date.now();
+    const doneSlots = cur.expeditions.filter((s) => isExpeditionComplete(s, now));
+    if (doneSlots.length === 0) return null;
+
+    const bundles = doneSlots.map((slot) =>
+      resolveExpeditionClaimReward(slot, cur.ownedHeroes)
+    );
+    const merged = mergeRewardBundles(bundles);
+    const doneIndexes = new Set(doneSlots.map((s) => s.index));
+
+    setState((prev) => {
+      const { nextState } = applyRewardBundle(prev, merged);
+      const nextSlots = nextState.expeditions.map((item) =>
+        doneIndexes.has(item.index)
+          ? {
+              index: item.index,
+              regionId: null,
+              heroIds: [],
+              startedAt: 0,
+              endsAt: 0,
+            }
+          : item
+      );
+      return {
+        ...nextState,
+        expeditions: nextSlots,
+        daily: {
+          ...nextState.daily,
+          counters: {
+            ...nextState.daily.counters,
+            expeditionClaims: nextState.daily.counters.expeditionClaims + doneSlots.length,
+          },
+        },
+        stats: {
+          ...nextState.stats,
+          expeditionClaims: nextState.stats.expeditionClaims + doneSlots.length,
+        },
+      };
+    });
+
+    sound.playCoin();
+    vibrate(20);
+    const summary = formatRewardSummary(merged);
+    if (summary) showToast(`파견 전체 수령: ${summary}`);
+    return merged;
+  }, [showToast]);
+
+  const instantExpedition = useCallback(
+    (slotIndex: 0 | 1 | 2): boolean => {
+      const cur = stateRef.current;
+      const now = Date.now();
+      const slot = cur.expeditions[slotIndex];
+      if (!slot || !slot.regionId || now >= slot.endsAt) return false;
+      if (cur.daily.instantExpeditions >= EXPEDITION_INSTANT_DAILY_LIMIT) {
+        vibrate([12, 30, 12]);
+        showToast(`오늘 즉시 완료 한도(${EXPEDITION_INSTANT_DAILY_LIMIT}회)를 모두 사용했습니다.`);
+        return false;
+      }
+      const cost = getInstantExpeditionCost(slot, now);
+      if (cur.diamonds < cost) {
+        vibrate([12, 30, 12]);
+        showToast('특활비가 부족합니다.');
+        return false;
+      }
+
+      setState((prev) => {
+        const s = prev.expeditions[slotIndex];
+        if (!s || !s.regionId || now >= s.endsAt) return prev;
+        if (prev.daily.instantExpeditions >= EXPEDITION_INSTANT_DAILY_LIMIT) return prev;
+        const c = getInstantExpeditionCost(s, now);
+        if (prev.diamonds < c) return prev;
+        const nextSlots = prev.expeditions.map((item) =>
+          item.index === slotIndex ? { ...item, endsAt: now } : item
+        );
+        return {
+          ...prev,
+          diamonds: prev.diamonds - c,
+          expeditions: nextSlots,
+          daily: {
+            ...prev.daily,
+            instantExpeditions: prev.daily.instantExpeditions + 1,
+          },
+        };
+      });
+
+      sound.playUpgrade();
+      showToast('파견 즉시 완료! 보상을 수령하세요.');
+      return true;
+    },
+    [showToast]
+  );
+
+  // ==================== v1.0 Dish Actions (§2.4) ====================
+  const cookDish = useCallback(
+    (recipeId: string, replaceOldest = false) => {
+      const cur = stateRef.current;
+      if (cur.maxStage < DISH_UNLOCK_STAGE) {
+        return { ok: false, error: `스테이지 ${DISH_UNLOCK_STAGE} 돌파 시 해금됩니다.` };
+      }
+      const recipe = DISH_RECIPE_MAP[recipeId];
+      if (!recipe) return { ok: false, error: '존재하지 않는 레시피입니다.' };
+      if (!canAffordDish(cur.ingredients, recipeId)) {
+        vibrate([12, 30, 12]);
+        showToast('회식 재료가 부족합니다.');
+        return { ok: false, error: '재료 부족' };
+      }
+
+      const now = Date.now();
+      const res = computeCookResult(cur.activeBuffs, recipeId, now, replaceOldest);
+      if (res.needsConfirmReplace) {
+        return {
+          ok: false,
+          needsConfirmReplace: true,
+          replacedRecipeId: res.replacedRecipeId,
+        };
+      }
+      if (!res.ok || !res.nextBuffs) return { ok: false, error: '회식 실패' };
+
+      const nextBuffs = res.nextBuffs;
+      setState((prev) => {
+        if (!canAffordDish(prev.ingredients, recipeId)) return prev;
+        return {
+          ...prev,
+          ingredients: deductDishIngredients(prev.ingredients, recipeId),
+          activeBuffs: nextBuffs,
+          daily: {
+            ...prev.daily,
+            counters: {
+              ...prev.daily.counters,
+              dishes: prev.daily.counters.dishes + 1,
+            },
+          },
+          stats: {
+            ...prev.stats,
+            dishes: prev.stats.dishes + 1,
+          },
+        };
+      });
+
+      sound.playSkill('BUFF');
+      vibrate([15, 25, 15]);
+      showToast(`${recipe.name} 회식 시작`);
+      return { ok: true };
+    },
+    [showToast]
+  );
+
+  // ==================== v1.0 World Boss Actions (§2.5) ====================
+  const enterWorldBoss = useCallback(
+    (buyExtra = false): boolean => {
+      const cur = stateRef.current;
+      if (cur.maxStage < WORLD_BOSS_UNLOCK_STAGE) {
+        showToast(`스테이지 ${WORLD_BOSS_UNLOCK_STAGE} 돌파 시 월드보스가 해금됩니다.`);
+        return false;
+      }
+
+      if (cur.worldBoss.attemptsLeft > 0) {
+        setState((prev) => {
+          if (prev.worldBoss.attemptsLeft <= 0) return prev;
+          return {
+            ...prev,
+            worldBoss: {
+              ...prev.worldBoss,
+              attemptsLeft: prev.worldBoss.attemptsLeft - 1,
+            },
+          };
+        });
+        sound.playBossSiren();
+        EventBus.emit(EVT.START_WORLD_BOSS, undefined);
+        return true;
+      }
+
+      if (buyExtra) {
+        if (cur.worldBoss.extraBought >= WORLD_BOSS_EXTRA_DAILY_LIMIT) {
+          showToast('오늘 추가 도전 횟수를 모두 사용했습니다.');
+          return false;
+        }
+        if (cur.diamonds < WORLD_BOSS_EXTRA_DIA_COST) {
+          showToast(`특활비 ${WORLD_BOSS_EXTRA_DIA_COST.toLocaleString()}이 부족합니다.`);
+          return false;
+        }
+        setState((prev) => {
+          if (
+            prev.worldBoss.extraBought >= WORLD_BOSS_EXTRA_DAILY_LIMIT ||
+            prev.diamonds < WORLD_BOSS_EXTRA_DIA_COST
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            diamonds: prev.diamonds - WORLD_BOSS_EXTRA_DIA_COST,
+            worldBoss: {
+              ...prev.worldBoss,
+              extraBought: prev.worldBoss.extraBought + 1,
+            },
+          };
+        });
+        sound.playBossSiren();
+        EventBus.emit(EVT.START_WORLD_BOSS, undefined);
+        return true;
+      }
+
+      showToast('오늘 무료 월드보스 도전 횟수를 모두 사용했습니다.');
+      return false;
+    },
+    [showToast]
+  );
+
+  // ==================== v1.0 Mission / Attendance / Achievement / Title (§2.6) ====================
+  const claimMission = useCallback(
+    (missionId: string): RewardBundle | null => {
+      const cur = stateRef.current;
+      if (missionId === 'd_all') {
+        if (!canClaimDailyAllClear(cur)) return null;
+        setState((prev) => {
+          if (!canClaimDailyAllClear(prev)) return prev;
+          const { nextState } = applyRewardBundle(prev, DAILY_ALL_CLEAR_REWARD);
+          return {
+            ...nextState,
+            daily: { ...nextState.daily, allClearClaimed: true },
+          };
+        });
+        sound.playSummonFanfare(true, false);
+        vibrate([20, 30, 40]);
+        showToast(`일일 올클리어: ${formatRewardSummary(DAILY_ALL_CLEAR_REWARD)}`);
+        return DAILY_ALL_CLEAR_REWARD;
+      }
+
+      if (!isDailyMissionClaimable(cur, missionId)) return null;
+      const def = DAILY_MISSIONS.find((m) => m.id === missionId);
+      if (!def) return null;
+      const stats = getStageEnemyStats(cur.maxStage);
+      const reward = def.reward(stats.goldReward, stats.expReward);
+
+      setState((prev) => {
+        if (!isDailyMissionClaimable(prev, missionId)) return prev;
+        const { nextState } = applyRewardBundle(prev, reward);
+        return {
+          ...nextState,
+          daily: {
+            ...nextState.daily,
+            claimed: [...nextState.daily.claimed, missionId],
+          },
+        };
+      });
+
+      sound.playCoin();
+      vibrate(10);
+      showToast(`임무 완료: ${formatRewardSummary(reward)}`);
+      return reward;
+    },
+    [showToast]
+  );
+
+  const claimAllMissions = useCallback((): RewardBundle | null => {
+    const cur = stateRef.current;
+    const active = getActiveDailyMissions(cur);
+    const stats = getStageEnemyStats(cur.maxStage);
+    const toClaimIds: string[] = [];
+    const bundles: RewardBundle[] = [];
+
+    for (const m of active) {
+      if (!cur.daily.claimed.includes(m.id) && m.progress(cur) >= m.target) {
+        toClaimIds.push(m.id);
+        bundles.push(m.reward(stats.goldReward, stats.expReward));
+      }
+    }
+
+    const nextClaimedSet = new Set([...cur.daily.claimed, ...toClaimIds]);
+    const shouldClaimAll =
+      !cur.daily.allClearClaimed &&
+      active.length > 0 &&
+      active.every((m) => nextClaimedSet.has(m.id));
+    if (shouldClaimAll) {
+      bundles.push(DAILY_ALL_CLEAR_REWARD);
+    }
+
+    if (bundles.length === 0) return null;
+    const merged = mergeRewardBundles(bundles);
+
+    setState((prev) => {
+      const { nextState } = applyRewardBundle(prev, merged);
+      return {
+        ...nextState,
+        daily: {
+          ...nextState.daily,
+          claimed: Array.from(new Set([...nextState.daily.claimed, ...toClaimIds])),
+          allClearClaimed: nextState.daily.allClearClaimed || shouldClaimAll,
+        },
+      };
+    });
+
+    sound.playSummonFanfare(shouldClaimAll, false);
+    vibrate(shouldClaimAll ? [20, 30, 40] : 15);
+    showToast(`일일 임무 일괄 수령: ${formatRewardSummary(merged)}`);
+    return merged;
+  }, [showToast]);
+
+  const claimAttendance = useCallback((): RewardBundle | null => {
+    const cur = stateRef.current;
+    const today = localTodayKey();
+    if (!canClaimAttendanceToday(cur, today)) return null;
+
+    const { cycle, dayIndex } = getNextAttendanceSlot(cur.attendance);
+    const reward = buildAttendanceReward(cycle, dayIndex, cur.maxStage);
+
+    setState((prev) => {
+      if (!canClaimAttendanceToday(prev, today)) return prev;
+      const { nextState } = applyRewardBundle(prev, reward);
+      return {
+        ...nextState,
+        attendance: {
+          cycle,
+          day: dayIndex,
+          lastClaimDate: today,
+        },
+      };
+    });
+
+    sound.playSummonFanfare(dayIndex === 7, dayIndex === 7);
+    vibrate(dayIndex === 7 ? [30, 40, 60] : 15);
+    showToast(`${dayIndex}일차 출석 완료: ${formatRewardSummary(reward)}`);
+    return reward;
+  }, [showToast]);
+
+  const claimAchievement = useCallback(
+    (achId: string): RewardBundle | null => {
+      const cur = stateRef.current;
+      if (!isAchievementClaimable(cur, achId)) return null;
+      const def = ACHIEVEMENT_MAP[achId];
+      if (!def) return null;
+
+      const curStep = cur.achievements[achId] || 0;
+      const nextStep = curStep + 1;
+      const reward = def.reward(nextStep);
+      const unlockedTitle =
+        def.titleGrant && def.titleGrant.step === nextStep ? def.titleGrant.title : null;
+
+      setState((prev) => {
+        if (!isAchievementClaimable(prev, achId)) return prev;
+        const { nextState } = applyRewardBundle(prev, reward);
+        return {
+          ...nextState,
+          achievements: {
+            ...nextState.achievements,
+            [achId]: nextStep,
+          },
+          equippedTitle:
+            unlockedTitle && !nextState.equippedTitle
+              ? unlockedTitle
+              : nextState.equippedTitle,
+        };
+      });
+
+      sound.playSummonFanfare(Boolean(unlockedTitle), false);
+      vibrate(unlockedTitle ? [30, 40, 60] : 15);
+      const summary = formatRewardSummary(reward);
+      showToast(
+        unlockedTitle
+          ? `업적 달성 · 칭호 [${unlockedTitle}] 획득! ${summary}`
+          : `업적 보상: ${summary}`
+      );
+      return reward;
+    },
+    [showToast]
+  );
+
+  const equipTitle = useCallback(
+    (title: string | null) => {
+      if (title !== null) {
+        const unlocked = getUnlockedTitles(stateRef.current);
+        if (!unlocked.some((t) => t.title === title)) {
+          showToast('아직 해금되지 않은 칭호입니다.');
+          return;
+        }
+      }
+      sound.playClick();
+      setState((prev) => ({ ...prev, equippedTitle: title }));
+      showToast(title ? `칭호 [${title}] 장착` : '칭호를 해제했습니다.');
+    },
+    [showToast]
+  );
+
+  // ==================== Save Code Export / Import (§2.9) ====================
+  const exportSaveCode = useCallback((): string => {
+    return encodeSaveCode(stateRef.current);
+  }, []);
+
+  const importSaveCode = useCallback(
+    (rawCode: string): { ok: boolean; error?: string } => {
+      const def = makeDefaultState();
+      const res = decodeSaveCode(rawCode, def);
+      if (!res.ok) {
+        return { ok: false, error: res.error };
+      }
+      const rolled = rolloverDaily(res.state, localTodayKey());
+      saveLocalGameState(rolled);
+      setOfflineReward(null);
+      setLastResultModal(null);
+      setUnlockQueue([]);
+      setState(rolled);
+      setNowMinuteTick((t) => t + 1);
+      sound.playSummonFanfare(true, false);
+      showToast('세이브 코드를 불러왔습니다.');
+      return { ok: true };
+    },
+    [showToast]
+  );
+
+  const resetSaveData = useCallback(() => {
+    clearLocalGameState();
+    const fresh = makeDefaultState();
+    fresh.accessGranted = true;
+    fresh.nickname = stateRef.current.nickname;
+    stateRef.current = fresh;
+    saveLocalGameState(fresh);
+    setOfflineReward(null);
+    setState(fresh);
+    setLastResultModal(null);
+    setUnlockQueue([]);
+    showToast('세이브 데이터가 초기화되었습니다.');
+  }, [showToast]);
+
+  const bumpSkinVersion = useCallback(() => {
+    setSkinVersion((v) => v + 1);
+  }, []);
+
+  return (
+    <GameContext.Provider
+      value={{
+        state,
+        bonuses,
+        badges,
+        hud,
+        bossWarning,
+        cutIn,
+        offlineReward,
+        lastResultModal,
+        dismissResultModal,
+        unlockBanner,
+        dismissUnlockBanner,
+        rankings,
+        skinVersion,
+        toastMessage,
+        showToast,
+        saveNow,
+        unlockAccess,
+        updateNickname,
+        upgradeStat,
+        getBulkUpgradeCost: getBulkUpgradeCostBound,
+        levelUpHero,
+        ascendHero,
+        ascendAllHeroes,
+        toggleDeckHero,
+        autoBuildBestDeck,
+        summonHeroes,
+        summonRelics,
+        claimSpecialActivityFund,
+        toggleVipPass,
+        toggleAutoBoss,
+        toggleAutoSkill,
+        getHeroVariant,
+        toggleGlobalSatireMode,
+        setHeroVariant,
+        triggerFever,
+        triggerHeroSkill,
+        cycleGameSpeed,
+        toggleSfx,
+        toggleBgm,
+        buyCashPackage,
+        breakthroughHero,
+        salvageOverflowShards,
+        buyShardShopItem,
+        claimGuideQuest,
+        claimOfflineReward,
+        challengeBossNow,
+        enterDungeon,
+        enterTower,
+        startPvP,
+        abandonBattle,
+        refreshRankings,
+        resetSaveData,
+        bumpSkinVersion,
+        grantRewards,
+        rerollPotential,
+        confirmPotential,
+        togglePotentialLock,
+        buyDiceWithDia,
+        levelTrait,
+        resetTraits,
+        startExpedition,
+        claimExpedition,
+        claimAllExpeditions,
+        instantExpedition,
+        cookDish,
+        enterWorldBoss,
+        claimMission,
+        claimAllMissions,
+        claimAttendance,
+        claimAchievement,
+        equipTitle,
+        exportSaveCode,
+        importSaveCode,
+        exportSave: exportSaveCode,
+        importSave: importSaveCode,
+      }}
+    >
+      {children}
+    </GameContext.Provider>
+  );
+};
+
+export function useGame(): GameContextValue {
+  const ctx = useContext(GameContext);
+  if (!ctx) throw new Error('useGame must be used inside GameProvider');
+  return ctx;
+}

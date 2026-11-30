@@ -1,0 +1,479 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AccessGate } from './components/AccessGate';
+import { BattleOverlays, FrameOverlays } from './components/BattleOverlays';
+import { BottomNav, BottomTabId } from './components/BottomNav';
+import { BuffChips } from './components/BuffChips';
+import { CpDeltaTicker } from './components/CpDeltaTicker';
+import { GuideQuestBar } from './components/GuideQuestBar';
+import { ResultModal } from './components/ResultModal';
+import { SettingsModal, SettingsTabId } from './components/SettingsModal';
+import { SideRailLeft, SideRailRight } from './components/SideRail';
+import { SkillDock } from './components/SkillDock';
+import { SummonModal } from './components/SummonModal';
+import { TopHud } from './components/TopHud';
+import { AttendanceSheet } from './components/systems/AttendanceSheet';
+import { DishSheet } from './components/systems/DishSheet';
+import { MissionSheet } from './components/systems/MissionSheet';
+import { AdventureTab } from './components/tabs/AdventureTab';
+import { DeckTab } from './components/tabs/DeckTab';
+import { HeroesTab } from './components/tabs/HeroesTab';
+import { SummonSubTab, SummonTab } from './components/tabs/SummonTab';
+import { UpgradeSubTab, UpgradeTab } from './components/tabs/UpgradeTab';
+import { LAST_SEEN_PATCH_KEY, LATEST_PATCH } from './data/patchNotes';
+import { PhaserGame } from './game/PhaserGame';
+import { haptic } from './hooks/useHoldRepeat';
+import {
+  consumeInviteCode,
+  go,
+  parseHash,
+  stripPlayCodeFromUrl,
+} from './router';
+import { GameProvider, useGame } from './state/gameStore';
+import { localTodayKey } from './systems/daily';
+import { canClaimAttendanceToday } from './systems/missions';
+import { SummonPullResult } from './types/game';
+import {
+  BottomSheet,
+  Button,
+  ChevronRightIcon,
+  OverlayHost,
+  OverlayProvider,
+  ScrollIcon,
+  SparkleIcon,
+} from './ui';
+
+export type AdventureSubTab = 'DUNGEON' | 'WORLDBOSS' | 'DISPATCH' | 'PVP';
+
+const CURRENT_PATCH_VERSION = LATEST_PATCH?.version || '1.0.0';
+
+function getLastSeenPatch(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_SEEN_PATCH_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function markPatchSeen(version: string): void {
+  try {
+    window.localStorage.setItem(LAST_SEEN_PATCH_KEY, version);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function hasAutoShownAttendanceToday(today: string): boolean {
+  try {
+    return window.sessionStorage.getItem(`politician_idle_att_auto_${today}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markAttendanceAutoShownToday(today: string): void {
+  try {
+    window.sessionStorage.setItem(`politician_idle_att_auto_${today}`, '1');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+interface PatchHighlightSheetProps {
+  open: boolean;
+  onClose: () => void;
+  onOpenFullNotes: () => void;
+}
+
+const PatchHighlightSheet: React.FC<PatchHighlightSheetProps> = ({
+  open,
+  onClose,
+  onOpenFullNotes,
+}) => {
+  const patch = LATEST_PATCH;
+  if (!patch) return null;
+
+  return (
+    <BottomSheet
+      open={open}
+      onClose={onClose}
+      id="patch-highlights-sheet"
+      title={`새 소식 · v${patch.version}`}
+      subtitle={`${patch.title} (${patch.date})`}
+      tone="gold"
+      height="auto"
+      footer={
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            variant="ink"
+            fullWidth
+            hapticTap
+            onClick={onOpenFullNotes}
+            rightIcon={<ChevronRightIcon size={15} />}
+          >
+            전체 패치노트
+          </Button>
+          <Button variant="gold" fullWidth hapticTap onClick={onClose}>
+            확인
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-2.5">
+        <div className="ui-frame ui-frame--patina p-3 flex items-center gap-2.5">
+          <div className="w-10 h-10 rounded-full bg-patina-900 border border-patina-400 grid place-items-center shrink-0">
+            <SparkleIcon size={20} />
+          </div>
+          <div className="min-w-0">
+            <div className="font-display text-title text-gold-200">
+              「{patch.title}」 업데이트
+            </div>
+            <div className="text-cap text-tx-md">
+              주요 시스템 개편 및 신규 콘텐츠가 반영되었습니다.
+            </div>
+          </div>
+        </div>
+
+        <ul className="space-y-1.5">
+          {patch.highlights.map((line, idx) => (
+            <li
+              key={idx}
+              className="ui-slot p-2.5 border border-gold-700/45 flex items-start gap-2 text-body text-tx-hi leading-snug"
+            >
+              <ScrollIcon size={15} className="mt-0.5 shrink-0" />
+              <span>{line}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </BottomSheet>
+  );
+};
+
+const GameShell: React.FC = () => {
+  const { state, offlineReward, unlockAccess, saveNow } = useGame();
+
+  const [activeTab, setActiveTab] = useState<BottomTabId>('GROW');
+  const [upgradeSubTab, setUpgradeSubTab] = useState<UpgradeSubTab>('UPGRADE');
+  const [upgradeNavNonce, setUpgradeNavNonce] = useState(0);
+  const [adventureSubTab, setAdventureSubTab] = useState<AdventureSubTab>('DUNGEON');
+  const [adventureNavNonce, setAdventureNavNonce] = useState(0);
+  const [summonSubTab, setSummonSubTab] = useState<SummonSubTab>('ALTAR');
+  const [summonNavNonce, setSummonNavNonce] = useState(0);
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>('MENU');
+
+  const [dishOpen, setDishOpen] = useState(false);
+  const [missionOpen, setMissionOpen] = useState(false);
+  const [attendanceOpen, setAttendanceOpen] = useState(false);
+  const [patchSheetOpen, setPatchSheetOpen] = useState(false);
+
+  const [summonModalData, setSummonModalData] = useState<{
+    results: SummonPullResult[];
+    mode: 'HERO' | 'RELIC';
+    autoLoop: boolean;
+  } | null>(null);
+
+  const startupCheckDoneRef = useRef(false);
+
+  // Flush save immediately when leaving GameApp (e.g. exiting to portal #/)
+  useEffect(() => {
+    return () => {
+      saveNow();
+    };
+  }, [saveNow]);
+
+  // Auto-unlock via `#/play?code=XXXX` (or stashed invite code) & strip `code` from URL (§3.1.2)
+  useEffect(() => {
+    const attemptHashUnlock = () => {
+      const parsed = parseHash(window.location.hash);
+      const hashCode = parsed.name === 'play' ? parsed.code : undefined;
+      const stashedCode = consumeInviteCode();
+      const candidate = hashCode || stashedCode;
+
+      if (candidate) {
+        if (!state.accessGranted) {
+          unlockAccess(candidate, state.nickname);
+        }
+        if (hashCode) {
+          stripPlayCodeFromUrl();
+        }
+      }
+    };
+
+    attemptHashUnlock();
+    window.addEventListener('hashchange', attemptHashUnlock);
+    return () => window.removeEventListener('hashchange', attemptHashUnlock);
+  }, [state.accessGranted, state.nickname, unlockAccess]);
+
+  // First-run "새 소식" patch highlight sheet & daily claimable Attendance auto-open (§2.6.3, §3.7.1)
+  useEffect(() => {
+    if (!state.accessGranted) return;
+    if (offlineReward) return; // Let player claim offline rewards cleanly first
+    if (startupCheckDoneRef.current) return;
+    startupCheckDoneRef.current = true;
+
+    const lastSeen = getLastSeenPatch();
+    if (lastSeen !== CURRENT_PATCH_VERSION) {
+      setPatchSheetOpen(true);
+      return;
+    }
+
+    const today = localTodayKey();
+    if (canClaimAttendanceToday(state, today) && !hasAutoShownAttendanceToday(today)) {
+      markAttendanceAutoShownToday(today);
+      setAttendanceOpen(true);
+    }
+  }, [state, offlineReward]);
+
+  const handleClosePatchSheet = useCallback(() => {
+    markPatchSeen(CURRENT_PATCH_VERSION);
+    setPatchSheetOpen(false);
+
+    // After closing "새 소식", surface claimable daily Attendance once per day
+    const today = localTodayKey();
+    if (canClaimAttendanceToday(state, today) && !hasAutoShownAttendanceToday(today)) {
+      markAttendanceAutoShownToday(today);
+      setAttendanceOpen(true);
+    }
+  }, [state]);
+
+  const handleOpenFullPatchNotes = useCallback(() => {
+    markPatchSeen(CURRENT_PATCH_VERSION);
+    setPatchSheetOpen(false);
+    saveNow();
+    go(`/patch/${CURRENT_PATCH_VERSION}`);
+  }, [saveNow]);
+
+  const openSettings = useCallback((initialTab: SettingsTabId = 'MENU') => {
+    setSettingsTab(initialTab);
+    setSettingsOpen(true);
+  }, []);
+
+  /**
+   * Unified deep-link navigation handler for MissionSheet, GuideQuestBar, SideRail, etc.
+   * Examples: 'GROW', 'GROW:trait', 'HEROES', 'DECK', 'ADVENTURE:worldboss',
+   *           'ADVENTURE:dispatch', 'ADVENTURE:pvp', 'SUMMON',
+   *           'SHEET:dish', 'SHEET:mission', 'SHEET:attendance', 'BATTLE'.
+   */
+  const navigateTo = useCallback((rawTarget: string) => {
+    const clean = (rawTarget || '').trim();
+    const [rawSection = '', rawSub = ''] = clean.split(':');
+    const section = rawSection.toUpperCase();
+    const sub = rawSub.toUpperCase();
+
+    setMissionOpen(false);
+    setDishOpen(false);
+    setAttendanceOpen(false);
+
+    switch (section) {
+      case 'GROW':
+      case 'UPGRADE': {
+        setActiveTab('GROW');
+        if (sub === 'TRAIT' || sub === 'TRAITS') {
+          setUpgradeSubTab('TRAIT');
+          setUpgradeNavNonce((n) => n + 1);
+        } else if (sub === 'UPGRADE') {
+          setUpgradeSubTab('UPGRADE');
+          setUpgradeNavNonce((n) => n + 1);
+        }
+        break;
+      }
+      case 'HEROES':
+      case 'HERO':
+        setActiveTab('HEROES');
+        break;
+      case 'DECK':
+        setActiveTab('DECK');
+        break;
+      case 'ADVENTURE':
+      case 'DUNGEON': {
+        setActiveTab('ADVENTURE');
+        const mappedSub: AdventureSubTab =
+          sub === 'WORLDBOSS' || sub === 'WB'
+            ? 'WORLDBOSS'
+            : sub === 'DISPATCH' || sub === 'EXPEDITION'
+              ? 'DISPATCH'
+              : sub === 'PVP' || sub === 'ARENA'
+                ? 'PVP'
+                : 'DUNGEON';
+        setAdventureSubTab(mappedSub);
+        setAdventureNavNonce((n) => n + 1);
+        break;
+      }
+      case 'DISPATCH':
+      case 'EXPEDITION':
+        setActiveTab('ADVENTURE');
+        setAdventureSubTab('DISPATCH');
+        setAdventureNavNonce((n) => n + 1);
+        break;
+      case 'WORLDBOSS':
+        setActiveTab('ADVENTURE');
+        setAdventureSubTab('WORLDBOSS');
+        setAdventureNavNonce((n) => n + 1);
+        break;
+      case 'SUMMON':
+      case 'SHOP': {
+        setActiveTab('SUMMON');
+        const mappedSummonSub: SummonSubTab =
+          sub === 'PACKAGES' || sub === 'PACKAGE' || sub === 'SHOP' || section === 'SHOP'
+            ? 'PACKAGES'
+            : sub === 'SHARDS' || sub === 'SHARD'
+              ? 'SHARDS'
+              : 'ALTAR';
+        setSummonSubTab(mappedSummonSub);
+        setSummonNavNonce((n) => n + 1);
+        break;
+      }
+      case 'DISH':
+        setDishOpen(true);
+        break;
+      case 'MISSIONS':
+      case 'MISSION':
+        setMissionOpen(true);
+        break;
+      case 'ATTENDANCE':
+        setAttendanceOpen(true);
+        break;
+      case 'SHEET':
+        if (sub === 'DISH') setDishOpen(true);
+        else if (sub === 'MISSION' || sub === 'MISSIONS') setMissionOpen(true);
+        else if (sub === 'ATTENDANCE') setAttendanceOpen(true);
+        break;
+      case 'BATTLE':
+      default:
+        break;
+    }
+  }, []);
+
+  if (!state.accessGranted) {
+    return (
+      <div className="game-root w-full h-[100dvh] flex justify-center">
+        <div className="relative w-full max-w-[460px] h-full overflow-hidden border-x border-gold-700/40 shadow-[0_0_60px_rgba(0,0,0,0.9)]">
+          <AccessGate />
+          <OverlayHost />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="game-root w-full h-[100dvh] flex justify-center">
+      {/* 9:16 Mobile Portrait Frame — ALL overlays/sheets render strictly inside here */}
+      <div className="relative w-full max-w-[460px] h-full flex flex-col overflow-hidden border-x border-gold-700/45 bg-ink-950 shadow-[0_0_60px_rgba(0,0,0,0.92)]">
+        {/* TOP: Commercial 60FPS Phaser 3 Battle Arena (clamp 320px..460px, 50dvh) */}
+        <section className="relative shrink-0 h-[clamp(320px,50dvh,460px)] overflow-hidden bg-ink-950 border-b border-gold-700/70">
+          <PhaserGame />
+          <TopHud
+            onOpenSettings={() => openSettings('MENU')}
+            onOpenProfile={() => openSettings('PROFILE')}
+            onOpenShop={() => navigateTo('SUMMON:packages')}
+          />
+          <SideRailLeft
+            onOpenMissions={() => setMissionOpen(true)}
+            onOpenAttendance={() => setAttendanceOpen(true)}
+            onOpenDispatch={() => navigateTo('ADVENTURE:dispatch')}
+            onOpenDish={() => setDishOpen(true)}
+          />
+          <SideRailRight />
+          <BuffChips onOpenDish={() => setDishOpen(true)} />
+          <CpDeltaTicker />
+          <BattleOverlays />
+          <SkillDock />
+        </section>
+
+        {/* MID: Clickable Guide Quest Bar */}
+        <GuideQuestBar onNavigate={navigateTo} />
+
+        {/* BOTTOM: 5-Tab Out-Game Growth Content */}
+        <main className="flex-1 min-h-0 overflow-hidden bg-ink-950">
+          {activeTab === 'GROW' && (
+            <UpgradeTab
+              key={`grow-${upgradeNavNonce}`}
+              initialSubTab={upgradeSubTab}
+            />
+          )}
+          {activeTab === 'HEROES' && <HeroesTab />}
+          {activeTab === 'DECK' && <DeckTab />}
+          {activeTab === 'ADVENTURE' && (
+            <AdventureTab
+              key={`adv-${adventureNavNonce}`}
+              initialSubTab={adventureSubTab}
+            />
+          )}
+          {activeTab === 'SUMMON' && (
+            <SummonTab
+              key={`summon-${summonNavNonce}`}
+              initialSubTab={summonSubTab}
+              onShowResults={(results, mode, autoLoop) =>
+                setSummonModalData({ results, mode, autoLoop })
+              }
+            />
+          )}
+        </main>
+
+        {/* Bottom 5-Tab Navigation */}
+        <BottomNav activeTab={activeTab} onChange={setActiveTab} />
+
+        {/* ==================== Frame-Contained Modals, Sheets & OverlayHost ==================== */}
+        <FrameOverlays />
+        <ResultModal />
+
+        <DishSheet open={dishOpen} onClose={() => setDishOpen(false)} />
+        <MissionSheet
+          open={missionOpen}
+          onClose={() => setMissionOpen(false)}
+          onNavigate={navigateTo}
+        />
+        <AttendanceSheet
+          open={attendanceOpen}
+          onClose={() => setAttendanceOpen(false)}
+        />
+
+        <SettingsModal
+          open={settingsOpen}
+          initialTab={settingsTab}
+          onClose={() => setSettingsOpen(false)}
+          onOpenShop={() => navigateTo('SUMMON:packages')}
+          onOpenPatchNotes={() => {
+            haptic.tap();
+            setSettingsOpen(false);
+            setPatchSheetOpen(true);
+          }}
+        />
+
+        <PatchHighlightSheet
+          open={patchSheetOpen}
+          onClose={handleClosePatchSheet}
+          onOpenFullNotes={handleOpenFullPatchNotes}
+        />
+
+        {summonModalData && (
+          <SummonModal
+            results={summonModalData.results}
+            mode={summonModalData.mode}
+            initialAutoLoop={summonModalData.autoLoop}
+            onUpdateResults={(next) =>
+              setSummonModalData((prev) => (prev ? { ...prev, results: next } : null))
+            }
+            onClose={() => setSummonModalData(null)}
+          />
+        )}
+
+        <OverlayHost />
+      </div>
+    </div>
+  );
+};
+
+export const GameApp: React.FC = () => {
+  return (
+    <GameProvider>
+      <OverlayProvider>
+        <GameShell />
+      </OverlayProvider>
+    </GameProvider>
+  );
+};
+
+export default GameApp;

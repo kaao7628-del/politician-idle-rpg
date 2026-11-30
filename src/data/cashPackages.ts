@@ -1,0 +1,277 @@
+import { IngredientId, Rarity } from '../types/game';
+
+/** Daily virtual cash stipend automatically granted every calendar day on login (₩150,000). */
+export const DAILY_CASH_STIPEND_WON = 150_000;
+
+/** Daily free emergency special-activity-fund subsidy limit (replaces broken infinite 100k button). */
+export const DAILY_SPECIAL_FUND_LIMIT = 3;
+
+export function getDailySpecialFundAmount(maxStage: number): number {
+  return 12_000 + Math.max(0, maxStage - 1) * 600;
+}
+
+export type PackageLimitType = 'PERMANENT' | 'MONTHLY' | 'DAILY' | 'ACCOUNT' | 'UNLIMITED';
+
+export interface CashPackageDef {
+  id: string;
+  name: string;
+  subtitle: string;
+  badgeText: string;
+  tone: 'gold' | 'patina' | 'danger';
+  priceWon: number;
+  limitType: PackageLimitType;
+  maxPurchases?: number;
+  /** Immediate currencies & items granted on purchase */
+  grantDia?: number;
+  grantDice?: number;
+  grantPartyPoints?: number;
+  grantIngredients?: Partial<Record<IngredientId, number>>;
+  guaranteedRarity?: 'LEGEND' | 'MYTHIC' | 'TRANSCENDENT';
+  /** Permanent passive description lines */
+  perks: string[];
+}
+
+/**
+ * Seven Knights Idle Adventure (세나키) authentic Cash Package Shop!
+ * Priced in virtual political donation cash (₩), replenished by +₩150,000 every day on login.
+ */
+export const CASH_PACKAGES: CashPackageDef[] = [
+  {
+    id: 'pkg_ad_remove_vip',
+    name: '광고제거 · 3배속 영구 패스',
+    subtitle: '쾌적한 본회의 고속 진행 필수 패스',
+    badgeText: '영구 패스',
+    tone: 'patina',
+    priceWon: 9_900,
+    limitType: 'PERMANENT',
+    maxPurchases: 1,
+    grantDia: 15_000,
+    perks: [
+      '전투 3배속 영구 해금 & 자동 FEVER 발동',
+      '세비 · 지지율 획득량 영구 +50%',
+      '구매 즉시 특활비 +15,000 지급',
+    ],
+  },
+  {
+    id: 'pkg_auto_hunt_master',
+    name: '24시간 자동 사냥 마스터 패스',
+    subtitle: '잠든 사이에도 지역구 표심 풀가동',
+    badgeText: '자동사냥',
+    tone: 'patina',
+    priceWon: 14_900,
+    limitType: 'PERMANENT',
+    maxPurchases: 1,
+    grantDia: 20_000,
+    perks: [
+      '오프라인 방치 최대 시간 +12시간 (최대 24시간)',
+      '전투 및 방치 세비 · 지지율 획득 ×1.5배 증폭',
+      '아군 전원 궁극기 쿨타임 영구 -10%',
+      '구매 즉시 특활비 +20,000 지급',
+    ],
+  },
+  {
+    id: 'pkg_dmg_12x',
+    name: '초선 사이다 데미지 ×1.2배 팩',
+    subtitle: '곱연산 최종 피해 1.2배 영구 각인',
+    badgeText: 'DMG ×1.2',
+    tone: 'gold',
+    priceWon: 19_000,
+    limitType: 'PERMANENT',
+    maxPurchases: 1,
+    grantDia: 30_000,
+    perks: [
+      '아군 전원 최종 피해량 영구 ×1.2배 (+20%)',
+      '아군 전원 공격 속도 영구 +15%',
+      '구매 즉시 특활비 +30,000 지급',
+    ],
+  },
+  {
+    id: 'pkg_dmg_20x',
+    name: '본회의장 학살자 데미지 ×2.0배 패스',
+    subtitle: '세나키식 최상위 딜뻥 영구 패스 (1.2배 팩과 중첩!)',
+    badgeText: 'DMG ×2.0',
+    tone: 'danger',
+    priceWon: 55_000,
+    limitType: 'PERMANENT',
+    maxPurchases: 1,
+    grantDia: 80_000,
+    perks: [
+      '아군 전원 최종 피해량 영구 ×2.0배 (+100%)',
+      '보스 · 월드보스 대상 추가 피해 +35%',
+      '구매 즉시 특활비 +80,000 지급',
+    ],
+  },
+  {
+    id: 'pkg_monthly_pass',
+    name: '공천 하이패스 30일 월정액',
+    subtitle: '매일 자정 특활비 · 주사위 자동 우편 보급',
+    badgeText: '30일 정액',
+    tone: 'gold',
+    priceWon: 11_000,
+    limitType: 'MONTHLY',
+    grantDia: 25_000,
+    grantDice: 15,
+    perks: [
+      '구매 즉시 특활비 +25,000 · 주사위 +15 지급',
+      '30일간 매일 접속 시 특활비 +15,000 · 주사위 +10 자동 지급',
+    ],
+  },
+  {
+    id: 'pkg_mythic_starter',
+    name: '신화 공천 스타터 패키지',
+    subtitle: '신화 16인 확정 영입 + 잠재력 주사위 폭탄',
+    badgeText: '계정 3회',
+    tone: 'gold',
+    priceWon: 33_000,
+    limitType: 'ACCOUNT',
+    maxPurchases: 3,
+    grantDia: 90_000,
+    grantDice: 50,
+    grantIngredients: { hanwoo: 3 },
+    guaranteedRarity: 'MYTHIC',
+    perks: [
+      '신화 등급 정치인 1명 즉시 확정 영입',
+      '특활비 +90,000 · 여론조사 주사위 +50',
+      '특등급 한우 회식 재료 +3개',
+    ],
+  },
+  {
+    id: 'pkg_transcendent_emperor',
+    name: '여의도 초월 황제 트럭 패키지',
+    subtitle: '초월 4인방 확정 강림 + 종결급 성장 재화',
+    badgeText: '일일 1회',
+    tone: 'danger',
+    priceWon: 119_000,
+    limitType: 'DAILY',
+    maxPurchases: 1,
+    grantDia: 250_000,
+    grantDice: 120,
+    grantPartyPoints: 5,
+    grantIngredients: { hanwoo: 5 },
+    guaranteedRarity: 'TRANSCENDENT',
+    perks: [
+      '초월 특전(세종·박정희·노무현·이순신) 1명 확정 강림!',
+      '특활비 +250,000 · 여론조사 주사위 +120',
+      '당헌 포인트 +5 · 특등급 한우 +5개',
+    ],
+  },
+  {
+    id: 'pkg_dia_pouch',
+    name: '긴급 특활비 충전 서류가방',
+    subtitle: '남은 일일 후원금으로 언제든 즉시 교환',
+    badgeText: '상시 구매',
+    tone: 'gold',
+    priceWon: 15_000,
+    limitType: 'UNLIMITED',
+    grantDia: 45_000,
+    grantDice: 15,
+    perks: ['특활비 +45,000 · 여론조사 주사위 +15 즉시 지급'],
+  },
+];
+
+export const CASH_PACKAGE_MAP: Record<string, CashPackageDef> = Object.fromEntries(
+  CASH_PACKAGES.map((p) => [p.id, p])
+);
+
+/** Soul-stone yield per excess duplicate shard of a ★10 hero */
+export const SHARD_SOULSTONE_YIELD: Record<Rarity, number> = {
+  NORMAL: 2,
+  RARE: 4,
+  EPIC: 10,
+  LEGEND: 25,
+  MYTHIC: 60,
+  TRANSCENDENT: 150,
+};
+
+export function getBreakthroughCopyCost(curBreakthrough: number): number {
+  return 4 + Math.max(0, curBreakthrough) * 2;
+}
+
+export const MAX_HERO_BREAKTHROUGH = 10;
+
+/** Total copies still required from `curBreakthrough` to reach `+10` MAX breakthrough. */
+export function getRemainingBreakthroughCopies(curBreakthrough: number): number {
+  let needed = 0;
+  for (let b = Math.max(0, curBreakthrough); b < MAX_HERO_BREAKTHROUGH; b++) {
+    needed += getBreakthroughCopyCost(b);
+  }
+  return needed;
+}
+
+/**
+ * Safe overflow shard count eligible for SoulStone salvage:
+ * reserves copies needed for ★10 Breakthrough (+1 ~ +10) so players never
+ * accidentally destroy shards still needed to max out a ★10 hero.
+ */
+export function getSalvageableShardCount(
+  stars: number,
+  breakthrough: number | undefined,
+  copies: number
+): number {
+  if (stars < 10 || copies <= 0) return 0;
+  const needed = getRemainingBreakthroughCopies(breakthrough || 0);
+  return Math.max(0, copies - needed);
+}
+
+export interface ShardShopItem {
+  id: string;
+  name: string;
+  desc: string;
+  costSoulStones: number;
+  tone: 'gold' | 'patina' | 'danger';
+  guaranteedRarity?: 'LEGEND' | 'MYTHIC' | 'TRANSCENDENT';
+  grantDia?: number;
+  grantDice?: number;
+  grantIngredients?: Partial<Record<IngredientId, number>>;
+}
+
+export const SHARD_SHOP_ITEMS: ShardShopItem[] = [
+  {
+    id: 'shard_transcendent_box',
+    name: '초월 특전 공천장',
+    desc: '초월 4인방(세종대왕·박정희·노무현·이순신) 중 1명 확정 획득',
+    costSoulStones: 300,
+    tone: 'danger',
+    guaranteedRarity: 'TRANSCENDENT',
+  },
+  {
+    id: 'shard_mythic_box',
+    name: '신화 대선후보 영입권',
+    desc: '신화 16인 중 1명 확정 획득',
+    costSoulStones: 120,
+    tone: 'gold',
+    guaranteedRarity: 'MYTHIC',
+  },
+  {
+    id: 'shard_legend_box',
+    name: '전설 중진·밈스타 영입권',
+    desc: '전설 23인 중 1명 확정 획득',
+    costSoulStones: 45,
+    tone: 'gold',
+    guaranteedRarity: 'LEGEND',
+  },
+  {
+    id: 'shard_dice_bundle',
+    name: '여론조사 주사위 25개 묶음',
+    desc: '잠재력 SSS 저격용 주사위 보급',
+    costSoulStones: 30,
+    tone: 'patina',
+    grantDice: 25,
+  },
+  {
+    id: 'shard_dia_bundle',
+    name: '특활비 20,000 보급함',
+    desc: '공천 소환 및 유물 소환용 특활비',
+    costSoulStones: 35,
+    tone: 'patina',
+    grantDia: 20_000,
+  },
+  {
+    id: 'shard_hanwoo_bundle',
+    name: '특등급 한우 세트 (+3)',
+    desc: '최상급 여의도 회식 요리 재료',
+    costSoulStones: 25,
+    tone: 'gold',
+    grantIngredients: { hanwoo: 3 },
+  },
+];

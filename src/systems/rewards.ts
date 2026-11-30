@@ -1,0 +1,234 @@
+import { CHARACTER_MAP } from '../data/characters';
+import { INGREDIENT_META } from '../data/dishes';
+import { GameState, IngredientId, RewardBundle, StatUpgrades } from '../types/game';
+import { formatNum } from '../utils/format';
+import { getDispatchedHeroIds } from './expedition';
+
+const UPGRADE_BASE_COST: Record<keyof StatUpgrades, number> = {
+  atk: 40,
+  hp: 35,
+  critRate: 85,
+  critDmg: 65,
+  aspd: 110,
+  goldGain: 90,
+};
+
+const UPGRADE_GROWTH: Record<keyof StatUpgrades, number> = {
+  atk: 1.13,
+  hp: 1.12,
+  critRate: 1.16,
+  critDmg: 1.14,
+  aspd: 1.18,
+  goldGain: 1.15,
+};
+
+export function getUpgradeMaxLevel(stat: keyof StatUpgrades): number {
+  if (stat === 'critRate') return 120; // up to +60%
+  if (stat === 'aspd') return 100; // up to +100%
+  return 999999;
+}
+
+export function getUpgradeCost(
+  stat: keyof StatUpgrades,
+  level: number,
+  discountPct = 0
+): number {
+  const raw = Math.floor(
+    UPGRADE_BASE_COST[stat] * Math.pow(UPGRADE_GROWTH[stat], Math.max(0, level - 1))
+  );
+  if (discountPct > 0) {
+    return Math.max(1, Math.floor(raw * (1 - discountPct / 100)));
+  }
+  return raw;
+}
+
+/**
+ * Computes exact total cost for the actual number of levels that can be purchased
+ * up to `count` (or `'MAX'`). When affordable levels is 0 and not yet maxed,
+ * returns `{ levels: 0, cost: nextSingleLevelCost }` so UI displays a meaningful price tag.
+ */
+export function getBulkUpgradeCost(
+  stat: keyof StatUpgrades,
+  level: number,
+  count: number | 'MAX',
+  gold: number,
+  discountPct = 0
+): { levels: number; cost: number } {
+  const maxLv = getUpgradeMaxLevel(stat);
+  if (level >= maxLv) return { levels: 0, cost: 0 };
+
+  const limit = count === 'MAX' ? 1000 : Math.max(1, Math.floor(count));
+  let levels = 0;
+  let cost = 0;
+  let lv = level;
+
+  for (let i = 0; i < limit && lv < maxLv; i++) {
+    const c = getUpgradeCost(stat, lv, discountPct);
+    if (!Number.isFinite(c) || cost + c > gold) break;
+    cost += c;
+    lv += 1;
+    levels += 1;
+  }
+
+  if (levels === 0) {
+    return { levels: 0, cost: getUpgradeCost(stat, level, discountPct) };
+  }
+
+  return { levels, cost };
+}
+
+export function getHeroAscendRequirement(stars: number): number {
+  return Math.max(1, stars + 1) * 2;
+}
+
+export function getHeroLevelUpCost(level: number): number {
+  return Math.floor(45 * Math.pow(1.16, Math.max(0, level - 1)));
+}
+
+export function getBulkHeroLevelUpCost(
+  level: number,
+  times: number,
+  exp: number
+): { levels: number; cost: number } {
+  let levels = 0;
+  let cost = 0;
+  let lv = level;
+  for (let i = 0; i < times; i++) {
+    const c = getHeroLevelUpCost(lv);
+    if (!Number.isFinite(c) || cost + c > exp) break;
+    cost += c;
+    lv += 1;
+    levels += 1;
+  }
+  if (levels === 0) {
+    return { levels: 0, cost: getHeroLevelUpCost(level) };
+  }
+  return { levels, cost };
+}
+
+export function mergeRewardBundles(bundles: RewardBundle[]): RewardBundle {
+  const out: RewardBundle = {};
+  const ing: Partial<Record<IngredientId, number>> = {};
+  const copyMap = new Map<string, number>();
+
+  for (const b of bundles) {
+    if (b.gold) out.gold = (out.gold || 0) + b.gold;
+    if (b.exp) out.exp = (out.exp || 0) + b.exp;
+    if (b.dia) out.dia = (out.dia || 0) + b.dia;
+    if (b.dice) out.dice = (out.dice || 0) + b.dice;
+    if (b.cashWon) out.cashWon = (out.cashWon || 0) + b.cashWon;
+    if (b.soulStones) out.soulStones = (out.soulStones || 0) + b.soulStones;
+    if (b.partyPoints) out.partyPoints = (out.partyPoints || 0) + b.partyPoints;
+    if (b.ingredients) {
+      for (const [k, v] of Object.entries(b.ingredients) as Array<[IngredientId, number]>) {
+        if (v) ing[k] = (ing[k] || 0) + v;
+      }
+    }
+    if (b.heroCopies) {
+      for (const item of b.heroCopies) {
+        if (item.n > 0) {
+          copyMap.set(item.heroId, (copyMap.get(item.heroId) || 0) + item.n);
+        }
+      }
+    }
+  }
+
+  if (Object.keys(ing).length > 0) out.ingredients = ing;
+  if (copyMap.size > 0) {
+    out.heroCopies = Array.from(copyMap.entries()).map(([heroId, n]) => ({ heroId, n }));
+  }
+
+  return out;
+}
+
+export function applyRewardBundle(
+  state: GameState,
+  bundle: RewardBundle
+): { nextState: GameState; acquiredNewHeroes: string[] } {
+  const acquiredNewHeroes: string[] = [];
+  let nextOwned = state.ownedHeroes;
+  let nextDeck = state.deck;
+  let nextIngredients = state.ingredients;
+
+  if (bundle.ingredients && Object.keys(bundle.ingredients).length > 0) {
+    nextIngredients = { ...state.ingredients };
+    for (const [id, n] of Object.entries(bundle.ingredients) as Array<[IngredientId, number]>) {
+      if (n && n > 0) {
+        nextIngredients[id] = (nextIngredients[id] || 0) + n;
+      }
+    }
+  }
+
+  if (bundle.heroCopies && bundle.heroCopies.length > 0) {
+    nextOwned = { ...state.ownedHeroes };
+    const dispatched = getDispatchedHeroIds(state.expeditions);
+    let deckCopied = false;
+
+    for (const { heroId, n } of bundle.heroCopies) {
+      if (!CHARACTER_MAP[heroId] || n <= 0) continue;
+      const existing = nextOwned[heroId];
+      if (!existing) {
+        nextOwned[heroId] = {
+          id: heroId,
+          level: 1,
+          stars: 0,
+          copies: Math.max(0, n - 1),
+        };
+        acquiredNewHeroes.push(heroId);
+        if (nextDeck.length < 10 && !dispatched.has(heroId) && !nextDeck.includes(heroId)) {
+          if (!deckCopied) {
+            nextDeck = [...nextDeck];
+            deckCopied = true;
+          }
+          nextDeck.push(heroId);
+        }
+      } else {
+        nextOwned[heroId] = {
+          ...existing,
+          copies: existing.copies + n,
+        };
+      }
+    }
+  }
+
+  const nextState: GameState = {
+    ...state,
+    gold: state.gold + (bundle.gold || 0),
+    exp: state.exp + (bundle.exp || 0),
+    diamonds: state.diamonds + (bundle.dia || 0),
+    cashWon: (state.cashWon || 0) + (bundle.cashWon || 0),
+    soulStones: (state.soulStones || 0) + (bundle.soulStones || 0),
+    pollDice: state.pollDice + (bundle.dice || 0),
+    partyPointsEarned: state.partyPointsEarned + (bundle.partyPoints || 0),
+    ingredients: nextIngredients,
+    ownedHeroes: nextOwned,
+    deck: nextDeck,
+  };
+
+  return { nextState, acquiredNewHeroes };
+}
+
+export function formatRewardSummary(bundle: RewardBundle): string {
+  const parts: string[] = [];
+  if (bundle.gold && bundle.gold > 0) parts.push(`세비 +${formatNum(bundle.gold)}`);
+  if (bundle.exp && bundle.exp > 0) parts.push(`지지율 +${formatNum(bundle.exp)}`);
+  if (bundle.dia && bundle.dia > 0) parts.push(`특활비 +${formatNum(bundle.dia)}`);
+  if (bundle.cashWon && bundle.cashWon > 0) parts.push(`후원금 +₩${bundle.cashWon.toLocaleString()}`);
+  if (bundle.soulStones && bundle.soulStones > 0) parts.push(`공천인장 +${bundle.soulStones}`);
+  if (bundle.dice && bundle.dice > 0) parts.push(`주사위 +${bundle.dice}`);
+  if (bundle.partyPoints && bundle.partyPoints > 0) parts.push(`당원P +${bundle.partyPoints}`);
+  if (bundle.ingredients) {
+    for (const [id, n] of Object.entries(bundle.ingredients) as Array<[IngredientId, number]>) {
+      if (n && n > 0) {
+        parts.push(`${INGREDIENT_META[id]?.name || id} +${n}`);
+      }
+    }
+  }
+  if (bundle.heroCopies) {
+    for (const item of bundle.heroCopies) {
+      const name = CHARACTER_MAP[item.heroId]?.name || item.heroId;
+      parts.push(`${name} 조각 +${item.n}`);
+    }
+  }
+  return parts.join(' · ');
+}

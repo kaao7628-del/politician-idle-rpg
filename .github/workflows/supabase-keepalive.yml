@@ -1,0 +1,28 @@
+# Prevents Supabase Free Tier auto-pause (which happens after 7 days of zero DB activity).
+# Runs every 4 days on GitHub Actions ($0) so 24/7 ranking & PvP stay awake even while your PC is OFF.
+# Requires repository secrets: VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.
+
+name: Supabase Free Tier Keepalive
+
+on:
+  schedule:
+    - cron: '0 3 */4 * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST API
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_KEY" ]; then
+            echo "Supabase secrets not configured yet; skipping keepalive ping."
+            exit 0
+          fi
+          curl -fsS -o /dev/null -w "Supabase HTTP %{http_code}\n" \
+            -H "apikey: $SUPABASE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_KEY" \
+            "$SUPABASE_URL/rest/v1/politician_rankings?select=player_id&limit=1"

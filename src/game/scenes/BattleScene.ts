@@ -1,0 +1,2839 @@
+import Phaser from 'phaser';
+import { CHARACTERS, CHARACTER_MAP, getCharacterDialogues, getRandomBossWarning } from '../../data/characters';
+import {
+  DUNGEON_BOSSES,
+  getStageEnemyStats,
+  MonsterTemplate,
+  NORMAL_MONSTERS,
+  STAGE_BOSSES,
+  WORLD_BOSS,
+} from '../../data/monsters';
+import { getHeroDisplayName, getHeroTextureKey, renderHeroToCanvas } from '../../utils/sdRenderer';
+import { resolvePublicAsset } from '../../router';
+import { formatNum } from '../../utils/format';
+import { sound } from '../../utils/sound';
+import { BattleMode, HeroVariant, PvPDeckSnapshotItem, RARITY_META, RankingEntry } from '../../types/game';
+import {
+  BattleHudUpdate,
+  BattleModeCompleteEvent,
+  BattleSyncPayload,
+  BossWarningEvent,
+  CombatHeroConfig,
+  CutInEvent,
+  EventBus,
+  EVT,
+  RewardGainedEvent,
+  SkillSlotState,
+  StartPvPEvent,
+} from '../EventBus';
+
+interface CombatUnit {
+  uid: string;
+  team: 'ALLY' | 'ENEMY';
+  isHero: boolean;
+  isClone?: boolean;
+  isBoss?: boolean;
+  isWorldBoss?: boolean;
+  isTruck?: boolean;
+  heroConfig?: CombatHeroConfig;
+  monsterTemplate?: MonsterTemplate;
+  container: Phaser.GameObjects.Container;
+  sprite: Phaser.GameObjects.Image;
+  auraRing?: Phaser.GameObjects.Graphics;
+  wbShieldOverlay?: Phaser.GameObjects.Arc;
+  wbEnrageOverlay?: Phaser.GameObjects.Arc;
+  hpBg: Phaser.GameObjects.Rectangle;
+  hpFill: Phaser.GameObjects.Rectangle;
+  cdFill?: Phaser.GameObjects.Rectangle;
+  shadow: Phaser.GameObjects.Ellipse;
+  nameText?: Phaser.GameObjects.Text;
+  baseScale: number;
+  maxHp: number;
+  hp: number;
+  atk: number;
+  def: number;
+  range: number;
+  attackSpeed: number;
+  moveSpeed: number;
+  critRate: number;
+  critDmg: number;
+  skillDmgMult: number;
+  finalDmgMult: number;
+  bossDmgMult: number;
+  dmgTakenMult: number;
+  evasionPct: number;
+  attackTimer: number;
+  skillCooldown: number;
+  skillTimer: number;
+  wobblePhase: number;
+  // Statuses & buffs
+  stunSec: number;
+  sleepSec: number;
+  silenceSec: number;
+  invincibleSec: number;
+  dmgReduceSec: number;
+  evasionBuffSec: number;
+  atkBuffSec: number;
+  atkBuffMult: number;
+  aspdBuffSec: number;
+  critDmgBuffSec: number;
+  defShredSec: number;
+  shieldHp: number;
+  lifeSec?: number;
+  dead: boolean;
+  lastHitFlashMs?: number;
+  goldValue: number;
+  expValue: number;
+  diaValue?: number;
+}
+
+const MOB_ASSET_MAP: Record<string, string> = {
+  fake_news_slime: '/assets/mobs/fake_news_slime.png',
+  petition_bomb: '/assets/mobs/petition_bomb.png',
+  budget_cut_golem: '/assets/mobs/budget_cut_golem.png',
+  comment_troll: '/assets/mobs/comment_troll.png',
+  filibuster_dragon: '/assets/mobs/filibuster_dragon.png',
+  audit_overlord: '/assets/mobs/audit_overlord.png',
+  veto_titan: '/assets/mobs/veto_titan.png',
+  golden_treasury: '/assets/mobs/golden_treasury.png',
+  poll_monster: '/assets/mobs/poll_monster.png',
+  supreme_audit_dragon: '/assets/mobs/supreme_audit_dragon.png',
+  press_cartel_mecha: '/assets/mobs/press_cartel_mecha.png',
+};
+
+const STAGE_BIOME_KEYS = [
+  'bg_yeouido',
+  'bg_press_hall',
+  'bg_broadcast_studio',
+  'bg_night_rally',
+  'bg_bluehouse_garden',
+] as const;
+
+export class BattleScene extends Phaser.Scene {
+  private syncState: BattleSyncPayload | null = null;
+  private mode: BattleMode = 'IDLE_STAGE';
+  private units: CombatUnit[] = [];
+  private waveKills = 0;
+  private waveRequired = 8;
+  private isBossActive = false;
+  private modeTimerSec = 0;
+  private activeBossName = '';
+  private activeRival: RankingEntry | null = null;
+  private texturesReady = false;
+  private unsubscribers: Array<() => void> = [];
+
+  // Commercial-grade Painted Parallax Background & Ambient FX
+  private bgImage!: Phaser.GameObjects.Image;
+  private bgVignette!: Phaser.GameObjects.Graphics;
+  private ambientParticles: Array<{ obj: Phaser.GameObjects.Arc; vx: number; vy: number }> = [];
+  private unitLayer!: Phaser.GameObjects.Layer;
+  private vfxLayer!: Phaser.GameObjects.Layer;
+  private bubbleLayer!: Phaser.GameObjects.Layer;
+
+  // Dopamine Systems: Combo, Fever Time, Bonus Cash Truck, Hitstop!
+  private comboCount = 0;
+  private comboDecaySec = 0;
+  private feverPct = 0;
+  private feverActiveSec = 0;
+  private truckSpawnCooldown = 18;
+  private hitstopMs = 0;
+  private tapStrikeCooldown = 0;
+
+  // Throttlers
+  private hudEmitAcc = 0;
+  private bubbleTimer = 3.2;
+  private activeBubbleCount = 0;
+  private spawnTimer = 0;
+  private cutInCooldown = 0;
+  private modeTransitioning = false;
+  private pendingRewardGold = 0;
+  private pendingRewardExp = 0;
+  private pendingRewardDia = 0;
+  private pendingKills = 0;
+  private rewardFlushAcc = 0;
+  private unitCounter = 0;
+
+  // v1.0 Trait & World Boss runtime state
+  private reviveUsed = false;
+  private wbDamage = 0;
+  private wbElapsedSec = 0;
+  private wbPhase: 0 | 1 | 2 | 3 = 0;
+  private wbMissileTimer = 0;
+  private wbShieldActive = false;
+  private wbEnrageActive = false;
+  private wbPhaseAnnounced = -1;
+  private wbBossUnit: CombatUnit | null = null;
+
+  constructor() {
+    super('BattleScene');
+  }
+
+  preload() {
+    // Load lush painted 2.5D arena & 5-chapter biome backgrounds
+    this.load.image('bg_yeouido', resolvePublicAsset('/assets/bg/bg_yeouido.jpg'));
+    this.load.image('bg_press_hall', resolvePublicAsset('/assets/bg/bg_press_hall.jpg'));
+    this.load.image('bg_broadcast_studio', resolvePublicAsset('/assets/bg/bg_broadcast_studio.jpg'));
+    this.load.image('bg_night_rally', resolvePublicAsset('/assets/bg/bg_night_rally.jpg'));
+    this.load.image('bg_bluehouse_garden', resolvePublicAsset('/assets/bg/bg_bluehouse_garden.jpg'));
+    this.load.image('bg_plenary', resolvePublicAsset('/assets/bg/bg_plenary.jpg'));
+    this.load.image('bg_vault', resolvePublicAsset('/assets/bg/bg_vault.jpg'));
+    this.load.image('bg_arena', resolvePublicAsset('/assets/bg/bg_arena.jpg'));
+
+    // Load illustrated transparent monster & boss sprites
+    const uniqueMobAssets = new Set(Object.entries(MOB_ASSET_MAP));
+    for (const [id, url] of uniqueMobAssets) {
+      this.load.image(`mob_img_${id}`, resolvePublicAsset(url));
+    }
+  }
+
+  create() {
+    this.createSharedVfxTextures();
+    this.buildArenaBackground();
+
+    this.unitLayer = this.add.layer();
+    this.vfxLayer = this.add.layer();
+    this.bubbleLayer = this.add.layer();
+
+    this.generateFallbackMonsterTextures();
+    this.bakeAllHeroTextures().then(() => {
+      if (!this.sys || !this.scene || !this.scene.isActive()) return;
+      this.texturesReady = true;
+      if (this.syncState) {
+        this.layoutArenaBackground();
+        this.rebuildAllies();
+        this.ensureIdleWaveEnemies();
+        this.emitHudNow();
+      }
+    });
+
+    // Interactive Tap-to-Slam Golden Gavel anywhere on the battlefield!
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (pointer.y < this.scale.height * 0.25) return; // Ignore clicks on top HUD
+      this.triggerTapGavelStrike(pointer.x, pointer.y);
+    });
+
+    this.bindEvents();
+    EventBus.emit(EVT.REQUEST_INITIAL_SYNC, undefined);
+
+    this.scale.on('resize', () => {
+      this.layoutArenaBackground();
+    });
+  }
+
+  private createSharedVfxTextures() {
+    if (!this.textures.exists('spark')) {
+      const g = this.add.graphics();
+      g.fillStyle(0xffffff, 1);
+      g.fillCircle(12, 12, 12);
+      g.generateTexture('spark', 24, 24);
+      g.destroy();
+    }
+    if (!this.textures.exists('slash_arc')) {
+      const g = this.add.graphics();
+      g.lineStyle(10, 0xffffff, 1);
+      g.beginPath();
+      g.arc(32, 32, 26, Phaser.Math.DegToRad(-65), Phaser.Math.DegToRad(65), false);
+      g.strokePath();
+      g.lineStyle(4, 0xfef08a, 1);
+      g.beginPath();
+      g.arc(32, 32, 24, Phaser.Math.DegToRad(-55), Phaser.Math.DegToRad(55), false);
+      g.strokePath();
+      g.generateTexture('slash_arc', 64, 64);
+      g.destroy();
+    }
+    if (!this.textures.exists('cash_truck')) {
+      // Gleaming Golden Special-Activity-Fund Armored Truck!
+      const g = this.add.graphics();
+      g.fillStyle(0x000000, 0.35);
+      g.fillEllipse(64, 96, 108, 18);
+      g.fillStyle(0xf59e0b, 1);
+      g.lineStyle(4, 0x451a03, 1);
+      g.fillRoundedRect(14, 26, 74, 56, 10);
+      g.strokeRoundedRect(14, 26, 74, 56, 10);
+      g.fillStyle(0xfef08a, 1);
+      g.fillRoundedRect(86, 40, 30, 42, 8);
+      g.strokeRoundedRect(86, 40, 30, 42, 8);
+      g.fillStyle(0x38bdf8, 1);
+      g.fillRoundedRect(92, 46, 18, 16, 4);
+      g.fillStyle(0x1e293b, 1);
+      g.fillCircle(34, 84, 13);
+      g.fillCircle(96, 84, 13);
+      g.fillStyle(0xfde047, 1);
+      g.fillCircle(34, 84, 6);
+      g.fillCircle(96, 84, 6);
+      g.fillStyle(0xb91c1c, 1);
+      g.fillRoundedRect(24, 38, 54, 24, 5);
+      g.generateTexture('cash_truck', 128, 108);
+      g.destroy();
+    }
+  }
+
+  private buildArenaBackground() {
+    this.bgImage = this.add.image(0, 0, this.textures.exists('bg_yeouido') ? 'bg_yeouido' : 'spark');
+    this.bgVignette = this.add.graphics();
+    this.layoutArenaBackground();
+
+    // Floating cherry blossoms / golden embers for lush living atmosphere!
+    for (let i = 0; i < 18; i++) {
+      const color = i % 3 === 0 ? 0xfda4af : i % 3 === 1 ? 0xfef08a : 0xbae6fd;
+      const p = this.add.circle(
+        Phaser.Math.Between(0, this.scale.width),
+        Phaser.Math.Between(0, this.scale.height),
+        Phaser.Math.FloatBetween(1.6, 3.6),
+        color,
+        Phaser.Math.FloatBetween(0.35, 0.78)
+      );
+      p.setDepth(5);
+      this.ambientParticles.push({
+        obj: p,
+        vx: Phaser.Math.FloatBetween(-26, -8),
+        vy: Phaser.Math.FloatBetween(10, 26),
+      });
+    }
+  }
+
+  private getBgTextureForMode(): string {
+    if (this.mode === 'DUNGEON_GOLD' && this.textures.exists('bg_vault')) return 'bg_vault';
+    if (
+      (this.mode === 'TOWER' || this.mode === 'DUNGEON_RAID' || this.mode === 'WORLD_BOSS') &&
+      this.textures.exists('bg_plenary')
+    )
+      return 'bg_plenary';
+    if ((this.mode === 'PVP_ARENA' || this.mode === 'DUNGEON_EXP') && this.textures.exists('bg_arena'))
+      return 'bg_arena';
+
+    const stage = Math.max(1, this.syncState?.stage || 1);
+    const biomeIdx = Math.floor((stage - 1) / 5) % STAGE_BIOME_KEYS.length;
+    const biomeKey = STAGE_BIOME_KEYS[biomeIdx];
+    if (this.textures.exists(biomeKey)) return biomeKey;
+    return this.textures.exists('bg_yeouido') ? 'bg_yeouido' : 'spark';
+  }
+
+  private syncBgmTrackForArena() {
+    if (this.isBossActive || this.mode !== 'IDLE_STAGE') {
+      sound.setBgmTrack('BOSS_BATTLE');
+      return;
+    }
+    const stage = Math.max(1, this.syncState?.stage || 1);
+    const biomeIdx = Math.floor((stage - 1) / 5) % STAGE_BIOME_KEYS.length;
+    sound.setBgmTrack(biomeIdx === 2 || biomeIdx === 3 ? 'FIELD_NIGHT' : 'FIELD_DAY');
+  }
+
+  private layoutArenaBackground() {
+    const w = this.scale.width;
+    const h = this.scale.height;
+    const key = this.getBgTextureForMode();
+    this.syncBgmTrackForArena();
+    if (this.textures.exists(key)) {
+      this.bgImage.setTexture(key);
+      const tex = this.textures.get(key).getSourceImage() as HTMLImageElement;
+      const scale = Math.max(w / Math.max(1, tex.width), h / Math.max(1, tex.height)) * 1.04;
+      this.bgImage.setScale(scale);
+      this.bgImage.setPosition(w / 2, h / 2);
+      this.bgImage.setAlpha(1);
+    }
+
+    // Recolor ambient floating particles to match current chapter biome!
+    const palette =
+      key === 'bg_night_rally'
+        ? [0xfde047, 0xfb7185, 0x38bdf8]
+        : key === 'bg_broadcast_studio'
+          ? [0x60a5fa, 0xf87171, 0xe2e8f0]
+          : key === 'bg_bluehouse_garden'
+            ? [0xfbbf24, 0x86efac, 0xfef08a]
+            : key === 'bg_press_hall'
+              ? [0xe0f2fe, 0xfef08a, 0x93c5fd]
+              : [0xfda4af, 0xfef08a, 0xbae6fd];
+    this.ambientParticles.forEach((p, idx) => {
+      p.obj.setFillStyle(palette[idx % palette.length], p.obj.fillAlpha);
+    });
+
+    this.bgVignette.clear();
+    // Subtle top shadow for crisp HUD readability & bottom shadow for 5x2 skill dock readability
+    this.bgVignette.fillGradientStyle(0x020617, 0x020617, 0x020617, 0x020617, 0.72, 0.72, 0, 0);
+    this.bgVignette.fillRect(0, 0, w, h * 0.28);
+    this.bgVignette.fillGradientStyle(0x020617, 0x020617, 0x020617, 0x020617, 0, 0, 0.66, 0.66);
+    this.bgVignette.fillRect(0, h * 0.72, w, h * 0.28);
+  }
+
+  private bindEvents() {
+    this.unsubscribers.push(
+      EventBus.on<BattleSyncPayload>(EVT.SYNC_STATE_TO_PHASER, (payload) => {
+        const isInitialSync = this.syncState === null;
+        const prevDeckIds = this.syncState?.heroes.map((h) => h.def.id).join(',') || '';
+        const nextDeckIds = payload.heroes.map((h) => h.def.id).join(',');
+        const prevStage = this.syncState?.stage;
+        this.syncState = payload;
+
+        if (!this.texturesReady) {
+          if (isInitialSync || prevStage !== payload.stage) {
+            this.layoutArenaBackground();
+          }
+          return;
+        }
+
+        if (isInitialSync && this.mode === 'IDLE_STAGE') {
+          this.layoutArenaBackground();
+        }
+
+        if (prevDeckIds !== nextDeckIds || this.getAliveUnits('ALLY').length === 0) {
+          this.rebuildAllies();
+        } else {
+          this.refreshAllyStatsInPlace();
+        }
+
+        if (this.mode === 'IDLE_STAGE' && !this.isBossActive && this.getAliveUnits('ENEMY').length === 0) {
+          this.ensureIdleWaveEnemies();
+        }
+
+        if (prevStage !== undefined && prevStage !== payload.stage && this.mode === 'IDLE_STAGE') {
+          this.resetIdleStage();
+        } else if (isInitialSync) {
+          this.emitHudNow();
+        }
+      })
+    );
+
+    this.unsubscribers.push(
+      EventBus.on<void>(EVT.CHALLENGE_BOSS, () => {
+        if (this.mode !== 'IDLE_STAGE' || this.isBossActive) return;
+        this.triggerStageBoss();
+      })
+    );
+
+    this.unsubscribers.push(
+      EventBus.on<{ mode: 'DUNGEON_GOLD' | 'DUNGEON_EXP' | 'DUNGEON_RAID' }>(
+        EVT.START_DUNGEON,
+        ({ mode }) => this.startSpecialMode(mode)
+      )
+    );
+
+    this.unsubscribers.push(
+      EventBus.on<void>(EVT.START_TOWER, () => this.startSpecialMode('TOWER'))
+    );
+
+    this.unsubscribers.push(
+      EventBus.on<StartPvPEvent>(EVT.START_PVP, ({ rival, rivalDeck }) =>
+        this.startPvPMode(rival, rivalDeck)
+      )
+    );
+
+    this.unsubscribers.push(
+      EventBus.on<void>(EVT.START_WORLD_BOSS, () => this.startWorldBossMode())
+    );
+
+    this.unsubscribers.push(
+      EventBus.on<void>(EVT.RETURN_IDLE, () => {
+        this.mode = 'IDLE_STAGE';
+        this.activeRival = null;
+        this.clearWorldBossState();
+        this.layoutArenaBackground();
+        this.resetIdleStage();
+      })
+    );
+
+    this.unsubscribers.push(
+      EventBus.on<void>(EVT.TRIGGER_FEVER, () => {
+        if (this.feverPct >= 100 && this.feverActiveSec <= 0) {
+          this.igniteFeverMode();
+        }
+      })
+    );
+
+    this.unsubscribers.push(
+      EventBus.on<{ heroId: string }>(EVT.TRIGGER_HERO_SKILL, ({ heroId }) => {
+        const ally = this.units.find(
+          (u) => !u.dead && u.team === 'ALLY' && !u.isClone && u.heroConfig?.def.id === heroId
+        );
+        if (!ally || ally.skillTimer > 0.15) return;
+        const enemies = this.getAliveUnits('ENEMY');
+        const allies = this.getAliveUnits('ALLY');
+        if (enemies.length === 0) return;
+        ally.skillTimer = ally.skillCooldown;
+        this.castHeroSkill(ally, enemies[0], enemies, allies);
+      })
+    );
+
+    this.unsubscribers.push(
+      EventBus.on<{ heroId: string }>(EVT.RELOAD_HERO_TEXTURE, ({ heroId }) => {
+        const def = CHARACTER_MAP[heroId];
+        if (!def) return;
+        const variants: HeroVariant[] = def.dualForm ? ['PRO', 'ANTI'] : ['ANTI'];
+        Promise.all(
+          variants.map(async (v) => {
+            const canvas = await renderHeroToCanvas(def, v);
+            if (!this.sys || !this.textures || !this.scene?.isActive()) return;
+            const key = getHeroTextureKey(heroId, v);
+            if (this.textures.exists(key)) this.textures.remove(key);
+            this.textures.addCanvas(key, canvas);
+          })
+        ).then(() => {
+          if (!this.sys || !this.scene?.isActive()) return;
+          const customName = getHeroDisplayName(def);
+          this.units.forEach((u) => {
+            if (u.heroConfig?.def.id === heroId && u.sprite && u.sprite.scene) {
+              const key = getHeroTextureKey(heroId, u.heroConfig.variant);
+              if (this.textures.exists(key)) u.sprite.setTexture(key);
+              if (u.nameText && !u.isClone) u.nameText.setText(customName);
+            }
+          });
+        });
+      })
+    );
+
+    const cleanup = () => {
+      this.unsubscribers.forEach((fn) => fn());
+      this.unsubscribers = [];
+    };
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+    this.events.once(Phaser.Scenes.Events.DESTROY, cleanup);
+  }
+
+  private async bakeAllHeroTextures() {
+    const tasks: Array<Promise<void>> = [];
+    for (const hero of CHARACTERS) {
+      const variants: HeroVariant[] = hero.dualForm ? ['PRO', 'ANTI'] : ['ANTI'];
+      for (const v of variants) {
+        tasks.push(
+          (async () => {
+            if (!this.sys || !this.textures) return;
+            const key = getHeroTextureKey(hero.id, v);
+            if (this.textures.exists(key)) return;
+            const canvas = await renderHeroToCanvas(hero, v);
+            if (!this.sys || !this.textures || this.textures.exists(key)) return;
+            this.textures.addCanvas(key, canvas);
+          })()
+        );
+      }
+    }
+    await Promise.all(tasks);
+  }
+
+  private generateFallbackMonsterTextures() {
+    const allTemplates = [
+      ...NORMAL_MONSTERS,
+      ...STAGE_BOSSES,
+      DUNGEON_BOSSES.GOLD,
+      DUNGEON_BOSSES.EXP,
+      DUNGEON_BOSSES.RAID,
+      WORLD_BOSS,
+    ];
+    for (const m of allTemplates) {
+      const key = `mob_fb_${m.id}`;
+      if (this.textures.exists(key)) continue;
+      const g = this.add.graphics();
+      g.fillStyle(m.color, 1);
+      g.lineStyle(4, 0x0f172a, 1);
+      g.fillRoundedRect(24, 24, 80, 80, 20);
+      g.strokeRoundedRect(24, 24, 80, 80, 20);
+      g.generateTexture(key, 128, 128);
+      g.destroy();
+    }
+  }
+
+  private triggerTapGavelStrike(x: number, y: number) {
+    if (!this.syncState || this.tapStrikeCooldown > 0) return;
+    this.tapStrikeCooldown = 0.14;
+
+    const enemies = this.getAliveUnits('ENEMY');
+    sound.playHit(true);
+    this.cameras.main.shake(70, 0.004);
+
+    // Glowing Golden Gavel Slam Shockwave VFX!
+    const ring = this.add.circle(x, y, 14, 0xfde047, 0.25);
+    ring.setStrokeStyle(4, 0xfef08a, 0.95);
+    ring.setBlendMode(Phaser.BlendModes.ADD);
+    this.vfxLayer.add(ring);
+    this.tweens.add({
+      targets: ring,
+      scale: 4.2,
+      alpha: 0,
+      duration: 280,
+      onComplete: () => ring.destroy(),
+    });
+
+    const slamText = this.add
+      .text(x, y - 22, '🔨 땅!', {
+        fontFamily: '"Black Han Sans", "Noto Sans KR", sans-serif',
+        fontSize: '18px',
+        color: '#fef08a',
+        stroke: '#7c2d12',
+        strokeThickness: 5,
+      })
+      .setOrigin(0.5);
+    this.vfxLayer.add(slamText);
+    this.tweens.add({
+      targets: slamText,
+      y: y - 54,
+      scale: 1.35,
+      alpha: 0,
+      duration: 420,
+      onComplete: () => slamText.destroy(),
+    });
+    this.spawnBurstParticles(x, y, 0xfde047, 8);
+
+    // Deal real AoE tap damage based on average team ATK (huge bonus vs Cash Truck!)
+    const teamAtk = Math.max(
+      120,
+      this.syncState.heroes.reduce((s, h) => s + h.atk, 0) * 0.45
+    );
+    const dummyAttacker = this.getAliveUnits('ALLY')[0];
+    if (!dummyAttacker) return;
+
+    for (const e of enemies) {
+      const dist = Phaser.Math.Distance.Between(x, y, e.container.x, e.container.y);
+      if (dist <= 95) {
+        const mult = e.isTruck ? 3.5 : 1.15;
+        this.applyDirectDamage(e, teamAtk * mult, true, true);
+      }
+    }
+  }
+
+  private igniteFeverMode() {
+    this.feverPct = 0;
+    this.feverActiveSec = 10 + (this.syncState?.feverBonusSec || 0);
+    sound.playSummonFanfare(true, true);
+    this.cameras.main.shake(320, 0.012);
+    this.cameras.main.flash(260, 255, 224, 110);
+    this.showCenterBanner('🔥 FEVER! 여의도 광폭화 발동!', '#fde047');
+
+    // Burst golden rings on all allies!
+    this.getAliveUnits('ALLY').forEach((a) => {
+      this.spawnRingVfx(a.container.x, a.container.y, 0xfde047);
+      a.skillTimer = Math.min(a.skillTimer, 0.3);
+    });
+  }
+
+  private clearUnits(team?: 'ALLY' | 'ENEMY') {
+    this.units = this.units.filter((u) => {
+      if (team && u.team !== team) return true;
+      u.container.destroy();
+      return false;
+    });
+  }
+
+  private getAliveUnits(team: 'ALLY' | 'ENEMY'): CombatUnit[] {
+    return this.units.filter((u) => u.team === team && !u.dead);
+  }
+
+  private getArenaBounds() {
+    const w = this.scale.width;
+    const h = this.scale.height;
+    return {
+      minX: 58,
+      maxX: w - 48,
+      minY: h * 0.37,
+      maxY: h * 0.68,
+    };
+  }
+
+  private rebuildAllies() {
+    this.clearUnits('ALLY');
+    this.reviveUsed = false;
+    if (!this.syncState || this.syncState.heroes.length === 0) return;
+
+    const bounds = this.getArenaBounds();
+    const spanY = bounds.maxY - bounds.minY;
+    const roleRank = { TANK: 0, MELEE: 1, RANGED: 2, SUPPORT: 3 };
+    const ordered = [...this.syncState.heroes].sort(
+      (a, b) => roleRank[a.def.role] - roleRank[b.def.role]
+    );
+
+    ordered.forEach((cfg, idx) => {
+      const col =
+        cfg.def.role === 'TANK'
+          ? 2.1
+          : cfg.def.role === 'MELEE'
+            ? 1.45
+            : cfg.def.role === 'RANGED'
+              ? 0.72
+              : 0.3;
+      const x = Math.min(this.scale.width * 0.41, 60 + col * 42 + (idx % 2) * 12);
+      const y = bounds.minY + ((idx + 0.5) / Math.max(1, ordered.length)) * spanY;
+      this.spawnHeroUnit(cfg, 'ALLY', x, y);
+    });
+  }
+
+  private refreshAllyStatsInPlace() {
+    if (!this.syncState) return;
+    const byId = new Map(this.syncState.heroes.map((h) => [h.def.id, h]));
+    for (const u of this.units) {
+      if (u.team === 'ALLY' && u.isHero && !u.isClone && u.heroConfig) {
+        const next = byId.get(u.heroConfig.def.id);
+        if (!next) continue;
+        const variantChanged = u.heroConfig.variant !== next.variant;
+        const hpRatio = u.maxHp > 0 ? u.hp / u.maxHp : 1;
+        u.heroConfig = next;
+        if (variantChanged && u.sprite && u.sprite.scene) {
+          const nextKey = getHeroTextureKey(next.def.id, next.variant);
+          if (this.textures.exists(nextKey)) {
+            u.sprite.setTexture(nextKey);
+            this.spawnBurstParticles(
+              u.container.x,
+              u.container.y - 6,
+              next.variant === 'ANTI' ? 0xf43f5e : 0xfde047,
+              9
+            );
+          }
+        }
+        u.atk = next.atk;
+        u.maxHp = next.maxHp;
+        u.hp = Math.min(u.maxHp, Math.max(1, u.maxHp * hpRatio));
+        u.def = next.defStat;
+        u.critRate = next.critRate;
+        u.critDmg = next.critDmg;
+        u.attackSpeed = next.def.attackSpeed * next.aspdMult;
+        u.skillCooldown = Math.max(2.4, next.def.skill.cooldownSec * (1 - next.cdrPct / 100));
+        u.skillDmgMult = next.skillDmgMult;
+        u.finalDmgMult = next.finalDmgMult;
+        u.bossDmgMult = next.bossDmgMult ?? 1;
+        u.dmgTakenMult = next.dmgTakenMult ?? 1;
+        u.evasionPct = next.evasionPct;
+      }
+    }
+  }
+
+  private createRarityMagicCircle(rarity: CombatHeroConfig['def']['rarity']): Phaser.GameObjects.Graphics | undefined {
+    if (rarity !== 'LEGEND' && rarity !== 'MYTHIC' && rarity !== 'TRANSCENDENT') return undefined;
+    const g = this.add.graphics();
+    const color = rarity === 'TRANSCENDENT' ? 0xfef08a : rarity === 'MYTHIC' ? 0xfb7185 : 0xfbbf24;
+    g.lineStyle(2.5, color, 0.85);
+    g.strokeCircle(0, 0, 26);
+    g.lineStyle(1.5, 0xffffff, 0.55);
+    g.strokeCircle(0, 0, 19);
+    // 4-point rune star
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      g.lineBetween(Math.cos(a) * 18, Math.sin(a) * 18, Math.cos(a) * 28, Math.sin(a) * 28);
+    }
+    g.setScale(1, 0.36); // Isometric 2.5D ground perspective!
+    g.setY(28);
+    return g;
+  }
+
+  private spawnHeroUnit(
+    cfg: CombatHeroConfig,
+    team: 'ALLY' | 'ENEMY',
+    x: number,
+    y: number,
+    isClone = false
+  ): CombatUnit {
+    // Crisp high-res 256px sprite scaled nicely into commercial chibi RPG size (~68~84px tall!)
+    const baseScale = isClone
+      ? 0.21
+      : cfg.def.rarity === 'TRANSCENDENT'
+        ? 0.33
+        : cfg.def.rarity === 'MYTHIC'
+          ? 0.3
+          : 0.27;
+
+    const container = this.add.container(x, y);
+    this.unitLayer.add(container);
+
+    const shadow = this.add.ellipse(0, 29, 44, 13, 0x000000, 0.48);
+    const auraRing = !isClone ? this.createRarityMagicCircle(cfg.def.rarity) : undefined;
+
+    const key = getHeroTextureKey(cfg.def.id, cfg.variant);
+    const sprite = this.add.image(0, 0, this.textures.exists(key) ? key : 'spark');
+    sprite.setScale(baseScale);
+    if (team === 'ENEMY') sprite.setFlipX(true);
+    if (isClone) sprite.setAlpha(0.75);
+
+    const hpBg = this.add.rectangle(0, -40, 42, 5.5, 0x020617, 0.9);
+    const hpColor = team === 'ALLY' ? 0x22c55e : 0xef4444;
+    const hpFill = this.add.rectangle(-21, -40, 42, 5.5, hpColor, 1).setOrigin(0, 0.5);
+    const cdFill = this.add.rectangle(-21, -34, 0, 2.5, 0xfde047, 0.95).setOrigin(0, 0.5);
+
+    // P1 Readability Fix: No permanent floating nameText over 10v10 hero crowds!
+    void RARITY_META;
+    const children: Phaser.GameObjects.GameObject[] = [shadow];
+    if (auraRing) children.push(auraRing);
+    children.push(sprite, hpBg, hpFill, cdFill);
+    container.add(children);
+
+    const cooldown = Math.max(2.4, cfg.def.skill.cooldownSec * (1 - cfg.cdrPct / 100));
+
+    const unit: CombatUnit = {
+      uid: `u_${++this.unitCounter}`,
+      team,
+      isHero: true,
+      isClone,
+      heroConfig: cfg,
+      container,
+      sprite,
+      auraRing,
+      hpBg,
+      hpFill,
+      cdFill,
+      shadow,
+      baseScale,
+      maxHp: isClone ? cfg.maxHp * 0.45 : cfg.maxHp,
+      hp: isClone ? cfg.maxHp * 0.45 : cfg.maxHp,
+      atk: isClone ? cfg.atk * 0.55 : cfg.atk,
+      def: cfg.defStat,
+      range: cfg.def.attackRange,
+      attackSpeed: cfg.def.attackSpeed * cfg.aspdMult,
+      moveSpeed: cfg.def.moveSpeed,
+      critRate: cfg.critRate,
+      critDmg: cfg.critDmg,
+      skillDmgMult: cfg.skillDmgMult,
+      finalDmgMult: cfg.finalDmgMult,
+      bossDmgMult: cfg.bossDmgMult ?? 1,
+      dmgTakenMult: cfg.dmgTakenMult ?? 1,
+      evasionPct: cfg.evasionPct,
+      attackTimer: Math.random() * 0.35,
+      skillCooldown: cooldown,
+      skillTimer: isClone ? 999 : cooldown * (0.2 + Math.random() * 0.45),
+      wobblePhase: Math.random() * Math.PI * 2,
+      stunSec: 0,
+      sleepSec: 0,
+      silenceSec: 0,
+      invincibleSec: 0,
+      dmgReduceSec: 0,
+      evasionBuffSec: 0,
+      atkBuffSec: 0,
+      atkBuffMult: 1,
+      aspdBuffSec: 0,
+      critDmgBuffSec: 0,
+      defShredSec: 0,
+      shieldHp: 0,
+      lifeSec: isClone ? 9 : undefined,
+      dead: false,
+      goldValue: 0,
+      expValue: 0,
+    };
+
+    this.units.push(unit);
+    return unit;
+  }
+
+  private spawnMonsterUnit(
+    template: MonsterTemplate,
+    stageLevel: number,
+    x: number,
+    y: number,
+    customHpMult = 1,
+    customAtkMult = 1
+  ): CombatUnit {
+    const stats = getStageEnemyStats(stageLevel);
+    const maxHp = Math.floor(stats.hp * template.hpMult * customHpMult);
+    const atk = Math.floor(stats.atk * template.atkMult * customAtkMult);
+
+    const container = this.add.container(x, y);
+    this.unitLayer.add(container);
+
+    const imgKey = `mob_img_${template.id}`;
+    const hasArt = this.textures.exists(imgKey);
+    const baseScale = hasArt
+      ? (template.isBoss ? 0.36 : 0.21) * Math.min(1.25, template.scale)
+      : 0.44 * template.scale;
+
+    const shadow = this.add.ellipse(
+      0,
+      template.isBoss ? 48 : 26,
+      template.isBoss ? 86 : 42,
+      template.isBoss ? 22 : 12,
+      0x000000,
+      0.5
+    );
+    const sprite = this.add.image(0, 0, hasArt ? imgKey : `mob_fb_${template.id}`).setScale(baseScale);
+
+    const barW = template.isBoss ? 86 : 38;
+    const barY = template.isBoss ? -64 : -34;
+    const hpBg = this.add.rectangle(0, barY, barW, template.isBoss ? 8 : 5, 0x020617, 0.92);
+    const hpFill = this.add
+      .rectangle(-barW / 2, barY, barW, template.isBoss ? 8 : 5, template.isBoss ? 0xf59e0b : 0xef4444, 1)
+      .setOrigin(0, 0.5);
+
+    // P1 Readability Fix: Only Boss monsters show a nameplate above their HP bar
+    const nameText = template.isBoss
+      ? this.add
+          .text(0, barY - 13, `👑 ${template.name}`, {
+            fontFamily: '"Noto Sans KR", sans-serif',
+            fontSize: '11.5px',
+            fontStyle: 'bold',
+            color: '#fde047',
+            stroke: '#020617',
+            strokeThickness: 3.5,
+          })
+          .setOrigin(0.5)
+      : undefined;
+
+    const mobChildren: Phaser.GameObjects.GameObject[] = [shadow, sprite, hpBg, hpFill];
+    if (nameText) mobChildren.push(nameText);
+    container.add(mobChildren);
+
+    const unit: CombatUnit = {
+      uid: `m_${++this.unitCounter}`,
+      team: 'ENEMY',
+      isHero: false,
+      isBoss: Boolean(template.isBoss),
+      monsterTemplate: template,
+      container,
+      sprite,
+      hpBg,
+      hpFill,
+      shadow,
+      nameText,
+      baseScale,
+      maxHp,
+      hp: maxHp,
+      atk,
+      def: Math.floor(stageLevel * 4),
+      range: template.isBoss ? 92 : 60,
+      attackSpeed: template.isBoss ? 0.85 : 0.95,
+      moveSpeed: template.isBoss ? 68 : 86,
+      critRate: 6,
+      critDmg: 150,
+      skillDmgMult: 1,
+      finalDmgMult: 1,
+      bossDmgMult: 1,
+      dmgTakenMult: 1,
+      evasionPct: 0,
+      attackTimer: 0.4 + Math.random() * 0.4,
+      skillCooldown: 6.5,
+      skillTimer: 4.5,
+      wobblePhase: Math.random() * Math.PI * 2,
+      stunSec: 0,
+      sleepSec: 0,
+      silenceSec: 0,
+      invincibleSec: 0,
+      dmgReduceSec: 0,
+      evasionBuffSec: 0,
+      atkBuffSec: 0,
+      atkBuffMult: 1,
+      aspdBuffSec: 0,
+      critDmgBuffSec: 0,
+      defShredSec: 0,
+      shieldHp: 0,
+      dead: false,
+      goldValue: stats.goldReward * (template.isBoss ? 8 : 1),
+      expValue: stats.expReward * (template.isBoss ? 6 : 1),
+    };
+
+    this.units.push(unit);
+    return unit;
+  }
+
+  private spawnBonusCashTruck() {
+    if (!this.syncState) return;
+    const bounds = this.getArenaBounds();
+    const y = (bounds.minY + bounds.maxY) * 0.5;
+    const stats = getStageEnemyStats(this.syncState.stage);
+
+    const container = this.add.container(this.scale.width + 45, y);
+    this.unitLayer.add(container);
+
+    const shadow = this.add.ellipse(0, 28, 72, 16, 0x000000, 0.45);
+    const sprite = this.add.image(0, 0, 'cash_truck').setScale(0.75).setFlipX(true);
+    const hpBg = this.add.rectangle(0, -42, 68, 7, 0x020617, 0.95);
+    const hpFill = this.add.rectangle(-34, -42, 68, 7, 0xfde047, 1).setOrigin(0, 0.5);
+    const nameText = this.add
+      .text(0, -56, '🚚 특활비 수송트럭! (연타!)', {
+        fontFamily: '"Noto Sans KR", sans-serif',
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: '#fef08a',
+        backgroundColor: '#7c2d12',
+        padding: { x: 5, y: 2 },
+      })
+      .setOrigin(0.5);
+
+    container.add([shadow, sprite, hpBg, hpFill, nameText]);
+
+    this.showCenterBanner('🚚 특활비 수송트럭 난입! 화면을 연타해 털어라!', '#fde047');
+    sound.playCoin();
+
+    const maxHp = Math.floor(stats.hp * 6.5);
+    const truck: CombatUnit = {
+      uid: `truck_${++this.unitCounter}`,
+      team: 'ENEMY',
+      isHero: false,
+      isTruck: true,
+      container,
+      sprite,
+      hpBg,
+      hpFill,
+      shadow,
+      nameText,
+      baseScale: 0.75,
+      maxHp,
+      hp: maxHp,
+      atk: 1,
+      def: 0,
+      range: 10,
+      attackSpeed: 0.1,
+      moveSpeed: 38,
+      critRate: 0,
+      critDmg: 100,
+      skillDmgMult: 1,
+      finalDmgMult: 1,
+      bossDmgMult: 1,
+      dmgTakenMult: 1,
+      evasionPct: 0,
+      attackTimer: 99,
+      skillCooldown: 99,
+      skillTimer: 99,
+      wobblePhase: 0,
+      stunSec: 0,
+      sleepSec: 0,
+      silenceSec: 0,
+      invincibleSec: 0,
+      dmgReduceSec: 0,
+      evasionBuffSec: 0,
+      atkBuffSec: 0,
+      atkBuffMult: 1,
+      aspdBuffSec: 0,
+      critDmgBuffSec: 0,
+      defShredSec: 0,
+      shieldHp: 0,
+      dead: false,
+      goldValue: stats.goldReward * 45,
+      expValue: stats.expReward * 25,
+      diaValue: 5000,
+    };
+
+    this.units.push(truck);
+  }
+
+  private resetIdleStage() {
+    this.mode = 'IDLE_STAGE';
+    this.waveKills = 0;
+    this.isBossActive = false;
+    this.activeBossName = '';
+    this.modeTransitioning = false;
+    this.clearWorldBossState();
+    this.layoutArenaBackground();
+    this.clearUnits('ENEMY');
+    this.rebuildAllies();
+    this.ensureIdleWaveEnemies();
+    this.emitHudNow();
+  }
+
+  private ensureIdleWaveEnemies() {
+    if (!this.syncState || this.mode !== 'IDLE_STAGE' || this.isBossActive) return;
+    const alive = this.getAliveUnits('ENEMY').filter((e) => !e.isTruck).length;
+    const needed = 6 - alive;
+    const bounds = this.getArenaBounds();
+    const biomeIdx = Math.floor(Math.max(0, this.syncState.stage - 1) / 5) % STAGE_BIOME_KEYS.length;
+
+    for (let i = 0; i < needed; i++) {
+      // Chapter-themed monster weighting so each biome feels distinct
+      const poolIdx =
+        Math.random() < 0.55
+          ? biomeIdx % NORMAL_MONSTERS.length
+          : Math.floor(Math.random() * NORMAL_MONSTERS.length);
+      const tpl = NORMAL_MONSTERS[poolIdx];
+      const x = this.scale.width - 34 - Math.random() * 68;
+      const y = Phaser.Math.FloatBetween(bounds.minY + 12, bounds.maxY - 12);
+      this.spawnMonsterUnit(tpl, this.syncState.stage, x, y);
+    }
+  }
+
+  private triggerStageBoss() {
+    if (!this.syncState) return;
+    this.isBossActive = true;
+    this.modeTimerSec = 35 + (this.syncState.bossTimerBonusSec || 0);
+    this.syncBgmTrackForArena();
+    this.clearUnits('ENEMY');
+    this.rebuildAllies();
+
+    const bossTpl = STAGE_BOSSES[(this.syncState.stage - 1) % STAGE_BOSSES.length];
+    this.activeBossName = `${this.syncState.stage}층 ${bossTpl.name}`;
+
+    EventBus.emit<BossWarningEvent>(EVT.BOSS_WARNING, {
+      bossName: this.activeBossName,
+      warningText: getRandomBossWarning(),
+      mode: 'IDLE_STAGE',
+    });
+    sound.playBossSiren();
+    this.cameras.main.shake(280, 0.011);
+
+    const bounds = this.getArenaBounds();
+    this.spawnMonsterUnit(
+      bossTpl,
+      this.syncState.stage,
+      this.scale.width * 0.78,
+      (bounds.minY + bounds.maxY) * 0.5
+    );
+    for (let i = 0; i < 2; i++) {
+      const tpl = NORMAL_MONSTERS[(this.syncState.stage + i) % NORMAL_MONSTERS.length];
+      this.spawnMonsterUnit(
+        tpl,
+        this.syncState.stage,
+        this.scale.width * 0.86,
+        bounds.minY + (i === 0 ? 22 : bounds.maxY - bounds.minY - 22)
+      );
+    }
+    this.emitHudNow();
+  }
+
+  private startSpecialMode(mode: 'DUNGEON_GOLD' | 'DUNGEON_EXP' | 'DUNGEON_RAID' | 'TOWER') {
+    if (!this.syncState) return;
+    this.mode = mode;
+    this.activeRival = null;
+    this.clearWorldBossState();
+    this.modeTransitioning = false;
+    this.isBossActive = true;
+    this.modeTimerSec = 30 + (this.syncState.bossTimerBonusSec || 0);
+    this.layoutArenaBackground();
+    this.clearUnits();
+    this.rebuildAllies();
+
+    const bounds = this.getArenaBounds();
+    const cy = (bounds.minY + bounds.maxY) * 0.5;
+
+    if (mode === 'TOWER') {
+      const floor = this.syncState.towerFloor;
+      const bossTpl = STAGE_BOSSES[(floor - 1) % STAGE_BOSSES.length];
+      this.activeBossName = `본회의장 ${floor}층 · ${bossTpl.name}`;
+      this.spawnMonsterUnit(bossTpl, floor + 2, this.scale.width * 0.78, cy, 1.15, 1.1);
+      for (let i = 0; i < 3; i++) {
+        const m = NORMAL_MONSTERS[i % NORMAL_MONSTERS.length];
+        this.spawnMonsterUnit(
+          m,
+          floor + 1,
+          this.scale.width * 0.86,
+          bounds.minY + 18 + i * ((bounds.maxY - bounds.minY - 36) / 2)
+        );
+      }
+      EventBus.emit<BossWarningEvent>(EVT.BOSS_WARNING, {
+        bossName: this.activeBossName,
+        warningText: `본회의장 무한의 탑 ${floor}층 돌파전 개시!`,
+        mode: 'TOWER',
+      });
+    } else {
+      const key = mode === 'DUNGEON_GOLD' ? 'GOLD' : mode === 'DUNGEON_EXP' ? 'EXP' : 'RAID';
+      const bossTpl = DUNGEON_BOSSES[key];
+      const lv = Math.max(2, this.syncState.stage);
+      this.activeBossName = bossTpl.name;
+      this.spawnMonsterUnit(bossTpl, lv, this.scale.width * 0.77, cy);
+      EventBus.emit<BossWarningEvent>(EVT.BOSS_WARNING, {
+        bossName: bossTpl.name,
+        warningText:
+          mode === 'DUNGEON_GOLD'
+            ? '여의도 황금 금고 털기 작전 개시!'
+            : mode === 'DUNGEON_EXP'
+              ? '긴급 지지율 유세전 돌입!'
+              : '초거대 국정감사 보스 레이드 발동!',
+        mode,
+      });
+    }
+
+    sound.playBossSiren();
+    this.cameras.main.shake(220, 0.009);
+    this.emitHudNow();
+  }
+
+  private startPvPMode(rival: RankingEntry, rivalDeck: PvPDeckSnapshotItem[]) {
+    if (!this.syncState) return;
+    this.mode = 'PVP_ARENA';
+    this.activeRival = rival;
+    this.clearWorldBossState();
+    this.modeTransitioning = false;
+    this.isBossActive = true;
+    this.modeTimerSec = 45;
+    this.activeBossName = `${rival.nickname} 10인 덱`;
+    this.layoutArenaBackground();
+    this.clearUnits();
+    this.rebuildAllies();
+
+    const bounds = this.getArenaBounds();
+    const spanY = bounds.maxY - bounds.minY;
+    const deckToSpawn =
+      rivalDeck.length > 0
+        ? rivalDeck.slice(0, 10)
+        : [{ id: 'prosecutor_boss', level: 10, stars: 1 }, { id: 'bulletproof_leader', level: 10, stars: 1 }];
+    const powerScale = Math.max(0.65, Math.min(2.2, Math.sqrt(Math.max(1000, rival.combat_power) / 18000)));
+
+    deckToSpawn.forEach((item, idx) => {
+      const def = CHARACTER_MAP[item.id] || CHARACTERS[idx % CHARACTERS.length];
+      const mult = (1 + (item.level - 1) * 0.16) * (1 + item.stars * 0.35) * powerScale;
+      const cfg: CombatHeroConfig = {
+        def,
+        variant: Math.random() < 0.65 ? 'ANTI' : 'PRO',
+        level: item.level,
+        stars: item.stars,
+        atk: Math.floor(def.baseAtk * mult * 0.85),
+        maxHp: Math.floor(def.baseHp * mult * 3.2),
+        defStat: Math.floor(def.baseDef * mult),
+        critRate: 18,
+        critDmg: 175,
+        aspdMult: 1.0,
+        cdrPct: 5,
+        skillDmgMult: 1.1,
+        finalDmgMult: 1.0,
+        evasionPct: 5,
+      };
+      const col = def.role === 'TANK' ? 2 : def.role === 'MELEE' ? 1.4 : def.role === 'RANGED' ? 0.65 : 0.25;
+      const x = Math.max(this.scale.width * 0.64, this.scale.width - 44 - col * 48 - (idx % 2) * 14);
+      const y = bounds.minY + ((idx + 0.5) / Math.max(1, deckToSpawn.length)) * spanY;
+      this.spawnHeroUnit(cfg, 'ENEMY', x, y);
+    });
+
+    EventBus.emit<BossWarningEvent>(EVT.BOSS_WARNING, {
+      bossName: `VS ${rival.nickname}`,
+      warningText: '원내대표 결투장! 10 vs 10 본회의 난투 개시!',
+      mode: 'PVP_ARENA',
+    });
+    sound.playBossSiren();
+    this.emitHudNow();
+  }
+
+  private clearWorldBossState() {
+    this.wbDamage = 0;
+    this.wbElapsedSec = 0;
+    this.wbPhase = 0;
+    this.wbMissileTimer = 0;
+    this.wbShieldActive = false;
+    this.wbEnrageActive = false;
+    this.wbPhaseAnnounced = -1;
+    this.wbBossUnit = null;
+  }
+
+  private createWorldBossAura(): Phaser.GameObjects.Graphics {
+    const g = this.add.graphics();
+    g.lineStyle(3.5, 0xf43f5e, 0.9);
+    g.strokeCircle(0, 0, 48);
+    g.lineStyle(2, 0xfde047, 0.8);
+    g.strokeCircle(0, 0, 36);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      g.lineBetween(Math.cos(a) * 32, Math.sin(a) * 32, Math.cos(a) * 52, Math.sin(a) * 52);
+    }
+    g.setScale(1, 0.36);
+    g.setY(54);
+    return g;
+  }
+
+  private restoreUnitTint(u: CombatUnit) {
+    if (!u.sprite || !u.sprite.scene) return;
+    if (u.isWorldBoss) {
+      if (this.wbShieldActive) {
+        u.sprite.setTint(0x60a5fa);
+      } else if (this.wbEnrageActive) {
+        u.sprite.setTint(0xf43f5e);
+      } else {
+        u.sprite.setTint(0xfca5a5);
+      }
+      return;
+    }
+    u.sprite.clearTint();
+  }
+
+  private spawnWorldBossUnit(stageLevel: number, x: number, y: number): CombatUnit {
+    const stats = getStageEnemyStats(Math.max(1, stageLevel));
+    const maxHp = 1e18;
+    const atk = Math.floor(stats.atk * WORLD_BOSS.atkMult);
+
+    const container = this.add.container(x, y);
+    this.unitLayer.add(container);
+
+    const imgKey = `mob_img_${WORLD_BOSS.id}`;
+    const hasArt = this.textures.exists(imgKey);
+    const baseScale = hasArt ? 0.52 : 0.92;
+
+    const shadow = this.add.ellipse(0, 56, 112, 28, 0x000000, 0.55);
+    const auraRing = this.createWorldBossAura();
+    const sprite = this.add
+      .image(0, 0, hasArt ? imgKey : `mob_fb_${WORLD_BOSS.id}`)
+      .setScale(baseScale)
+      .setTint(0xfca5a5);
+
+    const wbShieldOverlay = this.add
+      .circle(0, -6, 62, 0x38bdf8, 0.24)
+      .setStrokeStyle(4, 0x7dd3fc, 0.95)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setVisible(false);
+
+    const wbEnrageOverlay = this.add
+      .circle(0, -6, 68, 0xf43f5e, 0.22)
+      .setStrokeStyle(4, 0xfde047, 0.9)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setVisible(false);
+
+    const barW = 104;
+    const barY = -74;
+    const hpBg = this.add.rectangle(0, barY, barW, 8, 0x020617, 0.92);
+    const hpFill = this.add
+      .rectangle(-barW / 2, barY, barW, 8, 0xf43f5e, 1)
+      .setOrigin(0, 0.5);
+
+    const nameText = this.add
+      .text(0, barY - 14, WORLD_BOSS.name, {
+        fontFamily: '"Noto Sans KR", sans-serif',
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#fde047',
+        stroke: '#020617',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5);
+
+    container.add([
+      shadow,
+      auraRing,
+      wbEnrageOverlay,
+      sprite,
+      wbShieldOverlay,
+      hpBg,
+      hpFill,
+      nameText,
+    ]);
+
+    const unit: CombatUnit = {
+      uid: `wb_${++this.unitCounter}`,
+      team: 'ENEMY',
+      isHero: false,
+      isBoss: true,
+      isWorldBoss: true,
+      monsterTemplate: WORLD_BOSS,
+      container,
+      sprite,
+      auraRing,
+      wbShieldOverlay,
+      wbEnrageOverlay,
+      hpBg,
+      hpFill,
+      shadow,
+      nameText,
+      baseScale,
+      maxHp,
+      hp: maxHp,
+      atk,
+      def: Math.floor(stageLevel * 4),
+      range: 108,
+      attackSpeed: 0.88,
+      moveSpeed: 32,
+      critRate: 8,
+      critDmg: 150,
+      skillDmgMult: 1,
+      finalDmgMult: 1,
+      bossDmgMult: 1,
+      dmgTakenMult: 1,
+      evasionPct: 0,
+      attackTimer: 0.6,
+      skillCooldown: 99,
+      skillTimer: 99,
+      wobblePhase: 0,
+      stunSec: 0,
+      sleepSec: 0,
+      silenceSec: 0,
+      invincibleSec: 0,
+      dmgReduceSec: 0,
+      evasionBuffSec: 0,
+      atkBuffSec: 0,
+      atkBuffMult: 1,
+      aspdBuffSec: 0,
+      critDmgBuffSec: 0,
+      defShredSec: 0,
+      shieldHp: 0,
+      dead: false,
+      goldValue: 0,
+      expValue: 0,
+    };
+
+    this.units.push(unit);
+    return unit;
+  }
+
+  private startWorldBossMode() {
+    if (!this.syncState) return;
+    this.mode = 'WORLD_BOSS';
+    this.activeRival = null;
+    this.clearWorldBossState();
+    this.modeTransitioning = false;
+    this.isBossActive = true;
+    this.modeTimerSec = 60; // Fixed 60s DPS check (no bossTimerBonusSec)
+    this.wbPhaseAnnounced = 0;
+    this.activeBossName = WORLD_BOSS.name;
+    this.layoutArenaBackground();
+    this.clearUnits();
+    this.rebuildAllies();
+
+    const bounds = this.getArenaBounds();
+    const cy = (bounds.minY + bounds.maxY) * 0.5;
+    this.wbBossUnit = this.spawnWorldBossUnit(this.syncState.stage, this.scale.width * 0.77, cy);
+
+    EventBus.emit<BossWarningEvent>(EVT.BOSS_WARNING, {
+      bossName: WORLD_BOSS.name,
+      warningText: WORLD_BOSS.taunt,
+      mode: 'WORLD_BOSS',
+    });
+    sound.playBossSiren();
+    this.cameras.main.shake(280, 0.011);
+    this.emitHudNow();
+  }
+
+  private fireWorldBossMissiles(boss: CombatUnit) {
+    const allies = this.getAliveUnits('ALLY');
+    if (allies.length === 0) return;
+
+    sound.playSkill('HEAVY');
+    this.cameras.main.flash(160, 220, 38, 38);
+    this.cameras.main.shake(170, 0.008);
+    this.spawnStatusTag(boss, '단독 보도 미사일!', '#fb7185');
+
+    allies.forEach((ally, idx) => {
+      const missile = this.add
+        .circle(boss.container.x - 18, boss.container.y - 16, 7, 0xf43f5e, 1)
+        .setStrokeStyle(2.5, 0xfde047, 0.95)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.vfxLayer.add(missile);
+      this.tweens.add({
+        targets: missile,
+        x: ally.container.x,
+        y: ally.container.y - 6,
+        scale: 1.4,
+        delay: idx * 24,
+        duration: 230,
+        ease: 'Quad.easeIn',
+        onComplete: () => {
+          missile.destroy();
+          if (!ally.dead && !boss.dead && this.mode === 'WORLD_BOSS' && !this.modeTransitioning) {
+            this.spawnBurstParticles(ally.container.x, ally.container.y - 4, 0xf43f5e, 6);
+            this.applyDamage(boss, ally, 1.5, true);
+          }
+        },
+      });
+    });
+  }
+
+  private updateWorldBoss(rawDt: number) {
+    const boss = this.wbBossUnit;
+    if (!boss || boss.dead) return;
+
+    this.wbElapsedSec = Phaser.Math.Clamp(60 - this.modeTimerSec, 0, 60);
+    const elapsed = this.wbElapsedSec;
+
+    const nextPhase: 0 | 1 | 2 | 3 =
+      elapsed < 15 ? 0 : elapsed < 30 ? 1 : elapsed < 45 ? 2 : 3;
+    this.wbPhase = nextPhase;
+
+    // Phase entry transitions
+    if (nextPhase === 1 && this.wbPhaseAnnounced < 1) {
+      this.wbPhaseAnnounced = 1;
+      this.wbMissileTimer = 0.6;
+      this.showCenterBanner('단독 보도 미사일! 광역 폭격 주의', '#fb923c');
+      this.spawnStatusTag(boss, '단독! 속보!', '#fb923c');
+    } else if (nextPhase === 2 && this.wbPhaseAnnounced < 2) {
+      this.wbPhaseAnnounced = 2;
+      this.showCenterBanner('프레임 씌우기 · 방어막 임박', '#60a5fa');
+    } else if (nextPhase === 3 && this.wbPhaseAnnounced < 3) {
+      this.wbPhaseAnnounced = 3;
+      this.wbShieldActive = false;
+      this.wbEnrageActive = true;
+      boss.wbShieldOverlay?.setVisible(false);
+      boss.wbEnrageOverlay?.setVisible(true);
+      this.restoreUnitTint(boss);
+      sound.playBossSiren();
+      this.cameras.main.flash(220, 244, 63, 94);
+      this.cameras.main.shake(260, 0.011);
+      this.showCenterBanner('속보 폭주! 피해 +50% · 총공격!', '#fde047');
+      this.spawnStatusTag(boss, '받는 피해 +50%!', '#fde047');
+    }
+
+    // Phase 1: AoE missile every 3s (15~30s)
+    if (nextPhase === 1) {
+      this.wbMissileTimer -= rawDt;
+      if (this.wbMissileTimer <= 0) {
+        this.wbMissileTimer = 3.0;
+        this.fireWorldBossMissiles(boss);
+      }
+    }
+
+    // Phase 2: 32~37s blue shield dome (×0.3 damage taken)
+    const shouldShield = elapsed >= 32 && elapsed <= 37;
+    if (shouldShield && !this.wbShieldActive) {
+      this.wbShieldActive = true;
+      boss.wbShieldOverlay?.setVisible(true);
+      this.restoreUnitTint(boss);
+      sound.playSkill('BUFF');
+      this.spawnRingVfx(boss.container.x, boss.container.y, 0x38bdf8);
+      this.showCenterBanner('프레임 방어막 발동! 피해 -70%', '#38bdf8');
+      this.spawnStatusTag(boss, '방어막 (-70%)', '#38bdf8');
+    } else if (!shouldShield && this.wbShieldActive) {
+      this.wbShieldActive = false;
+      boss.wbShieldOverlay?.setVisible(false);
+      this.restoreUnitTint(boss);
+      this.spawnStatusTag(boss, '방어막 해제!', '#fde047');
+    }
+
+    // Pulse visual overlays
+    if (this.wbShieldActive && boss.wbShieldOverlay) {
+      const pulse = 1 + Math.sin(elapsed * 8) * 0.06;
+      boss.wbShieldOverlay.setScale(pulse);
+    }
+    if (this.wbEnrageActive && boss.wbEnrageOverlay) {
+      const pulse = 1 + Math.sin(elapsed * 12) * 0.09;
+      boss.wbEnrageOverlay.setScale(pulse);
+    }
+  }
+
+  private finishWorldBossMode() {
+    if (!this.syncState || this.modeTransitioning) return;
+    this.modeTransitioning = true;
+
+    const totalDamage = Math.floor(this.wbDamage);
+    const stage = Math.max(1, this.syncState.stage);
+
+    sound.playSummonFanfare(true, true);
+    this.showCenterBanner(`월드보스 종료 · 누적 ${formatNum(totalDamage)}`, '#fde047');
+
+    EventBus.emit<BattleModeCompleteEvent>(EVT.MODE_COMPLETE, {
+      mode: 'WORLD_BOSS',
+      victory: true,
+      stageOrFloor: stage,
+      goldReward: 0,
+      expReward: 0,
+      diaReward: 0,
+      damageDealt: totalDamage,
+    });
+
+    this.time.delayedCall(1400, () => {
+      this.mode = 'IDLE_STAGE';
+      this.activeRival = null;
+      this.clearWorldBossState();
+      this.layoutArenaBackground();
+      this.resetIdleStage();
+    });
+  }
+
+  update(_time: number, deltaMs: number) {
+    if (!this.texturesReady || !this.syncState) return;
+
+    // Micro hitstop for crunchy commercial game weight!
+    if (this.hitstopMs > 0) {
+      this.hitstopMs -= deltaMs;
+      return;
+    }
+
+    const speed = this.syncState.gameSpeed || 1;
+    const feverTimeBoost = this.feverActiveSec > 0 ? 1.35 : 1.0;
+    const dt = Math.min(0.05, (deltaMs / 1000) * speed * feverTimeBoost);
+    const rawDt = Math.min(0.05, deltaMs / 1000);
+
+    if (this.tapStrikeCooldown > 0) this.tapStrikeCooldown -= rawDt;
+    if (this.cutInCooldown > 0) this.cutInCooldown -= rawDt;
+
+    // Combo decay & Fever countdown
+    if (this.comboDecaySec > 0) {
+      this.comboDecaySec -= rawDt;
+      if (this.comboDecaySec <= 0) this.comboCount = 0;
+    }
+    if (this.feverActiveSec > 0) {
+      this.feverActiveSec = Math.max(0, this.feverActiveSec - rawDt);
+      // Sparkling golden embers during Fever!
+      if (Math.random() < 0.35) {
+        this.spawnBurstParticles(
+          Phaser.Math.Between(30, this.scale.width - 30),
+          Phaser.Math.Between(this.scale.height * 0.35, this.scale.height * 0.85),
+          0xfde047,
+          2
+        );
+      }
+    } else if (
+      this.feverPct >= 100 &&
+      this.syncState.vipPassActive &&
+      (this.mode !== 'WORLD_BOSS' || (this.syncState.autoSkill ?? true))
+    ) {
+      this.igniteFeverMode();
+    }
+
+    // Floating cherry blossoms / embers drift
+    const w = this.scale.width;
+    const h = this.scale.height;
+    for (const p of this.ambientParticles) {
+      p.obj.x += p.vx * rawDt * (this.feverActiveSec > 0 ? 2.4 : 1);
+      p.obj.y += p.vy * rawDt;
+      if (p.obj.x < -10) p.obj.x = w + 10;
+      if (p.obj.y > h + 10) {
+        p.obj.y = -10;
+        p.obj.x = Phaser.Math.Between(0, w);
+      }
+    }
+
+    // Bonus Cash Truck spawner in Idle Stage!
+    if (this.mode === 'IDLE_STAGE' && !this.isBossActive) {
+      const hasTruck = this.units.some((u) => !u.dead && u.isTruck);
+      if (!hasTruck) {
+        this.truckSpawnCooldown -= rawDt;
+        if (this.truckSpawnCooldown <= 0) {
+          this.truckSpawnCooldown = Phaser.Math.FloatBetween(26, 36);
+          this.spawnBonusCashTruck();
+        }
+      }
+    }
+
+    const allies = this.getAliveUnits('ALLY');
+    const enemies = this.getAliveUnits('ENEMY');
+
+    for (const u of this.units) {
+      if (u.dead) continue;
+      this.updateUnit(u, dt, u.team === 'ALLY' ? enemies : allies, u.team === 'ALLY' ? allies : enemies);
+    }
+
+    this.units = this.units.filter((u) => !u.dead);
+
+    // 2.5D depth sorting by Y position
+    for (const u of this.units) {
+      u.container.setDepth(100 + Math.floor(u.container.y));
+    }
+
+    // Speech bubbles ticker
+    this.bubbleTimer -= rawDt;
+    if (this.bubbleTimer <= 0 && allies.length > 0) {
+      this.bubbleTimer = Phaser.Math.FloatBetween(2.4, 3.8);
+      const speaker = allies[Math.floor(Math.random() * allies.length)];
+      if (speaker && speaker.heroConfig && !speaker.isClone) {
+        const lines = getCharacterDialogues(speaker.heroConfig.def.id, speaker.heroConfig.variant).battleLines;
+        const line = lines[Math.floor(Math.random() * lines.length)];
+        if (line) this.showSpeechBubble(speaker, line, false);
+      }
+    }
+
+    this.handleModeLifecycle(dt, rawDt);
+
+    // Batch flush rewards to React store
+    this.rewardFlushAcc += rawDt;
+    if (
+      this.rewardFlushAcc >= 0.4 &&
+      (this.pendingRewardGold > 0 ||
+        this.pendingRewardExp > 0 ||
+        this.pendingRewardDia > 0 ||
+        this.pendingKills > 0)
+    ) {
+      EventBus.emit<RewardGainedEvent>(EVT.REWARD_GAINED, {
+        gold: Math.floor(this.pendingRewardGold),
+        exp: Math.floor(this.pendingRewardExp),
+        dia: Math.floor(this.pendingRewardDia),
+        kills: this.pendingKills,
+      });
+      this.pendingRewardGold = 0;
+      this.pendingRewardExp = 0;
+      this.pendingRewardDia = 0;
+      this.pendingKills = 0;
+      this.rewardFlushAcc = 0;
+    }
+
+    this.hudEmitAcc += rawDt;
+    if (this.hudEmitAcc >= 0.16) {
+      this.hudEmitAcc = 0;
+      this.emitHudNow();
+    }
+  }
+
+  private handleModeLifecycle(dt: number, rawDt: number) {
+    if (!this.syncState || this.modeTransitioning) return;
+    const allies = this.getAliveUnits('ALLY');
+    const enemies = this.getAliveUnits('ENEMY');
+
+    if (allies.length === 0) {
+      if (this.mode === 'IDLE_STAGE') {
+        this.isBossActive = false;
+        this.waveKills = 0;
+        this.rebuildAllies();
+        this.clearUnits('ENEMY');
+        this.ensureIdleWaveEnemies();
+      } else if (this.mode === 'WORLD_BOSS') {
+        this.finishWorldBossMode();
+      } else {
+        this.finishSpecialMode(false);
+      }
+      return;
+    }
+
+    if (this.isBossActive && this.modeTimerSec > 0) {
+      this.modeTimerSec -= rawDt;
+      if (this.mode === 'WORLD_BOSS' && this.modeTimerSec > 0) {
+        this.updateWorldBoss(rawDt);
+      }
+      if (this.modeTimerSec <= 0) {
+        if (this.mode === 'IDLE_STAGE') {
+          this.isBossActive = false;
+          this.waveKills = 0;
+          this.clearUnits('ENEMY');
+          this.rebuildAllies();
+          this.ensureIdleWaveEnemies();
+        } else if (this.mode === 'WORLD_BOSS') {
+          this.finishWorldBossMode();
+        } else {
+          this.finishSpecialMode(false);
+        }
+        return;
+      }
+    }
+
+    if (this.mode === 'WORLD_BOSS') {
+      return;
+    }
+
+    if (this.mode === 'IDLE_STAGE') {
+      if (this.isBossActive) {
+        if (enemies.length === 0) {
+          this.modeTransitioning = true;
+          const clearedStage = this.syncState.stage;
+          sound.playSummonFanfare(true, false);
+          this.showCenterBanner(`🎉 스테이지 ${clearedStage} 돌파!`, '#fde047');
+          EventBus.emit(EVT.STAGE_CLEARED, { clearedStage });
+          this.time.delayedCall(900, () => {
+            this.isBossActive = false;
+            this.waveKills = 0;
+            this.modeTransitioning = false;
+            this.rebuildAllies();
+            this.ensureIdleWaveEnemies();
+          });
+        }
+      } else {
+        this.spawnTimer -= dt;
+        if (this.spawnTimer <= 0) {
+          this.spawnTimer = 0.6;
+          this.ensureIdleWaveEnemies();
+        }
+        if (this.waveKills >= this.waveRequired && this.syncState.autoBoss) {
+          this.triggerStageBoss();
+        }
+      }
+    } else if (enemies.length === 0) {
+      this.finishSpecialMode(true);
+    }
+  }
+
+  private finishSpecialMode(victory: boolean) {
+    if (!this.syncState || this.modeTransitioning) return;
+    this.modeTransitioning = true;
+
+    const stage = Math.max(1, this.syncState.stage);
+    const base = getStageEnemyStats(stage);
+    let goldReward = 0;
+    let expReward = 0;
+    let diaReward = 0;
+
+    if (victory) {
+      sound.playSummonFanfare(true, this.mode === 'PVP_ARENA' || this.mode === 'TOWER');
+      if (this.mode === 'DUNGEON_GOLD') {
+        goldReward = Math.floor(base.goldReward * 95 * (1 + this.syncState.goldBonusPct / 100));
+        diaReward = 3000;
+      } else if (this.mode === 'DUNGEON_EXP') {
+        expReward = Math.floor(base.expReward * 110 * (1 + this.syncState.expBonusPct / 100));
+        diaReward = 3000;
+      } else if (this.mode === 'DUNGEON_RAID') {
+        goldReward = Math.floor(base.goldReward * 65);
+        expReward = Math.floor(base.expReward * 65);
+        diaReward = 12000;
+      } else if (this.mode === 'TOWER') {
+        goldReward = Math.floor(base.goldReward * 50);
+        expReward = Math.floor(base.expReward * 50);
+        diaReward = 8000;
+      } else if (this.mode === 'PVP_ARENA') {
+        goldReward = Math.floor(base.goldReward * 40);
+        diaReward = 10000;
+      }
+      this.showCenterBanner(
+        this.mode === 'PVP_ARENA' ? '🏆 결투장 승리! 원내대표 등극!' : '✨ 공략 대성공!',
+        '#4ade80'
+      );
+    } else {
+      this.showCenterBanner(
+        this.mode === 'PVP_ARENA' ? '💀 결투장 패배... 재도전하라!' : '⏱️ 공략 실패! 강화 후 재도전',
+        '#f87171'
+      );
+    }
+
+    const finishedMode = this.mode;
+    const finishedRival = this.activeRival || undefined;
+    const stageOrFloor = finishedMode === 'TOWER' ? this.syncState.towerFloor : stage;
+
+    EventBus.emit<BattleModeCompleteEvent>(EVT.MODE_COMPLETE, {
+      mode: finishedMode,
+      victory,
+      stageOrFloor,
+      goldReward,
+      expReward,
+      diaReward,
+      rival: finishedRival,
+    });
+
+    this.time.delayedCall(1400, () => {
+      this.mode = 'IDLE_STAGE';
+      this.activeRival = null;
+      this.layoutArenaBackground();
+      this.resetIdleStage();
+    });
+  }
+
+  private updateUnit(
+    u: CombatUnit,
+    dt: number,
+    opponents: CombatUnit[],
+    allies: CombatUnit[]
+  ) {
+    // Rotate ground magic circle for Legend/Mythic/Transcendent heroes!
+    if (u.auraRing) {
+      u.auraRing.rotation += dt * 1.8;
+    }
+
+    // Bonus Cash Truck drives steadily right-to-left across the screen!
+    if (u.isTruck) {
+      u.container.x -= u.moveSpeed * dt;
+      u.wobblePhase += dt * 14;
+      u.sprite.y = -Math.abs(Math.sin(u.wobblePhase)) * 3.5;
+      u.hpFill.setScale(Phaser.Math.Clamp(u.hp / u.maxHp, 0, 1), 1);
+      if (u.container.x < -50) {
+        this.killUnit(u, false);
+      }
+      return;
+    }
+
+    if (u.lifeSec !== undefined) {
+      u.lifeSec -= dt;
+      if (u.lifeSec <= 0) {
+        this.killUnit(u, false);
+        return;
+      }
+    }
+
+    if (u.stunSec > 0) u.stunSec = Math.max(0, u.stunSec - dt);
+    if (u.sleepSec > 0) u.sleepSec = Math.max(0, u.sleepSec - dt);
+    if (u.silenceSec > 0) u.silenceSec = Math.max(0, u.silenceSec - dt);
+    if (u.invincibleSec > 0) u.invincibleSec = Math.max(0, u.invincibleSec - dt);
+    if (u.dmgReduceSec > 0) u.dmgReduceSec = Math.max(0, u.dmgReduceSec - dt);
+    if (u.evasionBuffSec > 0) u.evasionBuffSec = Math.max(0, u.evasionBuffSec - dt);
+    if (u.atkBuffSec > 0) {
+      u.atkBuffSec = Math.max(0, u.atkBuffSec - dt);
+      if (u.atkBuffSec === 0) u.atkBuffMult = 1;
+    }
+    if (u.aspdBuffSec > 0) u.aspdBuffSec = Math.max(0, u.aspdBuffSec - dt);
+    if (u.critDmgBuffSec > 0) u.critDmgBuffSec = Math.max(0, u.critDmgBuffSec - dt);
+    if (u.defShredSec > 0) u.defShredSec = Math.max(0, u.defShredSec - dt);
+
+    const hpRatio = Phaser.Math.Clamp(u.hp / u.maxHp, 0, 1);
+    u.hpFill.setScale(hpRatio, 1);
+    if (u.cdFill && u.isHero && !u.isClone) {
+      const cdRatio = Phaser.Math.Clamp(1 - u.skillTimer / u.skillCooldown, 0, 1);
+      u.cdFill.width = 42 * cdRatio;
+    }
+
+    if (u.stunSec > 0 || u.sleepSec > 0) {
+      u.sprite.setAngle(u.sleepSec > 0 ? 15 : Math.sin(u.wobblePhase * 18) * 11);
+      u.wobblePhase += dt;
+      return;
+    }
+
+    const target = this.findTarget(u, opponents);
+    if (!target) {
+      u.wobblePhase += dt * 5;
+      const breath = Math.sin(u.wobblePhase) * 0.04;
+      u.sprite.setScale(u.baseScale * (1 + breath), u.baseScale * (1 - breath));
+      u.sprite.setAngle(0);
+      return;
+    }
+
+    const dx = target.container.x - u.container.x;
+    const dy = target.container.y - u.container.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (Math.abs(dx) > 4) {
+      // Heroes art faces RIGHT; monster art faces LEFT
+      if (u.isHero) {
+        u.sprite.setFlipX(dx < 0);
+      } else {
+        u.sprite.setFlipX(dx > 0);
+      }
+    }
+
+    // Skill cooldown tick (2x faster during Fever Time!)
+    if (u.isHero && !u.isClone && u.silenceSec <= 0) {
+      const feverCd = u.team === 'ALLY' && this.feverActiveSec > 0 ? 1.85 : 1.0;
+      u.skillTimer = Math.max(0, u.skillTimer - dt * feverCd);
+      const shouldAutoCast = u.team === 'ENEMY' || (this.syncState?.autoSkill ?? true);
+      if (u.skillTimer <= 0 && shouldAutoCast && dist <= Math.max(u.range + 100, 220)) {
+        u.skillTimer = u.skillCooldown;
+        this.castHeroSkill(u, target, opponents, allies);
+        return;
+      }
+    }
+
+    if (dist > u.range) {
+      const nx = dx / Math.max(1, dist);
+      const ny = dy / Math.max(1, dist);
+
+      let sepX = 0;
+      let sepY = 0;
+      for (const ally of allies) {
+        if (ally === u) continue;
+        const adx = u.container.x - ally.container.x;
+        const ady = u.container.y - ally.container.y;
+        const ad = Math.hypot(adx, ady);
+        if (ad > 0.1 && ad < 38) {
+          sepX += (adx / ad) * (38 - ad) * 1.5;
+          sepY += (ady / ad) * (38 - ad) * 1.5;
+        }
+      }
+
+      const bounds = this.getArenaBounds();
+      u.container.x = Phaser.Math.Clamp(u.container.x + (nx * u.moveSpeed + sepX) * dt, bounds.minX, bounds.maxX);
+      u.container.y = Phaser.Math.Clamp(u.container.y + (ny * u.moveSpeed + sepY) * dt, bounds.minY, bounds.maxY);
+
+      // Elastic Seven-Knights-Idle bouncy squash & stretch gallop!
+      u.wobblePhase += dt * 13;
+      const bounce = Math.abs(Math.sin(u.wobblePhase));
+      u.sprite.setAngle(Math.sin(u.wobblePhase) * 7.5);
+      u.sprite.y = -bounce * 7.5;
+      u.sprite.setScale(u.baseScale * (1.06 - bounce * 0.1), u.baseScale * (0.94 + bounce * 0.12));
+
+      // Subtle dash afterimage for fast melee strikers
+      if (u.isHero && u.heroConfig?.def.role === 'MELEE' && Math.random() < 0.08) {
+        this.spawnAfterimage(u);
+      }
+    } else {
+      u.wobblePhase += dt * 5.5;
+      const breath = Math.sin(u.wobblePhase) * 0.035;
+      u.sprite.setAngle(0);
+      u.sprite.y = Math.sin(u.wobblePhase) * 1.8;
+      u.sprite.setScale(u.baseScale * (1 + breath), u.baseScale * (1 - breath));
+
+      const feverAspd = u.team === 'ALLY' && this.feverActiveSec > 0 ? 1.85 : 1;
+      const effectiveAspd = u.attackSpeed * (u.aspdBuffSec > 0 ? 1.55 : 1) * feverAspd;
+      u.attackTimer -= dt * effectiveAspd;
+      if (u.attackTimer <= 0) {
+        u.attackTimer = 1.0;
+        this.performBasicAttack(u, target);
+      }
+    }
+  }
+
+  private spawnAfterimage(u: CombatUnit) {
+    const ghost = this.add
+      .image(u.container.x, u.container.y, u.sprite.texture.key)
+      .setScale(u.baseScale)
+      .setFlipX(u.sprite.flipX)
+      .setTint(0xfde047)
+      .setAlpha(0.32);
+    this.vfxLayer.add(ghost);
+    this.tweens.add({
+      targets: ghost,
+      alpha: 0,
+      duration: 180,
+      onComplete: () => ghost.destroy(),
+    });
+  }
+
+  private findTarget(u: CombatUnit, opponents: CombatUnit[]): CombatUnit | null {
+    if (opponents.length === 0) return null;
+    // Prioritize Bonus Cash Truck if ally!
+    if (u.team === 'ALLY') {
+      const truck = opponents.find((o) => o.isTruck);
+      if (truck) return truck;
+    }
+    const taunter = opponents.find((o) => o.isHero && o.heroConfig?.def.role === 'TANK' && o.dmgReduceSec > 0);
+    if (taunter && Math.random() < 0.72) return taunter;
+
+    let best: CombatUnit | null = null;
+    let bestD = Infinity;
+    for (const o of opponents) {
+      const d = Phaser.Math.Distance.Between(u.container.x, u.container.y, o.container.x, o.container.y);
+      if (d < bestD) {
+        bestD = d;
+        best = o;
+      }
+    }
+    return best;
+  }
+
+  private performBasicAttack(attacker: CombatUnit, target: CombatUnit) {
+    const lungeDir = target.container.x >= attacker.container.x ? 1 : -1;
+    // Dynamic squash & forward strike snap!
+    this.tweens.add({
+      targets: attacker.sprite,
+      x: lungeDir * 14,
+      angle: lungeDir * 14,
+      scaleX: attacker.baseScale * 1.15,
+      scaleY: attacker.baseScale * 0.88,
+      duration: 75,
+      yoyo: true,
+      ease: 'Back.easeOut',
+    });
+
+    const auraHex = attacker.heroConfig
+      ? Phaser.Display.Color.HexStringToColor(attacker.heroConfig.def.visual.auraColor).color
+      : 0xf97316;
+
+    if (attacker.range >= 120) {
+      const proj = this.add.circle(attacker.container.x, attacker.container.y - 8, 6.5, auraHex, 1);
+      proj.setStrokeStyle(2.5, 0xffffff, 0.95);
+      proj.setBlendMode(Phaser.BlendModes.ADD);
+      this.vfxLayer.add(proj);
+      this.tweens.add({
+        targets: proj,
+        x: target.container.x,
+        y: target.container.y - 6,
+        scale: 1.3,
+        duration: 155,
+        onComplete: () => {
+          proj.destroy();
+          if (!target.dead) this.applyDamage(attacker, target, 1.0, false);
+        },
+      });
+    } else {
+      // Glowing Weapon Slash Arc on melee hits!
+      const slash = this.add
+        .image(target.container.x - lungeDir * 10, target.container.y - 4, 'slash_arc')
+        .setTint(auraHex)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setFlipX(lungeDir < 0)
+        .setScale(0.75)
+        .setAlpha(0.9);
+      this.vfxLayer.add(slash);
+      this.tweens.add({
+        targets: slash,
+        scale: 1.25,
+        alpha: 0,
+        duration: 170,
+        onComplete: () => slash.destroy(),
+      });
+      this.applyDamage(attacker, target, 1.0, false);
+    }
+  }
+
+  private castHeroSkill(
+    caster: CombatUnit,
+    primaryTarget: CombatUnit,
+    opponents: CombatUnit[],
+    allies: CombatUnit[]
+  ) {
+    const cfg = caster.heroConfig;
+    if (!cfg) return;
+    const def = cfg.def;
+    const skill = def.skill;
+    const dialogues = getCharacterDialogues(def.id, cfg.variant);
+    const activeSkillName =
+      def.dualForm
+        ? cfg.variant === 'PRO'
+          ? def.dualForm.proUltName || skill.name
+          : def.dualForm.antiUltName || skill.name
+        : skill.name;
+
+    this.showSpeechBubble(caster, `⚡ ${activeSkillName}!`, true);
+
+    if (
+      caster.team === 'ALLY' &&
+      (def.rarity === 'TRANSCENDENT' || def.rarity === 'MYTHIC') &&
+      this.cutInCooldown <= 0
+    ) {
+      this.cutInCooldown = 4.0;
+      EventBus.emit<CutInEvent>(EVT.ULT_CUTIN, {
+        heroId: def.id,
+        heroName: getHeroDisplayName(def),
+        rarity: def.rarity,
+        skillName: activeSkillName,
+        quote: dialogues.ultLine,
+      });
+      this.cameras.main.shake(220, 0.009);
+    }
+
+    const mult = skill.damageMultiplier * caster.skillDmgMult;
+
+    switch (skill.vfx) {
+      case 'HANGUL_METEOR': {
+        sound.playSkill('ROYAL');
+        this.cameras.main.shake(300, 0.012);
+        this.cameras.main.flash(180, 255, 236, 150);
+        const jamo = ['훈', '민', '정', '음', 'ㄱ', 'ㄴ', 'ㄷ', 'ㅎ', 'ㅏ', 'ㅓ'];
+        for (let i = 0; i < 9; i++) {
+          const tx = Phaser.Math.FloatBetween(this.scale.width * 0.4, this.scale.width * 0.92);
+          const ty = Phaser.Math.FloatBetween(this.scale.height * 0.48, this.scale.height * 0.84);
+          const letter = this.add
+            .text(tx - 105, ty - 200, jamo[i % jamo.length], {
+              fontFamily: '"Black Han Sans", "Noto Sans KR", sans-serif',
+              fontSize: '34px',
+              color: '#fef08a',
+              stroke: '#991b1b',
+              strokeThickness: 7,
+            })
+            .setOrigin(0.5);
+          this.vfxLayer.add(letter);
+          this.tweens.add({
+            targets: letter,
+            x: tx,
+            y: ty,
+            scale: 1.5,
+            duration: 300 + i * 42,
+            ease: 'Cubic.easeIn',
+            onComplete: () => {
+              this.spawnRingVfx(tx, ty, 0xfde047);
+              this.spawnBurstParticles(tx, ty, 0xfde047, 12);
+              letter.destroy();
+            },
+          });
+        }
+        opponents.forEach((e) => {
+          this.applyDamage(caster, e, mult, true);
+          e.silenceSec = Math.max(e.silenceSec, 4.0);
+          this.spawnStatusTag(e, '맞춤법 교정!', '#fde047');
+        });
+        break;
+      }
+
+      case 'BULLDOZER': {
+        sound.playSkill('HEAVY');
+        this.cameras.main.shake(270, 0.011);
+        const yMid = this.scale.height * 0.66;
+        const dozer = this.add.container(-60, yMid);
+        const body = this.add.rectangle(0, 0, 74, 40, 0xf59e0b).setStrokeStyle(3, 0x451a03);
+        const cab = this.add.rectangle(-10, -24, 34, 24, 0xfef08a).setStrokeStyle(3, 0x451a03);
+        const blade = this.add.rectangle(44, 4, 18, 44, 0x94a3b8).setStrokeStyle(3, 0x0f172a);
+        const label = this.add
+          .text(0, 0, '새마을호', { fontSize: '12px', fontStyle: 'bold', color: '#451a03' })
+          .setOrigin(0.5);
+        dozer.add([body, cab, blade, label]);
+        this.vfxLayer.add(dozer);
+        const dir = caster.team === 'ALLY' ? 1 : -1;
+        dozer.x = dir === 1 ? -60 : this.scale.width + 60;
+        dozer.setScale(dir, 1);
+
+        this.tweens.add({
+          targets: dozer,
+          x: dir === 1 ? this.scale.width + 85 : -85,
+          duration: 580,
+          ease: 'Sine.easeInOut',
+          onComplete: () => dozer.destroy(),
+        });
+
+        opponents.forEach((e) => {
+          this.applyDamage(caster, e, mult, true);
+          e.defShredSec = 6.0;
+          this.spawnStatusTag(e, '방어 분쇄!', '#fb923c');
+        });
+        allies.forEach((a) => {
+          a.atkBuffSec = 6.0;
+          a.atkBuffMult = 1.6;
+          a.aspdBuffSec = 6.0;
+          this.spawnRingVfx(a.container.x, a.container.y, 0xf59e0b);
+        });
+        break;
+      }
+
+      case 'GUITAR_WAVE': {
+        sound.playSkill('WAVE');
+        this.cameras.main.shake(230, 0.01);
+        for (let i = 0; i < 3; i++) {
+          const ring = this.add.circle(caster.container.x, caster.container.y, 20, 0xfacc15, 0.16);
+          ring.setStrokeStyle(5, 0xfde047, 0.95);
+          ring.setBlendMode(Phaser.BlendModes.ADD);
+          this.vfxLayer.add(ring);
+          this.tweens.add({
+            targets: ring,
+            scale: 12 + i * 2.5,
+            alpha: 0,
+            delay: i * 85,
+            duration: 460,
+            onComplete: () => ring.destroy(),
+          });
+        }
+        opponents.forEach((e) => {
+          this.applyDamage(caster, e, mult, true);
+          e.stunSec = Math.max(e.stunSec, 2.2);
+          this.spawnStatusTag(e, '기절! 🎸', '#fde047');
+        });
+        allies.forEach((a) => {
+          a.critDmgBuffSec = 7.0;
+        });
+        break;
+      }
+
+      case 'SUNSHINE_BEAM': {
+        sound.playSkill('BUFF');
+        allies.forEach((a) => {
+          const beam = this.add.rectangle(a.container.x, a.container.y - 120, 30, 280, 0xfef08a, 0.45);
+          beam.setBlendMode(Phaser.BlendModes.ADD);
+          this.vfxLayer.add(beam);
+          this.tweens.add({
+            targets: beam,
+            alpha: 0,
+            scaleX: 2.0,
+            duration: 500,
+            onComplete: () => beam.destroy(),
+          });
+          this.healUnit(a, caster.atk * 3.8);
+          a.shieldHp = Math.max(a.shieldHp, a.maxHp * 0.25);
+        });
+        opponents.forEach((e) => this.applyDamage(caster, e, mult * 0.65, true));
+        break;
+      }
+
+      case 'BULLETPROOF_DOME':
+      case 'AMNESIA_SHIELD':
+      case 'HUNGER_TENT': {
+        sound.playSkill('BUFF');
+        const isInvinc = skill.vfx === 'AMNESIA_SHIELD';
+        caster.stunSec = 0;
+        caster.sleepSec = 0;
+        caster.silenceSec = 0;
+        if (isInvinc) {
+          caster.invincibleSec = 4.0;
+          this.spawnStatusTag(caster, '기억 안 남(무적)!', '#e2e8f0');
+        } else {
+          caster.dmgReduceSec = 6.0;
+          this.healUnit(caster, caster.maxHp * 0.28);
+          this.spawnStatusTag(caster, skill.vfx === 'BULLETPROOF_DOME' ? '방탄 도발!' : '단식 결사!', '#60a5fa');
+        }
+        this.spawnRingVfx(caster.container.x, caster.container.y, 0x38bdf8);
+        opponents.slice(0, 3).forEach((e) => this.applyDamage(caster, e, mult * 0.7, true));
+        break;
+      }
+
+      case 'WARRANT_BARRAGE': {
+        sound.playSkill('HEAVY');
+        for (let i = 0; i < 5; i++) {
+          const tgt = opponents[i % opponents.length];
+          if (!tgt) continue;
+          const doc = this.add.rectangle(caster.container.x, caster.container.y - 10, 15, 20, 0xf8fafc);
+          doc.setStrokeStyle(2.5, 0xdc2626);
+          this.vfxLayer.add(doc);
+          this.tweens.add({
+            targets: doc,
+            x: tgt.container.x,
+            y: tgt.container.y,
+            angle: 360,
+            delay: i * 50,
+            duration: 200,
+            onComplete: () => {
+              doc.destroy();
+              if (!tgt.dead) this.applyDamage(caster, tgt, mult * 0.35, true, true);
+            },
+          });
+        }
+        break;
+      }
+
+      case 'HEARING_LASER': {
+        sound.playSkill('WAVE');
+        const beam = this.add
+          .rectangle(caster.container.x, caster.container.y - 4, this.scale.width * 0.88, 20, 0x38bdf8, 0.9)
+          .setOrigin(caster.team === 'ALLY' ? 0 : 1, 0.5)
+          .setBlendMode(Phaser.BlendModes.ADD);
+        this.vfxLayer.add(beam);
+        this.tweens.add({
+          targets: beam,
+          scaleY: 0.08,
+          alpha: 0,
+          duration: 340,
+          onComplete: () => beam.destroy(),
+        });
+        opponents.forEach((e) => this.applyDamage(caster, e, mult * 0.85, true));
+        break;
+      }
+
+      case 'SLEEP_FILIBUSTER': {
+        sound.playSkill('BUFF');
+        opponents.forEach((e) => {
+          e.sleepSec = Math.max(e.sleepSec, 3.2);
+          this.applyDamage(caster, e, mult * 0.65, true);
+          this.spawnStatusTag(e, 'Zzz 필리버스터', '#c084fc');
+        });
+        allies.forEach((a) => {
+          a.skillTimer = Math.max(0.2, a.skillTimer - 1.5);
+        });
+        break;
+      }
+
+      case 'ASTRAL_MISSILES': {
+        sound.playSkill('WAVE');
+        caster.evasionBuffSec = 5.5;
+        this.spawnStatusTag(caster, '회피 90%!', '#f472b6');
+        opponents.slice(0, 5).forEach((e, idx) => {
+          const orb = this.add.star(caster.container.x, caster.container.y - 12, 5, 5, 12, 0xf472b6);
+          orb.setBlendMode(Phaser.BlendModes.ADD);
+          this.vfxLayer.add(orb);
+          this.tweens.add({
+            targets: orb,
+            x: e.container.x,
+            y: e.container.y,
+            angle: 270,
+            delay: idx * 45,
+            duration: 230,
+            onComplete: () => {
+              orb.destroy();
+              if (!e.dead) this.applyDamage(caster, e, mult * 0.68, true);
+            },
+          });
+        });
+        break;
+      }
+
+      case 'SHAVED_BERSERK': {
+        sound.playSkill('HEAVY');
+        caster.hp = Math.max(1, caster.hp * 0.8);
+        caster.atkBuffSec = 8.0;
+        caster.atkBuffMult = 3.0;
+        caster.aspdBuffSec = 8.0;
+        this.spawnRingVfx(caster.container.x, caster.container.y, 0xef4444);
+        this.spawnStatusTag(caster, '삭발 폭주 300%!', '#ef4444');
+        this.applyDamage(caster, primaryTarget, mult, true);
+        break;
+      }
+
+      case 'CLONE_SUMMON': {
+        sound.playSkill('BUFF');
+        const currentClones = allies.filter((a) => a.isClone).length;
+        if (currentClones < 4) {
+          for (let i = 0; i < 2; i++) {
+            this.spawnHeroUnit(
+              cfg,
+              caster.team,
+              caster.container.x + (caster.team === 'ALLY' ? 28 : -28),
+              Phaser.Math.Clamp(caster.container.y + (i === 0 ? -22 : 22), this.scale.height * 0.37, this.scale.height * 0.68),
+              true
+            );
+          }
+        }
+        opponents.slice(0, 3).forEach((e) => this.applyDamage(caster, e, mult * 0.65, true));
+        break;
+      }
+
+      case 'MIGRATORY_BLINK': {
+        sound.playSkill('HEAVY');
+        const weakest = [...opponents].sort((a, b) => a.hp - b.hp)[0] || primaryTarget;
+        this.spawnBurstParticles(caster.container.x, caster.container.y, 0xc084fc, 10);
+        caster.container.x = Phaser.Math.Clamp(
+          weakest.container.x + (caster.team === 'ALLY' ? -30 : 30),
+          34,
+          this.scale.width - 34
+        );
+        caster.container.y = weakest.container.y;
+        this.applyDamage(caster, weakest, mult, true, false, true);
+        break;
+      }
+
+      case 'SUPERCHAT_RAIN': {
+        sound.playSkill('WAVE');
+        for (let i = 0; i < 6; i++) {
+          const e = opponents[i % opponents.length];
+          if (!e) continue;
+          const badge = this.add
+            .text(e.container.x + Phaser.Math.Between(-25, 25), e.container.y - 125, '₩50,000', {
+              fontSize: '11px',
+              fontStyle: 'bold',
+              backgroundColor: '#dc2626',
+              color: '#ffffff',
+              padding: { x: 4, y: 2 },
+            })
+            .setOrigin(0.5);
+          this.vfxLayer.add(badge);
+          this.tweens.add({
+            targets: badge,
+            y: e.container.y,
+            delay: i * 50,
+            duration: 250,
+            onComplete: () => {
+              badge.destroy();
+              if (!e.dead) this.applyDamage(caster, e, mult * 0.55, true);
+            },
+          });
+        }
+        break;
+      }
+
+      case 'BIG_TENT_BUFF':
+      case 'BRIEFING_WAVE':
+      case 'FUND_SUPPLY': {
+        sound.playSkill('BUFF');
+        allies.forEach((a) => {
+          a.atkBuffSec = 6.0;
+          a.atkBuffMult = Math.max(a.atkBuffMult, 1.35);
+          this.healUnit(a, caster.atk * 2.4);
+          this.spawnRingVfx(a.container.x, a.container.y, 0x4ade80);
+        });
+        if (skill.vfx === 'FUND_SUPPLY' && caster.team === 'ALLY') {
+          this.pendingRewardGold += getStageEnemyStats(this.syncState?.stage || 1).goldReward * 2;
+        }
+        opponents.slice(0, 2).forEach((e) => this.applyDamage(caster, e, mult * 0.65, true));
+        break;
+      }
+
+      case 'GAVEL_SMASH':
+      default: {
+        sound.playSkill('HEAVY');
+        this.cameras.main.shake(180, 0.008);
+        this.spawnRingVfx(primaryTarget.container.x, primaryTarget.container.y, 0xfbbf24);
+        opponents.slice(0, 4).forEach((e) => {
+          this.applyDamage(caster, e, mult * 0.8, true);
+          e.stunSec = Math.max(e.stunSec, 1.6);
+        });
+        break;
+      }
+    }
+  }
+
+  private flashUnitOnHit(target: CombatUnit) {
+    if (!target.sprite || !target.sprite.scene) return;
+    const nowMs = performance.now();
+    // Throttle hit tint so rapid 10v10 multi-hits never turn units into solid white blobs!
+    if (target.lastHitFlashMs && nowMs - target.lastHitFlashMs < 220) return;
+    target.lastHitFlashMs = nowMs;
+    target.sprite.setTint(0xffd2c4);
+    this.time.delayedCall(45, () => {
+      this.restoreUnitTint(target);
+    });
+  }
+
+  private applyDirectDamage(target: CombatUnit, rawDmg: number, isCrit: boolean, isSkill: boolean) {
+    if (target.dead) return;
+    let scaled = rawDmg;
+    if (this.feverActiveSec > 0 && (this.syncState?.feverFinalDmgPct || 0) > 0) {
+      scaled *= 1 + (this.syncState!.feverFinalDmgPct || 0) / 100;
+    }
+    if (target.isWorldBoss) {
+      if (this.wbShieldActive) scaled *= 0.3;
+      else if (this.wbEnrageActive) scaled *= 1.5;
+    }
+    const dmg = Math.max(1, Math.floor(scaled));
+
+    if (target.isWorldBoss) {
+      this.wbDamage += dmg;
+      target.hp = Math.max(target.maxHp * 0.01, target.hp - dmg);
+    } else {
+      target.hp -= dmg;
+    }
+
+    this.comboCount += 1;
+    this.comboDecaySec = 3.2;
+    if (this.feverActiveSec <= 0) {
+      this.feverPct = Math.min(100, this.feverPct + 1.8);
+    }
+
+    this.flashUnitOnHit(target);
+
+    this.spawnDamageNumber(target.container.x, target.container.y - 28, dmg, isCrit, isSkill);
+    this.spawnBurstParticles(target.container.x, target.container.y - 8, 0xfde047, 7);
+
+    if (!target.isWorldBoss && target.hp <= 0) this.killUnit(target, true);
+  }
+
+  private applyDamage(
+    attacker: CombatUnit,
+    target: CombatUnit,
+    multiplier: number,
+    isSkill: boolean,
+    ignoreDef = false,
+    forceCrit = false
+  ) {
+    if (target.dead) return;
+
+    if (target.invincibleSec > 0) {
+      this.spawnStatusTag(target, '무적!', '#e2e8f0');
+      return;
+    }
+
+    const totalEvade = target.evasionPct + (target.evasionBuffSec > 0 ? 75 : 0);
+    if (Math.random() * 100 < Math.min(90, totalEvade)) {
+      this.spawnStatusTag(target, '회피!', '#38bdf8');
+      return;
+    }
+
+    const effectiveAtk = attacker.atk * attacker.atkBuffMult * multiplier * attacker.finalDmgMult;
+    const effectiveDef = ignoreDef ? 0 : target.def * (target.defShredSec > 0 ? 0.45 : 1);
+    const mitigation = 100 / (100 + Math.max(0, effectiveDef * 0.45));
+
+    const feverGuaranteeCrit = attacker.team === 'ALLY' && this.feverActiveSec > 0;
+    const isCrit = forceCrit || feverGuaranteeCrit || Math.random() * 100 < attacker.critRate;
+    const critMult = isCrit
+      ? (attacker.critDmg + (attacker.critDmgBuffSec > 0 ? 80 : 0)) / 100
+      : 1;
+
+    let dmg = effectiveAtk * mitigation * critMult * Phaser.Math.FloatBetween(0.92, 1.08);
+    if (target.isBoss) {
+      dmg *= attacker.bossDmgMult;
+    }
+    if (attacker.team === 'ALLY' && this.feverActiveSec > 0) {
+      const feverBonusPct = this.syncState?.feverFinalDmgPct || 0;
+      if (feverBonusPct > 0) dmg *= 1 + feverBonusPct / 100;
+    }
+    if (target.team === 'ALLY') {
+      dmg *= target.dmgTakenMult;
+    }
+    if (target.dmgReduceSec > 0) dmg *= 0.28;
+    if (target.isWorldBoss) {
+      if (this.wbShieldActive) dmg *= 0.3;
+      else if (this.wbEnrageActive) dmg *= 1.5;
+    }
+    dmg = Math.max(1, Math.floor(dmg));
+
+    if (target.shieldHp > 0) {
+      const absorbed = Math.min(target.shieldHp, dmg);
+      target.shieldHp -= absorbed;
+      dmg -= absorbed;
+    }
+
+    if (target.isWorldBoss) {
+      this.wbDamage += dmg;
+      target.hp = Math.max(target.maxHp * 0.01, target.hp - dmg);
+    } else {
+      target.hp -= dmg;
+    }
+
+    this.flashUnitOnHit(target);
+
+    if (attacker.team === 'ALLY') {
+      this.comboCount += 1;
+      this.comboDecaySec = 3.2;
+      if (this.feverActiveSec <= 0) {
+        this.feverPct = Math.min(100, this.feverPct + (isSkill ? 2.4 : 1.15));
+      }
+      sound.playHit(isCrit);
+      if (isCrit && (isSkill || Math.random() < 0.35)) {
+        this.cameras.main.shake(85, 0.0045);
+      }
+      if (isCrit && isSkill && target.isBoss) {
+        this.hitstopMs = 26; // Crunchy commercial micro-hitstop!
+      }
+    }
+
+    this.spawnDamageNumber(target.container.x, target.container.y - 28, dmg, isCrit, isSkill);
+    this.spawnBurstParticles(
+      target.container.x,
+      target.container.y - 6,
+      isCrit ? 0xfde047 : isSkill ? 0xf97316 : 0xffffff,
+      isCrit ? 8 : 4
+    );
+
+    if (!target.isWorldBoss && target.hp <= 0) {
+      this.killUnit(target, true);
+    }
+  }
+
+  private healUnit(target: CombatUnit, amount: number) {
+    if (target.dead) return;
+    const heal = Math.max(1, Math.floor(amount));
+    target.hp = Math.min(target.maxHp, target.hp + heal);
+    const txt = this.add
+      .text(target.container.x + Phaser.Math.Between(-10, 10), target.container.y - 34, `+${formatNum(heal)}`, {
+        fontFamily: '"Noto Sans KR", sans-serif',
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#4ade80',
+        stroke: '#052e16',
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5);
+    this.vfxLayer.add(txt);
+    this.tweens.add({
+      targets: txt,
+      y: txt.y - 28,
+      alpha: 0,
+      duration: 600,
+      onComplete: () => txt.destroy(),
+    });
+  }
+
+  private spawnCoinFountain(x: number, y: number, count: number) {
+    for (let i = 0; i < count; i++) {
+      const coin = this.add.circle(x, y, 5, 0xfde047, 1).setStrokeStyle(2, 0x92400e);
+      this.vfxLayer.add(coin);
+      const peakX = x + Phaser.Math.Between(-42, 42);
+      const peakY = y - Phaser.Math.Between(35, 78);
+      this.tweens.add({
+        targets: coin,
+        x: peakX,
+        y: peakY,
+        duration: 280 + i * 30,
+        ease: 'Quad.easeOut',
+        onComplete: () => {
+          this.tweens.add({
+            targets: coin,
+            x: 64,
+            y: 22,
+            scale: 0.4,
+            alpha: 0.2,
+            duration: 360,
+            ease: 'Cubic.easeIn',
+            onComplete: () => coin.destroy(),
+          });
+        },
+      });
+    }
+  }
+
+  private killUnit(u: CombatUnit, grantRewards: boolean) {
+    if (u.dead) return;
+    if (u.isWorldBoss) return;
+
+    // 방탄파 T4 특성 '재공천': 전투당 1회 첫 비분신 아군 사망 시 HP 50%로 부활
+    if (
+      u.team === 'ALLY' &&
+      u.isHero &&
+      !u.isClone &&
+      !this.reviveUsed &&
+      this.syncState?.reviveOnce
+    ) {
+      this.reviveUsed = true;
+      u.hp = Math.max(1, Math.floor(u.maxHp * 0.5));
+      u.hpFill.setScale(0.5, 1);
+      u.invincibleSec = Math.max(u.invincibleSec, 1.2);
+      u.stunSec = 0;
+      u.sleepSec = 0;
+      this.spawnRingVfx(u.container.x, u.container.y, 0xfde047);
+      this.spawnBurstParticles(u.container.x, u.container.y - 6, 0xfde047, 16);
+      this.spawnStatusTag(u, '재공천!', '#fde047');
+      sound.playSkill('BUFF');
+      return;
+    }
+
+    u.dead = true;
+
+    this.spawnBurstParticles(u.container.x, u.container.y, u.team === 'ENEMY' ? 0xfde047 : 0xef4444, u.isBoss || u.isTruck ? 24 : 12);
+
+    if (grantRewards && u.team === 'ENEMY' && !u.isHero && this.syncState) {
+      // Note: goldBonusPct & expBonusPct from gameStore already include vipPassActive (+50%) & packages
+      const goldBonus = 1 + this.syncState.goldBonusPct / 100;
+      const expBonus = 1 + this.syncState.expBonusPct / 100;
+      const feverGold = this.feverActiveSec > 0 ? 2.0 : 1.0;
+
+      this.pendingRewardGold += u.goldValue * goldBonus * feverGold;
+      this.pendingRewardExp += u.expValue * expBonus;
+      this.pendingKills += 1;
+      if (u.diaValue) {
+        this.pendingRewardDia += u.diaValue;
+        sound.playSummonFanfare(true, false);
+        this.showCenterBanner(`💰 특활비 트럭 잭팟! 💎+${u.diaValue.toLocaleString()}!`, '#fde047');
+      }
+
+      this.spawnCoinFountain(u.container.x, u.container.y, u.isBoss || u.isTruck ? 12 : 4);
+
+      if (u.isBoss) {
+        this.hitstopMs = 55;
+        this.cameras.main.shake(300, 0.012);
+      }
+
+      if (this.mode === 'IDLE_STAGE' && !this.isBossActive && !u.isTruck) {
+        this.waveKills = Math.min(this.waveRequired, this.waveKills + 1);
+      }
+    }
+
+    const container = u.container;
+    this.tweens.add({
+      targets: container,
+      alpha: 0,
+      scale: 0.25,
+      y: container.y - 20,
+      duration: 210,
+      onComplete: () => container.destroy(),
+    });
+  }
+
+  private spawnDamageNumber(x: number, y: number, dmg: number, isCrit: boolean, isSkill: boolean) {
+    const jitterX = Phaser.Math.Between(-20, 20);
+    const label = isCrit ? `${formatNum(dmg)}!` : formatNum(dmg);
+    const color = isCrit ? (isSkill ? '#fb7185' : '#fde047') : '#ffffff';
+    const fontSize = isCrit ? (isSkill ? '21px' : '17px') : '12.5px';
+
+    const text = this.add
+      .text(x + jitterX, y, label, {
+        fontFamily: '"Black Han Sans", "Noto Sans KR", sans-serif',
+        fontSize,
+        color,
+        stroke: '#020617',
+        strokeThickness: isCrit ? 5 : 3.5,
+      })
+      .setOrigin(0.5);
+    this.vfxLayer.add(text);
+
+    this.tweens.add({
+      targets: text,
+      y: y - (isCrit ? 48 : 30),
+      scale: isCrit ? 1.32 : 1.0,
+      alpha: { from: 1, to: 0 },
+      duration: isCrit ? 720 : 520,
+      ease: 'Cubic.easeOut',
+      onComplete: () => text.destroy(),
+    });
+  }
+
+  private spawnStatusTag(target: CombatUnit, label: string, color: string) {
+    const txt = this.add
+      .text(target.container.x, target.container.y - 48, label, {
+        fontFamily: '"Noto Sans KR", sans-serif',
+        fontSize: '10.5px',
+        fontStyle: 'bold',
+        color,
+        stroke: '#020617',
+        strokeThickness: 3.5,
+      })
+      .setOrigin(0.5);
+    this.vfxLayer.add(txt);
+    this.tweens.add({
+      targets: txt,
+      y: txt.y - 26,
+      alpha: 0,
+      duration: 750,
+      onComplete: () => txt.destroy(),
+    });
+  }
+
+  private spawnRingVfx(x: number, y: number, color: number) {
+    const ring = this.add.circle(x, y, 12, color, 0.18);
+    ring.setStrokeStyle(3.5, color, 0.95);
+    ring.setBlendMode(Phaser.BlendModes.ADD);
+    this.vfxLayer.add(ring);
+    this.tweens.add({
+      targets: ring,
+      scale: 3.8,
+      alpha: 0,
+      duration: 360,
+      onComplete: () => ring.destroy(),
+    });
+  }
+
+  private spawnBurstParticles(x: number, y: number, color: number, count: number) {
+    for (let i = 0; i < count; i++) {
+      const p = this.add
+        .image(x, y, 'spark')
+        .setTint(color)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(Phaser.Math.FloatBetween(0.18, 0.45));
+      this.vfxLayer.add(p);
+      const ang = Math.random() * Math.PI * 2;
+      const dist = Phaser.Math.FloatBetween(20, 62);
+      this.tweens.add({
+        targets: p,
+        x: x + Math.cos(ang) * dist,
+        y: y + Math.sin(ang) * dist,
+        alpha: 0,
+        scale: 0.04,
+        duration: Phaser.Math.Between(220, 420),
+        ease: 'Quad.easeOut',
+        onComplete: () => p.destroy(),
+      });
+    }
+  }
+
+  private showSpeechBubble(unit: CombatUnit, message: string, isSkill: boolean) {
+    if (unit.dead) return;
+    if (!isSkill && this.activeBubbleCount >= 1) return;
+    if (this.activeBubbleCount >= 2) return;
+
+    this.activeBubbleCount += 1;
+    const x = Phaser.Math.Clamp(unit.container.x, 78, this.scale.width - 78);
+    const y = Math.max(58, unit.container.y - 54);
+
+    const bubble = this.add
+      .text(x, y, message, {
+        fontFamily: '"Noto Sans KR", sans-serif',
+        fontSize: isSkill ? '10.5px' : '9.5px',
+        fontStyle: 'bold',
+        color: isSkill ? '#fef08a' : '#f8fafc',
+        backgroundColor: isSkill ? 'rgba(127, 29, 29, 0.92)' : 'rgba(15, 23, 42, 0.86)',
+        padding: { x: 7, y: 3 },
+        wordWrap: { width: 146 },
+        align: 'center',
+      })
+      .setOrigin(0.5);
+    this.bubbleLayer.add(bubble);
+
+    this.tweens.add({
+      targets: bubble,
+      y: y - 14,
+      alpha: { from: 1, to: 0 },
+      delay: isSkill ? 780 : 1050,
+      duration: 360,
+      onComplete: () => {
+        this.activeBubbleCount = Math.max(0, this.activeBubbleCount - 1);
+        bubble.destroy();
+      },
+    });
+  }
+
+  private showCenterBanner(text: string, color: string) {
+    const banner = this.add
+      .text(this.scale.width / 2, this.scale.height * 0.4, text, {
+        fontFamily: '"Black Han Sans", "Noto Sans KR", sans-serif',
+        fontSize: '21px',
+        color,
+        stroke: '#020617',
+        strokeThickness: 6,
+      })
+      .setOrigin(0.5)
+      .setScale(0.55);
+    this.bubbleLayer.add(banner);
+    this.tweens.add({
+      targets: banner,
+      scale: 1.06,
+      y: banner.y - 16,
+      duration: 280,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        this.tweens.add({
+          targets: banner,
+          alpha: 0,
+          delay: 850,
+          duration: 320,
+          onComplete: () => banner.destroy(),
+        });
+      },
+    });
+  }
+
+  private emitHudNow() {
+    if (!this.syncState) return;
+    const enemies = this.getAliveUnits('ENEMY');
+    const allies = this.getAliveUnits('ALLY');
+    const boss = enemies.find((e) => e.isBoss);
+    const truckActive = enemies.some((e) => e.isTruck);
+
+    let bossHpPct: number | undefined;
+    if (boss) {
+      bossHpPct = Math.max(0, (boss.hp / boss.maxHp) * 100);
+    } else if (this.mode === 'PVP_ARENA') {
+      const totalHp = enemies.reduce((s, e) => s + Math.max(0, e.hp), 0);
+      const totalMax = Math.max(1, enemies.reduce((s, e) => s + e.maxHp, 0));
+      bossHpPct = (totalHp / totalMax) * 100;
+    }
+
+    // All 10 deployed heroes for the 5x2 interactive Ultimate Skill Dock (ordered by deck slot)!
+    const allyByHeroId = new Map<string, CombatUnit>();
+    for (const a of allies) {
+      if (a.isHero && !a.isClone && a.heroConfig) {
+        allyByHeroId.set(a.heroConfig.def.id, a);
+      }
+    }
+    const orderedAllies = this.syncState.heroes
+      .map((cfg) => allyByHeroId.get(cfg.def.id))
+      .filter((u): u is CombatUnit => Boolean(u))
+      .slice(0, 10);
+
+    const skillSlots: SkillSlotState[] = orderedAllies.map((a) => {
+      const def = a.heroConfig!.def;
+      const pct = Phaser.Math.Clamp((1 - a.skillTimer / a.skillCooldown) * 100, 0, 100);
+      return {
+        heroId: def.id,
+        name: getHeroDisplayName(def),
+        rarity: def.rarity,
+        skillName: def.skill.name,
+        readyPct: pct,
+        isReady: a.skillTimer <= 0.12,
+      };
+    });
+
+    EventBus.emit<BattleHudUpdate>(EVT.HUD_UPDATE, {
+      mode: this.mode,
+      stageNumber: this.mode === 'TOWER' ? this.syncState.towerFloor : this.syncState.stage,
+      waveKills: this.waveKills,
+      waveRequired: this.waveRequired,
+      isBossActive: this.isBossActive,
+      bossName: this.activeBossName || undefined,
+      bossHpPct,
+      timerSec: this.isBossActive ? Math.max(0, Math.ceil(this.modeTimerSec)) : undefined,
+      rivalName: this.activeRival?.nickname,
+      allyAlive: allies.filter((a) => !a.isClone).length,
+      enemyAlive: enemies.filter((e) => !e.isClone).length,
+      comboCount: this.comboCount,
+      feverPct: this.feverPct,
+      feverActiveSec: this.feverActiveSec,
+      truckActive,
+      skillSlots,
+      wbDamage: this.mode === 'WORLD_BOSS' ? Math.floor(this.wbDamage) : undefined,
+      wbPhase: this.mode === 'WORLD_BOSS' ? this.wbPhase : undefined,
+    });
+  }
+}

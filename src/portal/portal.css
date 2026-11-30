@@ -1,0 +1,47 @@
+/* Portal-only motion helpers (marquee & 3D card flip) */
+@keyframes portal-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.portal-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: portal-marquee 42s linear infinite;
+}
+
+.portal-marquee-wrap:hover .portal-marquee-track,
+.portal-marquee-wrap:focus-within .portal-marquee-track,
+.portal-marquee-wrap:active .portal-marquee-track {
+  animation-play-state: paused;
+}
+
+/* 3D card flip helper for per-card PRO/ANTI toggle in WikiPage */
+.wiki-flip-scene {
+  perspective: 720px;
+}
+
+.wiki-flip-inner {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 300ms var(--ease-out);
+}
+
+.wiki-flip-inner[data-flipped='true'] {
+  transform: rotateY(180deg);
+}
+
+.wiki-flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.wiki-flip-face--back {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+}

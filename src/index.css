@@ -1,0 +1,164 @@
+@import './styles/tokens.css';
+@import './styles/ui.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background: var(--ink-950);
+    color: var(--tx-hi);
+    font-family: var(--font-ui);
+    word-break: keep-all;
+    overflow-wrap: break-word;
+    overscroll-behavior-y: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* =========================================================
+ * Legacy battle / gacha keyframe classes kept for backward
+ * compatibility while WP4/WP5 complete UI migration.
+ * ========================================================= */
+
+/* Cut-in Banner Animation */
+@keyframes cutinSlide {
+  0% {
+    transform: translateX(-100%) skewX(-8deg);
+    opacity: 0;
+  }
+  16% {
+    transform: translateX(0%) skewX(-8deg);
+    opacity: 1;
+  }
+  82% {
+    transform: translateX(0%) skewX(-8deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(110%) skewX(-8deg);
+    opacity: 0;
+  }
+}
+
+.animate-cutin {
+  animation: cutinSlide 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Boss Siren Flash */
+@keyframes sirenPulse {
+  0%,
+  100% {
+    box-shadow: inset 0 0 55px rgba(192, 57, 43, 0.85);
+    background-color: rgba(126, 29, 20, 0.36);
+  }
+  50% {
+    box-shadow: inset 0 0 90px rgba(233, 196, 106, 0.7);
+    background-color: rgba(192, 57, 43, 0.56);
+  }
+}
+
+.animate-siren {
+  animation: sirenPulse 0.45s ease-in-out infinite;
+}
+
+/* Golden Gacha Lightning Flash */
+@keyframes gachaLightning {
+  0% {
+    opacity: 0;
+    filter: brightness(1);
+  }
+  12% {
+    opacity: 1;
+    filter: brightness(2.5);
+  }
+  25% {
+    opacity: 0.2;
+  }
+  38% {
+    opacity: 0.95;
+    filter: brightness(2.2);
+  }
+  100% {
+    opacity: 0;
+    filter: brightness(1);
+  }
+}
+
+.animate-lightning {
+  animation: gachaLightning 0.75s ease-out forwards;
+}
+
+/* Shimmer for Mythic/Transcendent Cards */
+@keyframes mythicShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.shimmer-gold {
+  background-image: linear-gradient(
+    110deg,
+    transparent 25%,
+    rgba(247, 226, 161, 0.38) 50%,
+    transparent 75%
+  );
+  background-size: 200% 100%;
+  animation: mythicShimmer 2.4s linear infinite;
+}
+
+.shimmer-rainbow {
+  background-image: linear-gradient(
+    110deg,
+    rgba(255, 243, 176, 0.16) 0%,
+    rgba(127, 209, 189, 0.32) 25%,
+    rgba(155, 107, 223, 0.3) 50%,
+    rgba(255, 243, 176, 0.38) 75%,
+    rgba(127, 209, 189, 0.16) 100%
+  );
+  background-size: 250% 100%;
+  animation: mythicShimmer 1.8s linear infinite;
+}
+
+@keyframes floatBadge {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.animate-float {
+  animation: floatBadge 2.2s ease-in-out infinite;
+}
+
+@keyframes feverBorder {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 0 42px rgba(233, 196, 106, 0.85),
+      inset 0 0 90px rgba(192, 57, 43, 0.45);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 65px rgba(255, 246, 214, 0.95),
+      inset 0 0 120px rgba(227, 96, 79, 0.65);
+  }
+}
+
+.animate-fever-border {
+  animation: feverBorder 0.55s ease-in-out infinite;
+}

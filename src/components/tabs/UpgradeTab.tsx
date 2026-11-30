@@ -1,0 +1,342 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { TRAIT_UNLOCK_STAGE } from '../../data/traits';
+import { haptic, useHoldRepeat } from '../../hooks/useHoldRepeat';
+import {
+  getBulkUpgradeCost,
+  getUpgradeMaxLevel,
+  useGame,
+} from '../../state/gameStore';
+import { availablePartyPoints } from '../../systems/traits';
+import { StatUpgrades } from '../../types/game';
+import {
+  BoltIcon,
+  CoinIcon,
+  CrosshairIcon,
+  FlameIcon,
+  HeartIcon,
+  LockIcon,
+  PartyPointIcon,
+  SparkleIcon,
+} from '../../ui/icons/GameIcons';
+import { formatNum } from '../../utils/format';
+import { TraitTree } from '../systems/TraitTree';
+
+export type UpgradeSubTab = 'UPGRADE' | 'TRAIT';
+type BulkOption = 1 | 10 | 'MAX';
+
+interface StatTileConfig {
+  key: keyof StatUpgrades;
+  label: string;
+  statTag: string;
+  icon: React.ReactNode;
+  valueText: (lv: number) => string;
+  accentBar: string;
+}
+
+const STAT_TILES: StatTileConfig[] = [
+  {
+    key: 'atk',
+    label: '언변력',
+    statTag: '공격력',
+    icon: <FlameIcon size={16} />,
+    valueText: (lv) => `+${((lv - 1) * 22).toLocaleString()}%`,
+    accentBar: 'bg-dan-400',
+  },
+  {
+    key: 'hp',
+    label: '맷집',
+    statTag: '최대 체력',
+    icon: <HeartIcon size={16} />,
+    valueText: (lv) => `+${((lv - 1) * 24).toLocaleString()}%`,
+    accentBar: 'bg-patina-400',
+  },
+  {
+    key: 'critRate',
+    label: '이슈 선점',
+    statTag: '치명 확률',
+    icon: <CrosshairIcon size={16} />,
+    valueText: (lv) => `${(12 + (lv - 1) * 0.5).toFixed(1)}%`,
+    accentBar: 'bg-gold-400',
+  },
+  {
+    key: 'critDmg',
+    label: '팩폭',
+    statTag: '치명 피해',
+    icon: <SparkleIcon size={16} />,
+    valueText: (lv) => `${(160 + (lv - 1) * 8).toLocaleString()}%`,
+    accentBar: 'bg-gold-300',
+  },
+  {
+    key: 'aspd',
+    label: '의사진행',
+    statTag: '공격 속도',
+    icon: <BoltIcon size={16} />,
+    valueText: (lv) => `+${lv - 1}%`,
+    accentBar: 'bg-patina-300',
+  },
+  {
+    key: 'goldGain',
+    label: '세비 효율',
+    statTag: '세비 획득',
+    icon: <CoinIcon size={16} />,
+    valueText: (lv) => `+${((lv - 1) * 12).toLocaleString()}%`,
+    accentBar: 'bg-gold-500',
+  },
+];
+
+interface StatUpgradeTileProps {
+  config: StatTileConfig;
+  level: number;
+  maxLevel: number;
+  bulk: BulkOption;
+  gold: number;
+  discountPct: number;
+  onUpgrade: (stat: keyof StatUpgrades, count: BulkOption) => number;
+}
+
+const StatUpgradeTile: React.FC<StatUpgradeTileProps> = ({
+  config,
+  level,
+  maxLevel,
+  bulk,
+  gold,
+  discountPct,
+  onUpgrade,
+}) => {
+  const [punchKey, setPunchKey] = useState(0);
+  const prevLevelRef = useRef(level);
+
+  useEffect(() => {
+    if (level > prevLevelRef.current) {
+      setPunchKey((k) => k + 1);
+    }
+    prevLevelRef.current = level;
+  }, [level]);
+
+  const isMax = level >= maxLevel;
+  const preview = getBulkUpgradeCost(config.key, level, bulk, gold, discountPct);
+  const canAfford = !isMax && preview.levels > 0 && gold >= preview.cost;
+
+  const holdBindings = useHoldRepeat(
+    () => {
+      const bought = onUpgrade(config.key, bulk);
+      if (bought > 0) return true;
+      haptic.error();
+      return false;
+    },
+    { disabled: isMax }
+  );
+
+  return (
+    <button
+      type="button"
+      disabled={isMax}
+      aria-label={`${config.label} ${config.statTag} 강화`}
+      {...holdBindings}
+      className={`ui-frame relative flex flex-col justify-between px-2 py-1.5 text-left select-none touch-manipulation transition-[transform,filter,border-color] duration-75 min-h-[48px] overflow-hidden ${
+        isMax
+          ? 'ui-frame--patina opacity-90 cursor-default'
+          : canAfford
+            ? 'border-gold-500/85 active:translate-y-[2px] shadow-[inset_0_1px_0_rgba(255,246,214,0.22),0_2px_0_#2a1f05]'
+            : 'border-ink-600/80 brightness-[0.78] active:translate-y-[1px]'
+      }`}
+    >
+      {/* Left accent pip */}
+      <span
+        aria-hidden="true"
+        className={`absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full ${
+          isMax ? 'bg-patina-400' : canAfford ? config.accentBar : 'bg-ink-600'
+        }`}
+      />
+
+      {/* Top row: Icon + Full world-lore label + Lv (never dual-truncates into "언... 공...") */}
+      <div className="flex items-center justify-between gap-1 pl-1">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="w-5 h-5 rounded-xs bg-ink-950/90 border border-gold-700/50 flex items-center justify-center shrink-0">
+            {config.icon}
+          </span>
+          <span className="text-body font-extrabold text-tx-hi whitespace-nowrap leading-tight">
+            {config.label}
+          </span>
+        </div>
+        <span className="shrink-0 px-1.5 py-0.5 rounded-xs bg-ink-950/90 border border-gold-700/45 text-badge num leading-none text-gold-300">
+          Lv.{level}
+        </span>
+      </div>
+
+      {/* Bottom row: Stat tag + Current value & recessed cumulative cost slot */}
+      <div className="flex items-center justify-between gap-1 pl-1 mt-1">
+        <div className="min-w-0 flex flex-col leading-tight">
+          <span className="text-badge text-tx-lo font-semibold whitespace-nowrap">
+            {config.statTag}
+          </span>
+          <span
+            key={punchKey}
+            className={`text-label num leading-tight truncate ${
+              punchKey > 0 ? 'animate-punch' : ''
+            } ${isMax ? 'text-patina-300' : 'text-gold-100'}`}
+          >
+            {config.valueText(level)}
+          </span>
+        </div>
+
+        <div className="ui-slot shrink-0 flex items-center gap-1 px-1.5 py-0.5 min-w-[68px] justify-end">
+          {isMax ? (
+            <span className="text-badge num text-patina-300 leading-tight">MAX</span>
+          ) : (
+            <>
+              <CoinIcon size={12} />
+              <span
+                className={`text-cap num leading-tight ${
+                  canAfford ? 'text-gold-200' : 'text-dan-300'
+                }`}
+              >
+                {formatNum(preview.cost)}
+              </span>
+              {preview.levels > 1 && (
+                <span className="text-badge num text-patina-300 leading-tight">
+                  +{preview.levels}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </button>
+  );
+};
+
+export interface UpgradeTabProps {
+  initialSubTab?: UpgradeSubTab;
+}
+
+export const UpgradeTab: React.FC<UpgradeTabProps> = ({ initialSubTab = 'UPGRADE' }) => {
+  const { state, bonuses, upgradeStat } = useGame();
+  const [subTab, setSubTab] = useState<UpgradeSubTab>(initialSubTab);
+  const [bulk, setBulk] = useState<BulkOption>(1);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
+
+  const traitUnlocked = state.maxStage >= TRAIT_UNLOCK_STAGE;
+  const freePartyPoints = availablePartyPoints(state.partyPointsEarned, state.traits);
+  const discountPct = bonuses.traitBonuses.upgradeDiscountPct;
+
+  return (
+    <div className="h-full flex flex-col overflow-hidden">
+      {/* Segmented Sub-tabs: 강화 | 당헌 (44px touch height) */}
+      <div className="seg shrink-0 !h-11" role="tablist" aria-label="성장 하위 탭">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'UPGRADE'}
+          onClick={() => {
+            haptic.tap();
+            setSubTab('UPGRADE');
+          }}
+          className="min-h-[44px] flex items-center justify-center gap-1.5"
+        >
+          <FlameIcon size={15} />
+          <span>강화</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'TRAIT'}
+          onClick={() => {
+            haptic.tap();
+            setSubTab('TRAIT');
+          }}
+          className="min-h-[44px] flex items-center justify-center gap-1.5"
+        >
+          {traitUnlocked ? <PartyPointIcon size={15} /> : <LockIcon size={14} />}
+          <span>당헌</span>
+          {traitUnlocked && freePartyPoints > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-dan-500 text-tx-hi text-badge num leading-none">
+              {freePartyPoints > 99 ? '99+' : freePartyPoints}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* Sub-tab 1: NO-SCROLL 2x3 Lacquer-Gold Stat Grid */}
+      {subTab === 'UPGRADE' && (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {/* Control Strip: Title + x1 / x10 / MAX Bulk Selector */}
+          <div className="shrink-0 px-2.5 flex items-center justify-between gap-2 min-h-[44px]">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="w-1.5 h-1.5 rotate-45 bg-gold-400 shrink-0" />
+              <span className="font-display text-label text-gold-200 truncate">
+                여의도 영지 강화
+              </span>
+              {discountPct > 0 && (
+                <span className="px-1.5 py-0.5 rounded-xs bg-patina-900 border border-patina-600/70 text-badge num text-patina-200 shrink-0">
+                  -{discountPct}%
+                </span>
+              )}
+              <span className="hidden sm:inline text-badge text-tx-lo truncate">
+                길게 눌러 연속 강화
+              </span>
+            </div>
+
+            <div
+              className="flex items-center shrink-0"
+              role="group"
+              aria-label="일괄 강화 배수"
+            >
+              {([1, 10, 'MAX'] as const).map((opt) => {
+                const active = bulk === opt;
+                return (
+                  <button
+                    key={String(opt)}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      haptic.tap();
+                      setBulk(opt);
+                    }}
+                    className="min-h-[44px] min-w-[44px] px-0.5 flex items-center justify-center"
+                  >
+                    <span
+                      className={`h-7 min-w-[38px] px-2 rounded-xs flex items-center justify-center text-cap num transition-colors border ${
+                        active
+                          ? 'btn-gold border-gold-200 shadow-[0_2px_0_#6b4a07]'
+                          : 'bg-ink-900 text-tx-lo border-gold-700/40'
+                      }`}
+                    >
+                      {opt === 'MAX' ? 'MAX' : `x${opt}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2x3 Grid (zero vertical scroll across 360x740 ~ 412x915) */}
+          <div className="flex-1 min-h-0 grid grid-cols-2 grid-rows-3 gap-1.5 px-2.5 pb-2 pt-0.5 overflow-hidden">
+            {STAT_TILES.map((tile) => (
+              <StatUpgradeTile
+                key={tile.key}
+                config={tile}
+                level={state.upgrades[tile.key]}
+                maxLevel={getUpgradeMaxLevel(tile.key)}
+                bulk={bulk}
+                gold={state.gold}
+                discountPct={discountPct}
+                onUpgrade={upgradeStat}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Sub-tab 2: 당헌·당규 특성 트리 */}
+      {subTab === 'TRAIT' && (
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <TraitTree />
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,4 @@
+# Cloudflare Pages SPA fallback
+# Static assets (/assets/*, /downloads/*.apk, /icon.svg, /manifest.json, /robots.txt)
+# are served directly by Cloudflare Pages before this fallback applies.
+/* /index.html 200

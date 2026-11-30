@@ -1,0 +1,89 @@
+:root {
+  /* ---- Ink (여의도 옻칠 바탕) ---- */
+  --ink-950: #07090f;
+  --ink-900: #0d111c;
+  --ink-850: #111726;
+  --ink-800: #161d2f;
+  --ink-700: #202a42;
+  --ink-600: #2c3856;
+
+  /* ---- Gold leaf (금박) ---- */
+  --gold-100: #fff6d6;
+  --gold-200: #f7e2a1;
+  --gold-300: #f0d17a;
+  --gold-400: #e9c46a;
+  --gold-500: #c9a227;
+  --gold-600: #9c7a17;
+  --gold-700: #6b520c;
+  --gold-900: #2a1f05;
+
+  /* ---- Patina (국회 돔 청동 녹청) ---- */
+  --patina-200: #b9eadd;
+  --patina-300: #7fd1bd;
+  --patina-400: #56b8a1;
+  --patina-500: #3fa08a;
+  --patina-600: #2c7d6b;
+  --patina-700: #1d5c50;
+  --patina-900: #0c2a24;
+
+  /* ---- Dancheong red (단청 주홍) ---- */
+  --red-300: #f19a8e;
+  --red-400: #e3604f;
+  --red-500: #c0392b;
+  --red-700: #7e1d14;
+
+  /* ---- Hanji (한지) ---- */
+  --paper-100: #f7f1e3;
+  --paper-200: #efe6d2;
+  --paper-400: #cbbd9c;
+
+  /* ---- Text ---- */
+  --tx-hi: #f4f1e8;
+  --tx-md: #b9bfcc;
+  --tx-lo: #7c8597;
+  --tx-dim: #525b6e;
+
+  /* ---- Faction ---- */
+  --fc-con: #d0342c;
+  --fc-prog: #2f6fd6;
+  --fc-third: #e3a21a;
+  --fc-hist: #e9c46a;
+
+  /* ---- Rarity (등급 초상화 프레임 색) ---- */
+  --rr-normal: #8a94a6;
+  --rr-rare: #4aa3df;
+  --rr-epic: #9b6bdf;
+  --rr-legend: #e9b949;
+  --rr-mythic: #e2543a;
+  --rr-trans: #fff3b0;
+
+  /* ---- Currency ---- */
+  --cur-gold: #f2c94c; /* 세비 */
+  --cur-dia: #6fd3f5;  /* 특활비 */
+  --cur-exp: #7fd1bd;  /* 지지율 */
+  --cur-dice: #f7e2a1; /* 여론조사 주사위 */
+
+  /* ---- Shape / spacing ---- */
+  --r-xs: 3px;
+  --r-sm: 5px;
+  --r-md: 8px;
+  --chamfer: 8px;
+  --tap: 44px;
+
+  /* ---- Layout ---- */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --hud-h: 72px; /* HUD 실제 높이 (JS ResizeObserver로 덮어씀) */
+  --nav-h: 58px;
+
+  /* ---- Typography ---- */
+  --font-ui: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --font-display: 'Black Han Sans', 'Pretendard Variable', Pretendard, 'Noto Sans KR', sans-serif;
+  --font-num: 'Black Han Sans', 'Pretendard Variable', Pretendard, 'Noto Sans KR', sans-serif;
+
+  /* ---- Motion ---- */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-snap: cubic-bezier(0.34, 1.56, 0.64, 1);
+}

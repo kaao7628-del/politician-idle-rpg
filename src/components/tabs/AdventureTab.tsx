@@ -1,0 +1,553 @@
+import React, { useEffect, useState } from 'react';
+import { RefreshCw, Wifi, WifiOff } from 'lucide-react';
+import { CHARACTER_MAP } from '../../data/characters';
+import { isSupabaseConnected } from '../../services/storageAdapter';
+import { useGame } from '../../state/gameStore';
+import { WORLD_BOSS_UNLOCK_STAGE } from '../../systems/worldBoss';
+import { haptic } from '../../hooks/useHoldRepeat';
+import { Button, IconButton } from '../../ui';
+import {
+  CoinIcon,
+  CrownIcon,
+  DiaIcon,
+  DiceIcon,
+  ExpIcon,
+  GavelIcon,
+  MapPinIcon,
+  PartyPointIcon,
+  SkullBossIcon,
+  SwordIcon,
+  TrophyIcon,
+} from '../../ui/icons/GameIcons';
+import { formatNum } from '../../utils/format';
+import { HeroAvatar } from '../HeroAvatar';
+import { ExpeditionPanel } from '../systems/ExpeditionPanel';
+import { WorldBossCard } from '../systems/WorldBossCard';
+
+export type AdventureSubTab = 'DUNGEON' | 'WORLDBOSS' | 'DISPATCH' | 'PVP';
+
+export interface AdventureTabProps {
+  initialSubTab?: AdventureSubTab;
+}
+
+function resolvePublicAsset(path: string): string {
+  const base = import.meta.env.BASE_URL || '/';
+  if (path.startsWith('/') && base !== '/') {
+    const cleanBase = base.endsWith('/') ? base : `${base}/`;
+    return `${cleanBase}${path.slice(1)}`;
+  }
+  return path;
+}
+
+export const AdventureTab: React.FC<AdventureTabProps> = ({
+  initialSubTab = 'DUNGEON',
+}) => {
+  const {
+    state,
+    bonuses,
+    badges,
+    hud,
+    rankings,
+    enterDungeon,
+    enterTower,
+    startPvP,
+    abandonBattle,
+    refreshRankings,
+  } = useGame();
+
+  const [subTab, setSubTab] = useState<AdventureSubTab>(initialSubTab);
+  const [refreshing, setRefreshing] = useState(false);
+  const [confirmAbandon, setConfirmAbandon] = useState(false);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
+
+  useEffect(() => {
+    if (subTab === 'PVP') {
+      refreshRankings();
+    }
+  }, [subTab, refreshRankings]);
+
+  const inSpecialMode = hud.mode !== 'IDLE_STAGE';
+  useEffect(() => {
+    if (!inSpecialMode) setConfirmAbandon(false);
+  }, [inSpecialMode]);
+
+  const liveSupabase = isSupabaseConnected();
+  const maxDungeonTickets = 3 + bonuses.traitBonuses.dungeonTicketBonus;
+  const dungeonRewardBonus = bonuses.traitBonuses.dungeonRewardPct;
+
+  const completedExpeditions = badges.rail.dispatch;
+  const wbUnlocked = state.maxStage >= WORLD_BOSS_UNLOCK_STAGE;
+  const wbAttempts = wbUnlocked ? state.worldBoss.attemptsLeft : 0;
+
+  const handleRefreshRankings = async () => {
+    setRefreshing(true);
+    await refreshRankings();
+    setRefreshing(false);
+  };
+
+  return (
+    <div className="h-full flex flex-col overflow-hidden">
+      {/* 4 Clean Sub-tabs: 던전·탑 | 월드보스 | 파견 | 결투·랭킹 (44px touch height) */}
+      <div className="seg shrink-0 !h-11" role="tablist" aria-label="모험 하위 탭">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'DUNGEON'}
+          onClick={() => {
+            haptic.tap();
+            setSubTab('DUNGEON');
+          }}
+          className="min-h-[44px] flex items-center justify-center gap-1 px-1"
+        >
+          <span>던전·탑</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'WORLDBOSS'}
+          onClick={() => {
+            haptic.tap();
+            setSubTab('WORLDBOSS');
+          }}
+          className="min-h-[44px] flex items-center justify-center gap-1 px-1"
+        >
+          <span>월드보스</span>
+          {wbAttempts > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-dan-500 text-tx-hi text-badge num leading-none">
+              {wbAttempts}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'DISPATCH'}
+          onClick={() => {
+            haptic.tap();
+            setSubTab('DISPATCH');
+          }}
+          className="min-h-[44px] flex items-center justify-center gap-1 px-1"
+        >
+          <span>파견</span>
+          {completedExpeditions > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-dan-500 text-tx-hi text-badge num leading-none">
+              {completedExpeditions}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'PVP'}
+          onClick={() => {
+            haptic.tap();
+            setSubTab('PVP');
+          }}
+          className="min-h-[44px] flex items-center justify-center gap-1 px-1"
+        >
+          <span>결투·랭킹</span>
+        </button>
+      </div>
+
+      {/* Active Special Battle Banner + Abandon Confirmation (§1.5.13) */}
+      {inSpecialMode && (
+        <div className="shrink-0 mx-2.5 mt-2 ui-frame ui-frame--danger px-2.5 py-1.5 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-body font-extrabold text-dan-300 truncate">
+              특수 전투 진행 중
+            </div>
+            <div className="text-badge text-tx-lo truncate">
+              {confirmAbandon
+                ? '포기 시 입장권은 반환되지 않습니다.'
+                : '전투 종료 후 다른 모험에 입장할 수 있습니다.'}
+            </div>
+          </div>
+
+          {confirmAbandon ? (
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Button
+                variant="ink"
+                size="sm"
+                onClick={() => setConfirmAbandon(false)}
+                className="!min-h-[44px]"
+              >
+                취소
+              </Button>
+              <Button
+                variant="red"
+                size="sm"
+                hapticTap
+                onClick={() => {
+                  setConfirmAbandon(false);
+                  abandonBattle();
+                }}
+                className="!min-h-[44px]"
+              >
+                포기 확인
+              </Button>
+            </div>
+          ) : (
+            <Button
+              variant="red"
+              size="sm"
+              hapticTap
+              onClick={() => setConfirmAbandon(true)}
+              className="!min-h-[44px] shrink-0"
+            >
+              전투 포기
+            </Button>
+          )}
+        </div>
+      )}
+
+      {/* Sub-tab 1: 3 Daily Dungeons + Infinite Tower (Wide RPG Banner Cards) */}
+      {subTab === 'DUNGEON' && (
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden game-scroll px-2.5 py-2 space-y-2">
+          {/* Infinite Tower Banner */}
+          <div
+            className="ui-frame ui-frame--ornate relative min-h-[92px] overflow-hidden flex items-center justify-between gap-2.5 p-3"
+            style={{
+              backgroundImage: `linear-gradient(95deg, rgba(7,9,15,0.95) 0%, rgba(13,17,28,0.84) 58%, rgba(13,17,28,0.52) 100%), url(${resolvePublicAsset('/assets/bg/bg_plenary.jpg')})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }}
+          >
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-1.5">
+                <GavelIcon size={17} />
+                <h3 className="font-display text-title text-gold-100 truncate">
+                  본회의장 무한의 탑
+                </h3>
+                <span className="px-1.5 py-0.5 rounded-xs bg-gold-500/20 border border-gold-400/70 text-badge num text-gold-200 shrink-0">
+                  {state.towerFloor}층
+                </span>
+              </div>
+              <p className="text-cap text-tx-md truncate">
+                층 돌파마다 국회 보스 격파 · 10층 도달 시 파견 3슬롯 해금
+              </p>
+              <div className="flex flex-wrap items-center gap-2 text-badge num text-tx-hi">
+                <span className="inline-flex items-center gap-1">
+                  <DiaIcon size={12} /> +8,000
+                </span>
+                <span className="inline-flex items-center gap-1 text-gold-200">
+                  <PartyPointIcon size={12} /> +1
+                </span>
+                <span className="inline-flex items-center gap-1 text-patina-200">
+                  <DiceIcon size={12} /> 5층마다 +3
+                </span>
+              </div>
+            </div>
+
+            <Button
+              variant="gold"
+              size="sm"
+              hapticTap
+              disabled={inSpecialMode}
+              onClick={enterTower}
+              className="!min-h-[44px] shrink-0 min-w-[82px]"
+            >
+              {inSpecialMode ? '전투중' : `${state.towerFloor}층 도전`}
+            </Button>
+          </div>
+
+          {/* 3 Daily Dungeons */}
+          {[
+            {
+              key: 'gold' as const,
+              title: '세비 금고',
+              subtitle: '황금 금고 괴수 토벌 · 대량 세비 수급',
+              bg: '/assets/bg/bg_vault.jpg',
+              icon: <CoinIcon size={18} />,
+              btnVariant: 'gold' as const,
+              tickets: state.dungeonTickets.gold,
+              rewardChip: (
+                <span className="inline-flex items-center gap-1 text-gold-200">
+                  <CoinIcon size={12} /> 세비 대량
+                </span>
+              ),
+            },
+            {
+              key: 'exp' as const,
+              title: '지지율 유세',
+              subtitle: '여의도 가두 유세전 · 대량 지지율 파밍',
+              bg: '/assets/bg/bg_yeouido.jpg',
+              icon: <ExpIcon size={18} />,
+              btnVariant: 'patina' as const,
+              tickets: state.dungeonTickets.exp,
+              rewardChip: (
+                <span className="inline-flex items-center gap-1 text-patina-200">
+                  <ExpIcon size={12} /> 지지율 대량
+                </span>
+              ),
+            },
+            {
+              key: 'raid' as const,
+              title: '국정감사 레이드',
+              subtitle: '초거대 심판룡 격파 · 특활비 및 종합 보상',
+              bg: '/assets/bg/bg_plenary.jpg',
+              icon: <SkullBossIcon size={18} />,
+              btnVariant: 'red' as const,
+              tickets: state.dungeonTickets.raid,
+              rewardChip: (
+                <span className="inline-flex items-center gap-1 text-tx-hi">
+                  <DiaIcon size={12} /> +12,000
+                </span>
+              ),
+            },
+          ].map((d) => {
+            const hasFreeTicket = d.tickets > 0;
+            return (
+              <div
+                key={d.key}
+                className="ui-frame relative min-h-[88px] overflow-hidden flex items-center justify-between gap-2.5 p-3"
+                style={{
+                  backgroundImage: `linear-gradient(95deg, rgba(7,9,15,0.95) 0%, rgba(13,17,28,0.84) 60%, rgba(13,17,28,0.5) 100%), url(${resolvePublicAsset(d.bg)})`,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
+                }}
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    {d.icon}
+                    <h3 className="font-display text-title text-tx-hi truncate">{d.title}</h3>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-xs border text-badge num shrink-0 ${
+                        hasFreeTicket
+                          ? 'bg-patina-900/90 border-patina-500/70 text-patina-200'
+                          : 'bg-ink-950/90 border-ink-600 text-tx-lo'
+                      }`}
+                    >
+                      {d.tickets}/{maxDungeonTickets}
+                    </span>
+                  </div>
+                  <p className="text-cap text-tx-md truncate">{d.subtitle}</p>
+                  <div className="flex items-center gap-2 text-badge num">
+                    {d.rewardChip}
+                    {dungeonRewardBonus > 0 && (
+                      <span className="text-gold-300">당헌 +{dungeonRewardBonus}%</span>
+                    )}
+                  </div>
+                </div>
+
+                <Button
+                  variant={d.btnVariant}
+                  size="sm"
+                  hapticTap
+                  disabled={inSpecialMode}
+                  onClick={() => enterDungeon(d.key)}
+                  className="!min-h-[44px] shrink-0 min-w-[82px]"
+                >
+                  {inSpecialMode ? (
+                    '진행중'
+                  ) : hasFreeTicket ? (
+                    '입장'
+                  ) : (
+                    <span className="inline-flex items-center gap-1 num">
+                      <DiaIcon size={13} /> 1K
+                    </span>
+                  )}
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Sub-tab 2: 월드보스 (WP6 WorldBossCard) */}
+      {subTab === 'WORLDBOSS' && (
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden game-scroll px-2.5 py-2">
+          <WorldBossCard />
+        </div>
+      )}
+
+      {/* Sub-tab 3: 파견 (WP6 ExpeditionPanel) */}
+      {subTab === 'DISPATCH' && (
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden game-scroll px-2.5 py-2">
+          <ExpeditionPanel />
+        </div>
+      )}
+
+      {/* Sub-tab 4: 결투·랭킹 (5-Friend Ranking w/ world_boss_best & equipped_title + 10v10 PvP) */}
+      {subTab === 'PVP' && (
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden game-scroll px-2.5 py-2 space-y-2">
+          {/* My Arena Summary Card */}
+          <div
+            className="ui-frame ui-frame--ornate p-3 flex items-center justify-between gap-2 overflow-hidden"
+            style={{
+              backgroundImage: `linear-gradient(95deg, rgba(7,9,15,0.95) 0%, rgba(17,23,38,0.86) 65%, rgba(17,23,38,0.62) 100%), url(${resolvePublicAsset('/assets/bg/bg_arena.jpg')})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }}
+          >
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-1.5">
+                <TrophyIcon size={17} />
+                <span className="font-display text-title text-gold-200">
+                  10v10 결투장
+                </span>
+                <span className="px-1.5 py-0.5 rounded-xs bg-ink-950/90 border border-gold-600/60 text-badge num text-gold-200">
+                  {state.arenaScore}점
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-cap text-tx-md">
+                <span className="num">
+                  전적 {state.arenaWins}승 {state.arenaLosses}패
+                </span>
+                <span className="inline-flex items-center gap-1 text-tx-hi num">
+                  승리 <DiaIcon size={12} /> +10,000
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-xs border text-badge ${
+                  liveSupabase
+                    ? 'bg-patina-900/90 border-patina-500/70 text-patina-200'
+                    : 'bg-ink-950/90 border-gold-700/50 text-gold-200'
+                }`}
+              >
+                {liveSupabase ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+                <span>{liveSupabase ? '실시간' : '5인 로컬'}</span>
+              </span>
+              <IconButton
+                ariaLabel="랭킹 새로고침"
+                icon={
+                  <RefreshCw
+                    className={`w-4 h-4 ${refreshing ? 'animate-spin text-gold-300' : ''}`}
+                  />
+                }
+                onClick={handleRefreshRankings}
+              />
+            </div>
+          </div>
+
+          {/* 5-Friend Ranking List */}
+          <div className="space-y-1.5 pb-1">
+            {rankings.length === 0 ? (
+              <div className="ui-frame p-5 text-center space-y-2">
+                <MapPinIcon size={22} className="mx-auto" />
+                <div className="text-body text-tx-lo">랭킹 정보를 불러오는 중입니다.</div>
+              </div>
+            ) : (
+              rankings.map((entry, idx) => {
+                const isMe = entry.player_id === state.playerId;
+                const displayTitle = isMe
+                  ? state.equippedTitle || entry.equipped_title
+                  : entry.equipped_title;
+                const wbBest = isMe
+                  ? Math.max(state.worldBoss.bestDamage, entry.world_boss_best || 0)
+                  : entry.world_boss_best || 0;
+
+                const rankBadgeStyle =
+                  idx === 0
+                    ? 'bg-gradient-to-b from-gold-200 to-gold-500 text-[#2a1a00] border-gold-100'
+                    : idx === 1
+                      ? 'bg-gradient-to-b from-[#e2e8f0] to-[#94a3b8] text-[#0d111c] border-[#f1f5f9]'
+                      : idx === 2
+                        ? 'bg-gradient-to-b from-[#d99b66] to-[#8c4f1f] text-tx-hi border-[#f2c49b]'
+                        : 'bg-ink-950 text-tx-md border-ink-600';
+
+                return (
+                  <div
+                    key={entry.player_id}
+                    className={`ui-frame p-2.5 space-y-2 ${
+                      isMe
+                        ? 'ui-frame--patina ui-frame--ornate'
+                        : idx === 0
+                          ? 'ui-frame--ornate'
+                          : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div
+                          className={`w-8 h-8 rounded-xs border flex items-center justify-center font-display text-label num shrink-0 ${rankBadgeStyle}`}
+                        >
+                          {idx === 0 ? <CrownIcon size={18} /> : idx + 1}
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1">
+                            {displayTitle && (
+                              <span className="px-1.5 py-0.5 rounded-xs bg-gold-900/90 border border-gold-400/75 text-badge text-gold-200 shrink-0">
+                                {displayTitle}
+                              </span>
+                            )}
+                            <span className="text-label font-extrabold text-tx-hi truncate">
+                              {entry.nickname}
+                            </span>
+                            {isMe && (
+                              <span className="px-1.5 py-0.5 rounded-xs bg-patina-500 text-ink-950 text-badge shrink-0">
+                                나
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="text-cap text-tx-lo num mt-0.5 truncate">
+                            {entry.max_stage}층 · 전투력 {formatNum(entry.combat_power)} ·{' '}
+                            {entry.arena_score}점
+                          </div>
+
+                          {wbBest > 0 && (
+                            <div className="inline-flex items-center gap-1 text-badge num text-dan-300 mt-0.5">
+                              <SkullBossIcon size={12} />
+                              <span>월드보스 최고 {formatNum(wbBest)}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {!isMe && (
+                        <Button
+                          variant="red"
+                          size="sm"
+                          hapticTap
+                          disabled={inSpecialMode}
+                          leftIcon={<SwordIcon size={14} />}
+                          onClick={() => startPvP(entry)}
+                          className="!min-h-[44px] shrink-0"
+                        >
+                          결투
+                        </Button>
+                      )}
+                    </div>
+
+                    {/* Rival Deck Preview */}
+                    {entry.deck_snapshot?.length > 0 && (
+                      <div className="flex items-center gap-1 overflow-x-auto pt-0.5">
+                        {entry.deck_snapshot.slice(0, 6).map((item, i) => {
+                          const def = CHARACTER_MAP[item.id];
+                          return (
+                            <div
+                              key={`${item.id}_${i}`}
+                              data-rarity={def?.rarity || 'NORMAL'}
+                              className="rarity-frame w-8 h-8 shrink-0 overflow-hidden flex items-center justify-center"
+                            >
+                              <HeroAvatar heroId={item.id} className="w-7 h-7" />
+                            </div>
+                          );
+                        })}
+                        {entry.deck_snapshot.length > 6 && (
+                          <span className="text-badge num text-tx-lo pl-1 shrink-0">
+                            +{entry.deck_snapshot.length - 6}명
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

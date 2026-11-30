@@ -44,17 +44,27 @@ export function generateFallbackSvgDataUrl(hero: CharacterDef): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+export const SD_HERO_CANVAS_SIZE = 512;
+
+export function getRenderDpr(): number {
+  if (typeof window === 'undefined') return 1;
+  return Math.min(Math.max(1, window.devicePixelRatio || 1), 3);
+}
+
 export async function renderHeroToCanvas(
   hero: CharacterDef,
   variant: HeroVariant = 'ANTI',
   customFaceUrl?: string | null
 ): Promise<HTMLCanvasElement> {
-  const size = 256;
+  const size = SD_HERO_CANVAS_SIZE;
+  const ratio = size / 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   const loadImage = (url: string) =>
     new Promise<HTMLImageElement | null>((resolve) => {
@@ -89,7 +99,7 @@ export async function renderHeroToCanvas(
   if (faceImgUrl) {
     const face = await loadImage(faceImgUrl);
     if (face) {
-      const headRadius = 60;
+      const headRadius = 60 * ratio;
       const hx = size * 0.5;
       const hy = size * 0.34;
       ctx.save();
@@ -102,7 +112,7 @@ export async function renderHeroToCanvas(
 
       ctx.beginPath();
       ctx.arc(hx, hy, headRadius, 0, Math.PI * 2);
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 5 * ratio;
       ctx.strokeStyle = '#0f172a';
       ctx.stroke();
     }

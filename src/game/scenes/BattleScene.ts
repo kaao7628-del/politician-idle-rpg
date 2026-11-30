@@ -8,11 +8,24 @@ import {
   STAGE_BOSSES,
   WORLD_BOSS,
 } from '../../data/monsters';
-import { getHeroDisplayName, getHeroTextureKey, renderHeroToCanvas } from '../../utils/sdRenderer';
+import {
+  getHeroDisplayName,
+  getHeroTextureKey,
+  getRenderDpr,
+  renderHeroToCanvas,
+  SD_HERO_CANVAS_SIZE,
+} from '../../utils/sdRenderer';
 import { resolvePublicAsset } from '../../router';
 import { formatNum } from '../../utils/format';
 import { sound } from '../../utils/sound';
-import { BattleMode, HeroVariant, PvPDeckSnapshotItem, RARITY_META, RankingEntry } from '../../types/game';
+import {
+  BattleMode,
+  CharacterDef,
+  HeroVariant,
+  PvPDeckSnapshotItem,
+  RARITY_META,
+  RankingEntry,
+} from '../../types/game';
 import {
   BattleHudUpdate,
   BattleModeCompleteEvent,
@@ -163,9 +176,30 @@ export class BattleScene extends Phaser.Scene {
   private wbEnrageActive = false;
   private wbPhaseAnnounced = -1;
   private wbBossUnit: CombatUnit | null = null;
+  private pendingHeroBakes = new Map<string, Promise<string>>();
 
   constructor() {
     super('BattleScene');
+  }
+
+  private get dpr(): number {
+    return getRenderDpr();
+  }
+
+  private get viewW(): number {
+    return this.scale.width / this.dpr;
+  }
+
+  private get viewH(): number {
+    return this.scale.height / this.dpr;
+  }
+
+  private syncHiDpiCamera() {
+    const cam = this.cameras?.main;
+    if (!cam) return;
+    cam.setViewport(0, 0, this.scale.width, this.scale.height);
+    cam.setZoom(this.dpr);
+    cam.centerOn(this.viewW / 2, this.viewH / 2);
   }
 
   preload() {
@@ -187,6 +221,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   create() {
+    this.syncHiDpiCamera();
     this.createSharedVfxTextures();
     this.buildArenaBackground();
 
@@ -195,32 +230,31 @@ export class BattleScene extends Phaser.Scene {
     this.bubbleLayer = this.add.layer();
 
     this.generateFallbackMonsterTextures();
-    this.bakeAllHeroTextures().then(() => {
-      if (!this.sys || !this.scene || !this.scene.isActive()) return;
-      this.texturesReady = true;
-      if (this.syncState) {
-        this.layoutArenaBackground();
-        this.rebuildAllies();
-        this.ensureIdleWaveEnemies();
-        this.emitHudNow();
-      }
-    });
+    this.texturesReady = true;
 
     // Interactive Tap-to-Slam Golden Gavel anywhere on the battlefield!
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (pointer.y < this.scale.height * 0.25) return; // Ignore clicks on top HUD
-      this.triggerTapGavelStrike(pointer.x, pointer.y);
+      if (pointer.worldY < this.viewH * 0.25) return; // Ignore clicks on top HUD
+      this.triggerTapGavelStrike(pointer.worldX, pointer.worldY);
     });
 
     this.bindEvents();
     EventBus.emit(EVT.REQUEST_INITIAL_SYNC, undefined);
 
     this.scale.on('resize', () => {
+      this.syncHiDpiCamera();
       this.layoutArenaBackground();
     });
   }
 
   private createSharedVfxTextures() {
+    if (!this.textures.exists('empty_px')) {
+      const g = this.add.graphics();
+      g.fillStyle(0xffffff, 0);
+      g.fillRect(0, 0, 2, 2);
+      g.generateTexture('empty_px', 2, 2);
+      g.destroy();
+    }
     if (!this.textures.exists('spark')) {
       const g = this.add.graphics();
       g.fillStyle(0xffffff, 1);
@@ -242,28 +276,28 @@ export class BattleScene extends Phaser.Scene {
       g.destroy();
     }
     if (!this.textures.exists('cash_truck')) {
-      // Gleaming Golden Special-Activity-Fund Armored Truck!
+      // Gleaming Golden Special-Activity-Fund Armored Truck (2x Hi-DPI)!
       const g = this.add.graphics();
       g.fillStyle(0x000000, 0.35);
-      g.fillEllipse(64, 96, 108, 18);
+      g.fillEllipse(128, 192, 216, 36);
       g.fillStyle(0xf59e0b, 1);
-      g.lineStyle(4, 0x451a03, 1);
-      g.fillRoundedRect(14, 26, 74, 56, 10);
-      g.strokeRoundedRect(14, 26, 74, 56, 10);
+      g.lineStyle(8, 0x451a03, 1);
+      g.fillRoundedRect(28, 52, 148, 112, 20);
+      g.strokeRoundedRect(28, 52, 148, 112, 20);
       g.fillStyle(0xfef08a, 1);
-      g.fillRoundedRect(86, 40, 30, 42, 8);
-      g.strokeRoundedRect(86, 40, 30, 42, 8);
+      g.fillRoundedRect(172, 80, 60, 84, 16);
+      g.strokeRoundedRect(172, 80, 60, 84, 16);
       g.fillStyle(0x38bdf8, 1);
-      g.fillRoundedRect(92, 46, 18, 16, 4);
+      g.fillRoundedRect(184, 92, 36, 32, 8);
       g.fillStyle(0x1e293b, 1);
-      g.fillCircle(34, 84, 13);
-      g.fillCircle(96, 84, 13);
+      g.fillCircle(68, 168, 26);
+      g.fillCircle(192, 168, 26);
       g.fillStyle(0xfde047, 1);
-      g.fillCircle(34, 84, 6);
-      g.fillCircle(96, 84, 6);
+      g.fillCircle(68, 168, 12);
+      g.fillCircle(192, 168, 12);
       g.fillStyle(0xb91c1c, 1);
-      g.fillRoundedRect(24, 38, 54, 24, 5);
-      g.generateTexture('cash_truck', 128, 108);
+      g.fillRoundedRect(48, 76, 108, 48, 10);
+      g.generateTexture('cash_truck', 256, 216);
       g.destroy();
     }
   }
@@ -277,8 +311,8 @@ export class BattleScene extends Phaser.Scene {
     for (let i = 0; i < 18; i++) {
       const color = i % 3 === 0 ? 0xfda4af : i % 3 === 1 ? 0xfef08a : 0xbae6fd;
       const p = this.add.circle(
-        Phaser.Math.Between(0, this.scale.width),
-        Phaser.Math.Between(0, this.scale.height),
+        Phaser.Math.Between(0, this.viewW),
+        Phaser.Math.Between(0, this.viewH),
         Phaser.Math.FloatBetween(1.6, 3.6),
         color,
         Phaser.Math.FloatBetween(0.35, 0.78)
@@ -320,8 +354,8 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private layoutArenaBackground() {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = this.viewW;
+    const h = this.viewH;
     const key = this.getBgTextureForMode();
     this.syncBgmTrackForArena();
     if (this.textures.exists(key)) {
@@ -489,24 +523,28 @@ export class BattleScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.DESTROY, cleanup);
   }
 
-  private async bakeAllHeroTextures() {
-    const tasks: Array<Promise<void>> = [];
-    for (const hero of CHARACTERS) {
-      const variants: HeroVariant[] = hero.dualForm ? ['PRO', 'ANTI'] : ['ANTI'];
-      for (const v of variants) {
-        tasks.push(
-          (async () => {
-            if (!this.sys || !this.textures) return;
-            const key = getHeroTextureKey(hero.id, v);
-            if (this.textures.exists(key)) return;
-            const canvas = await renderHeroToCanvas(hero, v);
-            if (!this.sys || !this.textures || this.textures.exists(key)) return;
-            this.textures.addCanvas(key, canvas);
-          })()
-        );
-      }
+  private ensureHeroTexture(hero: CharacterDef, variant: HeroVariant): Promise<string> {
+    const key = getHeroTextureKey(hero.id, variant);
+    if (this.textures && this.textures.exists(key)) {
+      return Promise.resolve(key);
     }
-    await Promise.all(tasks);
+    const existing = this.pendingHeroBakes.get(key);
+    if (existing) return existing;
+
+    const promise = (async () => {
+      try {
+        const canvas = await renderHeroToCanvas(hero, variant);
+        if (this.sys && this.textures && !this.textures.exists(key)) {
+          this.textures.addCanvas(key, canvas);
+        }
+      } finally {
+        this.pendingHeroBakes.delete(key);
+      }
+      return key;
+    })();
+
+    this.pendingHeroBakes.set(key, promise);
+    return promise;
   }
 
   private generateFallbackMonsterTextures() {
@@ -560,6 +598,7 @@ export class BattleScene extends Phaser.Scene {
         stroke: '#7c2d12',
         strokeThickness: 5,
       })
+      .setResolution(this.dpr)
       .setOrigin(0.5);
     this.vfxLayer.add(slamText);
     this.tweens.add({
@@ -617,8 +656,8 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private getArenaBounds() {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = this.viewW;
+    const h = this.viewH;
     return {
       minX: 58,
       maxX: w - 48,
@@ -648,7 +687,7 @@ export class BattleScene extends Phaser.Scene {
             : cfg.def.role === 'RANGED'
               ? 0.72
               : 0.3;
-      const x = Math.min(this.scale.width * 0.41, 60 + col * 42 + (idx % 2) * 12);
+      const x = Math.min(this.viewW * 0.41, 60 + col * 42 + (idx % 2) * 12);
       const y = bounds.minY + ((idx + 0.5) / Math.max(1, ordered.length)) * spanY;
       this.spawnHeroUnit(cfg, 'ALLY', x, y);
     });
@@ -665,16 +704,16 @@ export class BattleScene extends Phaser.Scene {
         const hpRatio = u.maxHp > 0 ? u.hp / u.maxHp : 1;
         u.heroConfig = next;
         if (variantChanged && u.sprite && u.sprite.scene) {
-          const nextKey = getHeroTextureKey(next.def.id, next.variant);
-          if (this.textures.exists(nextKey)) {
-            u.sprite.setTexture(nextKey);
-            this.spawnBurstParticles(
-              u.container.x,
-              u.container.y - 6,
-              next.variant === 'ANTI' ? 0xf43f5e : 0xfde047,
-              9
-            );
-          }
+          const spriteRef = u.sprite;
+          const posX = u.container.x;
+          const posY = u.container.y - 6;
+          const nextVariant = next.variant;
+          this.ensureHeroTexture(next.def, nextVariant).then((nextKey) => {
+            if (spriteRef.scene && this.textures.exists(nextKey)) {
+              spriteRef.setTexture(nextKey);
+              this.spawnBurstParticles(posX, posY, nextVariant === 'ANTI' ? 0xf43f5e : 0xfde047, 9);
+            }
+          });
         }
         u.atk = next.atk;
         u.maxHp = next.maxHp;
@@ -718,14 +757,16 @@ export class BattleScene extends Phaser.Scene {
     y: number,
     isClone = false
   ): CombatUnit {
-    // Crisp high-res 256px sprite scaled nicely into commercial chibi RPG size (~68~84px tall!)
-    const baseScale = isClone
-      ? 0.21
-      : cfg.def.rarity === 'TRANSCENDENT'
-        ? 0.33
-        : cfg.def.rarity === 'MYTHIC'
-          ? 0.3
-          : 0.27;
+    // Crisp high-res 512px POT sprite scaled nicely into commercial chibi RPG size (~68~84px tall!)
+    const sizeScale = 256 / SD_HERO_CANVAS_SIZE;
+    const baseScale =
+      (isClone
+        ? 0.21
+        : cfg.def.rarity === 'TRANSCENDENT'
+          ? 0.33
+          : cfg.def.rarity === 'MYTHIC'
+            ? 0.3
+            : 0.27) * sizeScale;
 
     const container = this.add.container(x, y);
     this.unitLayer.add(container);
@@ -734,10 +775,19 @@ export class BattleScene extends Phaser.Scene {
     const auraRing = !isClone ? this.createRarityMagicCircle(cfg.def.rarity) : undefined;
 
     const key = getHeroTextureKey(cfg.def.id, cfg.variant);
-    const sprite = this.add.image(0, 0, this.textures.exists(key) ? key : 'spark');
+    const hasTex = this.textures.exists(key);
+    const sprite = this.add.image(0, 0, hasTex ? key : 'empty_px');
     sprite.setScale(baseScale);
     if (team === 'ENEMY') sprite.setFlipX(true);
     if (isClone) sprite.setAlpha(0.75);
+    if (!hasTex) {
+      this.ensureHeroTexture(cfg.def, cfg.variant).then((loadedKey) => {
+        if (sprite.scene && this.textures.exists(loadedKey)) {
+          sprite.setTexture(loadedKey);
+          sprite.setScale(baseScale);
+        }
+      });
+    }
 
     const hpBg = this.add.rectangle(0, -40, 42, 5.5, 0x020617, 0.9);
     const hpColor = team === 'ALLY' ? 0x22c55e : 0xef4444;
@@ -856,6 +906,7 @@ export class BattleScene extends Phaser.Scene {
             stroke: '#020617',
             strokeThickness: 3.5,
           })
+          .setResolution(this.dpr)
           .setOrigin(0.5)
       : undefined;
 
@@ -921,11 +972,11 @@ export class BattleScene extends Phaser.Scene {
     const y = (bounds.minY + bounds.maxY) * 0.5;
     const stats = getStageEnemyStats(this.syncState.stage);
 
-    const container = this.add.container(this.scale.width + 45, y);
+    const container = this.add.container(this.viewW + 45, y);
     this.unitLayer.add(container);
 
     const shadow = this.add.ellipse(0, 28, 72, 16, 0x000000, 0.45);
-    const sprite = this.add.image(0, 0, 'cash_truck').setScale(0.75).setFlipX(true);
+    const sprite = this.add.image(0, 0, 'cash_truck').setScale(0.375).setFlipX(true);
     const hpBg = this.add.rectangle(0, -42, 68, 7, 0x020617, 0.95);
     const hpFill = this.add.rectangle(-34, -42, 68, 7, 0xfde047, 1).setOrigin(0, 0.5);
     const nameText = this.add
@@ -937,6 +988,7 @@ export class BattleScene extends Phaser.Scene {
         backgroundColor: '#7c2d12',
         padding: { x: 5, y: 2 },
       })
+      .setResolution(this.dpr)
       .setOrigin(0.5);
 
     container.add([shadow, sprite, hpBg, hpFill, nameText]);
@@ -956,7 +1008,7 @@ export class BattleScene extends Phaser.Scene {
       hpFill,
       shadow,
       nameText,
-      baseScale: 0.75,
+      baseScale: 0.375,
       maxHp,
       hp: maxHp,
       atk: 1,
@@ -1024,7 +1076,7 @@ export class BattleScene extends Phaser.Scene {
           ? biomeIdx % NORMAL_MONSTERS.length
           : Math.floor(Math.random() * NORMAL_MONSTERS.length);
       const tpl = NORMAL_MONSTERS[poolIdx];
-      const x = this.scale.width - 34 - Math.random() * 68;
+      const x = this.viewW - 34 - Math.random() * 68;
       const y = Phaser.Math.FloatBetween(bounds.minY + 12, bounds.maxY - 12);
       this.spawnMonsterUnit(tpl, this.syncState.stage, x, y);
     }
@@ -1053,7 +1105,7 @@ export class BattleScene extends Phaser.Scene {
     this.spawnMonsterUnit(
       bossTpl,
       this.syncState.stage,
-      this.scale.width * 0.78,
+      this.viewW * 0.78,
       (bounds.minY + bounds.maxY) * 0.5
     );
     for (let i = 0; i < 2; i++) {
@@ -1061,7 +1113,7 @@ export class BattleScene extends Phaser.Scene {
       this.spawnMonsterUnit(
         tpl,
         this.syncState.stage,
-        this.scale.width * 0.86,
+        this.viewW * 0.86,
         bounds.minY + (i === 0 ? 22 : bounds.maxY - bounds.minY - 22)
       );
     }
@@ -1087,13 +1139,13 @@ export class BattleScene extends Phaser.Scene {
       const floor = this.syncState.towerFloor;
       const bossTpl = STAGE_BOSSES[(floor - 1) % STAGE_BOSSES.length];
       this.activeBossName = `본회의장 ${floor}층 · ${bossTpl.name}`;
-      this.spawnMonsterUnit(bossTpl, floor + 2, this.scale.width * 0.78, cy, 1.15, 1.1);
+      this.spawnMonsterUnit(bossTpl, floor + 2, this.viewW * 0.78, cy, 1.15, 1.1);
       for (let i = 0; i < 3; i++) {
         const m = NORMAL_MONSTERS[i % NORMAL_MONSTERS.length];
         this.spawnMonsterUnit(
           m,
           floor + 1,
-          this.scale.width * 0.86,
+          this.viewW * 0.86,
           bounds.minY + 18 + i * ((bounds.maxY - bounds.minY - 36) / 2)
         );
       }
@@ -1107,7 +1159,7 @@ export class BattleScene extends Phaser.Scene {
       const bossTpl = DUNGEON_BOSSES[key];
       const lv = Math.max(2, this.syncState.stage);
       this.activeBossName = bossTpl.name;
-      this.spawnMonsterUnit(bossTpl, lv, this.scale.width * 0.77, cy);
+      this.spawnMonsterUnit(bossTpl, lv, this.viewW * 0.77, cy);
       EventBus.emit<BossWarningEvent>(EVT.BOSS_WARNING, {
         bossName: bossTpl.name,
         warningText:
@@ -1166,7 +1218,7 @@ export class BattleScene extends Phaser.Scene {
         evasionPct: 5,
       };
       const col = def.role === 'TANK' ? 2 : def.role === 'MELEE' ? 1.4 : def.role === 'RANGED' ? 0.65 : 0.25;
-      const x = Math.max(this.scale.width * 0.64, this.scale.width - 44 - col * 48 - (idx % 2) * 14);
+      const x = Math.max(this.viewW * 0.64, this.viewW - 44 - col * 48 - (idx % 2) * 14);
       const y = bounds.minY + ((idx + 0.5) / Math.max(1, deckToSpawn.length)) * spanY;
       this.spawnHeroUnit(cfg, 'ENEMY', x, y);
     });
@@ -1268,6 +1320,7 @@ export class BattleScene extends Phaser.Scene {
         stroke: '#020617',
         strokeThickness: 4,
       })
+      .setResolution(this.dpr)
       .setOrigin(0.5);
 
     container.add([
@@ -1353,7 +1406,7 @@ export class BattleScene extends Phaser.Scene {
 
     const bounds = this.getArenaBounds();
     const cy = (bounds.minY + bounds.maxY) * 0.5;
-    this.wbBossUnit = this.spawnWorldBossUnit(this.syncState.stage, this.scale.width * 0.77, cy);
+    this.wbBossUnit = this.spawnWorldBossUnit(this.syncState.stage, this.viewW * 0.77, cy);
 
     EventBus.emit<BossWarningEvent>(EVT.BOSS_WARNING, {
       bossName: WORLD_BOSS.name,
@@ -1526,8 +1579,8 @@ export class BattleScene extends Phaser.Scene {
       // Sparkling golden embers during Fever!
       if (Math.random() < 0.35) {
         this.spawnBurstParticles(
-          Phaser.Math.Between(30, this.scale.width - 30),
-          Phaser.Math.Between(this.scale.height * 0.35, this.scale.height * 0.85),
+          Phaser.Math.Between(30, this.viewW - 30),
+          Phaser.Math.Between(this.viewH * 0.35, this.viewH * 0.85),
           0xfde047,
           2
         );
@@ -1541,8 +1594,8 @@ export class BattleScene extends Phaser.Scene {
     }
 
     // Floating cherry blossoms / embers drift
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = this.viewW;
+    const h = this.viewH;
     for (const p of this.ambientParticles) {
       p.obj.x += p.vx * rawDt * (this.feverActiveSec > 0 ? 2.4 : 1);
       p.obj.y += p.vy * rawDt;
@@ -2041,8 +2094,8 @@ export class BattleScene extends Phaser.Scene {
         this.cameras.main.flash(180, 255, 236, 150);
         const jamo = ['훈', '민', '정', '음', 'ㄱ', 'ㄴ', 'ㄷ', 'ㅎ', 'ㅏ', 'ㅓ'];
         for (let i = 0; i < 9; i++) {
-          const tx = Phaser.Math.FloatBetween(this.scale.width * 0.4, this.scale.width * 0.92);
-          const ty = Phaser.Math.FloatBetween(this.scale.height * 0.48, this.scale.height * 0.84);
+          const tx = Phaser.Math.FloatBetween(this.viewW * 0.4, this.viewW * 0.92);
+          const ty = Phaser.Math.FloatBetween(this.viewH * 0.48, this.viewH * 0.84);
           const letter = this.add
             .text(tx - 105, ty - 200, jamo[i % jamo.length], {
               fontFamily: '"Black Han Sans", "Noto Sans KR", sans-serif',
@@ -2051,6 +2104,7 @@ export class BattleScene extends Phaser.Scene {
               stroke: '#991b1b',
               strokeThickness: 7,
             })
+            .setResolution(this.dpr)
             .setOrigin(0.5);
           this.vfxLayer.add(letter);
           this.tweens.add({
@@ -2078,23 +2132,24 @@ export class BattleScene extends Phaser.Scene {
       case 'BULLDOZER': {
         sound.playSkill('HEAVY');
         this.cameras.main.shake(270, 0.011);
-        const yMid = this.scale.height * 0.66;
+        const yMid = this.viewH * 0.66;
         const dozer = this.add.container(-60, yMid);
         const body = this.add.rectangle(0, 0, 74, 40, 0xf59e0b).setStrokeStyle(3, 0x451a03);
         const cab = this.add.rectangle(-10, -24, 34, 24, 0xfef08a).setStrokeStyle(3, 0x451a03);
         const blade = this.add.rectangle(44, 4, 18, 44, 0x94a3b8).setStrokeStyle(3, 0x0f172a);
         const label = this.add
           .text(0, 0, '새마을호', { fontSize: '12px', fontStyle: 'bold', color: '#451a03' })
+          .setResolution(this.dpr)
           .setOrigin(0.5);
         dozer.add([body, cab, blade, label]);
         this.vfxLayer.add(dozer);
         const dir = caster.team === 'ALLY' ? 1 : -1;
-        dozer.x = dir === 1 ? -60 : this.scale.width + 60;
+        dozer.x = dir === 1 ? -60 : this.viewW + 60;
         dozer.setScale(dir, 1);
 
         this.tweens.add({
           targets: dozer,
-          x: dir === 1 ? this.scale.width + 85 : -85,
+          x: dir === 1 ? this.viewW + 85 : -85,
           duration: 580,
           ease: 'Sine.easeInOut',
           onComplete: () => dozer.destroy(),
@@ -2210,7 +2265,7 @@ export class BattleScene extends Phaser.Scene {
       case 'HEARING_LASER': {
         sound.playSkill('WAVE');
         const beam = this.add
-          .rectangle(caster.container.x, caster.container.y - 4, this.scale.width * 0.88, 20, 0x38bdf8, 0.9)
+          .rectangle(caster.container.x, caster.container.y - 4, this.viewW * 0.88, 20, 0x38bdf8, 0.9)
           .setOrigin(caster.team === 'ALLY' ? 0 : 1, 0.5)
           .setBlendMode(Phaser.BlendModes.ADD);
         this.vfxLayer.add(beam);
@@ -2283,7 +2338,7 @@ export class BattleScene extends Phaser.Scene {
               cfg,
               caster.team,
               caster.container.x + (caster.team === 'ALLY' ? 28 : -28),
-              Phaser.Math.Clamp(caster.container.y + (i === 0 ? -22 : 22), this.scale.height * 0.37, this.scale.height * 0.68),
+              Phaser.Math.Clamp(caster.container.y + (i === 0 ? -22 : 22), this.viewH * 0.37, this.viewH * 0.68),
               true
             );
           }
@@ -2299,7 +2354,7 @@ export class BattleScene extends Phaser.Scene {
         caster.container.x = Phaser.Math.Clamp(
           weakest.container.x + (caster.team === 'ALLY' ? -30 : 30),
           34,
-          this.scale.width - 34
+          this.viewW - 34
         );
         caster.container.y = weakest.container.y;
         this.applyDamage(caster, weakest, mult, true, false, true);
@@ -2319,6 +2374,7 @@ export class BattleScene extends Phaser.Scene {
               color: '#ffffff',
               padding: { x: 4, y: 2 },
             })
+            .setResolution(this.dpr)
             .setOrigin(0.5);
           this.vfxLayer.add(badge);
           this.tweens.add({
@@ -2516,6 +2572,7 @@ export class BattleScene extends Phaser.Scene {
         stroke: '#052e16',
         strokeThickness: 3,
       })
+      .setResolution(this.dpr)
       .setOrigin(0.5);
     this.vfxLayer.add(txt);
     this.tweens.add({
@@ -2636,6 +2693,7 @@ export class BattleScene extends Phaser.Scene {
         stroke: '#020617',
         strokeThickness: isCrit ? 5 : 3.5,
       })
+      .setResolution(this.dpr)
       .setOrigin(0.5);
     this.vfxLayer.add(text);
 
@@ -2660,6 +2718,7 @@ export class BattleScene extends Phaser.Scene {
         stroke: '#020617',
         strokeThickness: 3.5,
       })
+      .setResolution(this.dpr)
       .setOrigin(0.5);
     this.vfxLayer.add(txt);
     this.tweens.add({
@@ -2714,7 +2773,7 @@ export class BattleScene extends Phaser.Scene {
     if (this.activeBubbleCount >= 2) return;
 
     this.activeBubbleCount += 1;
-    const x = Phaser.Math.Clamp(unit.container.x, 78, this.scale.width - 78);
+    const x = Phaser.Math.Clamp(unit.container.x, 78, this.viewW - 78);
     const y = Math.max(58, unit.container.y - 54);
 
     const bubble = this.add
@@ -2728,6 +2787,7 @@ export class BattleScene extends Phaser.Scene {
         wordWrap: { width: 146 },
         align: 'center',
       })
+      .setResolution(this.dpr)
       .setOrigin(0.5);
     this.bubbleLayer.add(bubble);
 
@@ -2746,13 +2806,14 @@ export class BattleScene extends Phaser.Scene {
 
   private showCenterBanner(text: string, color: string) {
     const banner = this.add
-      .text(this.scale.width / 2, this.scale.height * 0.4, text, {
+      .text(this.viewW / 2, this.viewH * 0.4, text, {
         fontFamily: '"Black Han Sans", "Noto Sans KR", sans-serif',
         fontSize: '21px',
         color,
         stroke: '#020617',
         strokeThickness: 6,
       })
+      .setResolution(this.dpr)
       .setOrigin(0.5)
       .setScale(0.55);
     this.bubbleLayer.add(banner);

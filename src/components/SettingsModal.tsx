@@ -84,7 +84,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const [tab, setTab] = useState<SettingsTabId>(initialTab);
   const [nickInput, setNickInput] = useState(state.nickname);
-  const [confirmSatireSwitch, setConfirmSatireSwitch] = useState(false);
+  const [pendingSatireTarget, setPendingSatireTarget] = useState<'PRO' | 'ANTI' | null>(null);
 
   // Save code export / import & 24/7 Cloud Save
   const [exportedCode, setExportedCode] = useState<string | null>(null);
@@ -118,7 +118,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (open) {
       setTab(initialTab);
       setNickInput(state.nickname);
-      setConfirmSatireSwitch(false);
+      setPendingSatireTarget(null);
       setConfirmImport(false);
       setConfirmReset(false);
       setImportError(null);
@@ -144,17 +144,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (state.satireMode === targetMode && customVariantCount === 0) return;
     haptic.tap();
     if (customVariantCount > 0) {
-      setConfirmSatireSwitch(true);
+      setPendingSatireTarget(targetMode);
       return;
     }
     if (state.satireMode !== targetMode) {
-      toggleGlobalSatireMode();
+      toggleGlobalSatireMode(targetMode);
     }
   };
 
   const handleConfirmSatireSwitch = () => {
-    setConfirmSatireSwitch(false);
-    toggleGlobalSatireMode();
+    const target = pendingSatireTarget;
+    setPendingSatireTarget(null);
+    if (target) {
+      toggleGlobalSatireMode(target);
+    }
   };
 
   const handleCloudUpload = async () => {
@@ -372,16 +375,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               </div>
 
-              {confirmSatireSwitch && (
+              {pendingSatireTarget && (
                 <div className="ui-slot mt-2.5 p-2.5 border border-dan-400/70 space-y-2">
                   <p className="text-cap text-dan-300 font-bold leading-snug">
-                    영웅별 개별 폼 설정({customVariantCount}명)이 초기화되고 전체가 전환됩니다. 진행할까요?
+                    영웅별 개별 폼 설정({customVariantCount}명)이 초기화되고 전원이{' '}
+                    {pendingSatireTarget === 'PRO' ? '지지 모드' : '풍자 모드'}로 전환됩니다. 진행할까요?
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     <Button
                       size="sm"
                       variant="ink"
-                      onClick={() => setConfirmSatireSwitch(false)}
+                      onClick={() => setPendingSatireTarget(null)}
                     >
                       취소
                     </Button>

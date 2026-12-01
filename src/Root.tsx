@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect } from 'react';
-import { CHARACTER_MAP } from './data/characters';
+import { CHARACTERS, CHARACTER_MAP } from './data/characters';
 import { DownloadPage } from './portal/DownloadPage';
 import { LandingPage } from './portal/LandingPage';
 import { PatchNotesPage } from './portal/PatchNotesPage';
@@ -37,7 +37,7 @@ const GamePlayMount: React.FC<{ hasCode: boolean }> = ({ hasCode }) => {
     // Strip `?code=` on the next frame so GameApp/AccessGate can read either
     // `location.hash` OR `consumeInviteCode()` cleanly on initial mount.
     const raf = window.requestAnimationFrame(() => {
-      if (window.location.hash.includes('code=')) {
+      if (window.location.hash.includes('code=') || window.location.search.includes('code=')) {
         stripPlayCodeFromUrl();
       }
     });
@@ -73,7 +73,7 @@ export const Root: React.FC = () => {
         const hero = route.heroId ? CHARACTER_MAP[route.heroId] : undefined;
         document.title = hero
           ? `위키 · ${hero.name} — 정치인 키우기`
-          : '22인 캐릭터 위키 — 정치인 키우기';
+          : `${CHARACTERS.length}인 캐릭터 위키 — 정치인 키우기`;
         break;
       }
       case 'play':

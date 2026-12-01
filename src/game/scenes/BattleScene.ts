@@ -3078,13 +3078,19 @@ export class BattleScene extends Phaser.Scene {
       .slice(0, 10);
 
     const skillSlots: SkillSlotState[] = orderedAllies.map((a) => {
-      const def = a.heroConfig!.def;
+      const cfg = a.heroConfig!;
+      const def = cfg.def;
       const pct = Phaser.Math.Clamp((1 - a.skillTimer / a.skillCooldown) * 100, 0, 100);
+      const activeSkillName = def.dualForm
+        ? cfg.variant === 'PRO'
+          ? def.dualForm.proUltName || def.skill.name
+          : def.dualForm.antiUltName || def.skill.name
+        : def.skill.name;
       return {
         heroId: def.id,
         name: getHeroDisplayName(def),
         rarity: def.rarity,
-        skillName: def.skill.name,
+        skillName: activeSkillName,
         readyPct: pct,
         isReady: a.skillTimer <= 0.12,
       };

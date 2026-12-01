@@ -434,7 +434,7 @@ export interface GameContextValue {
   toggleAutoBoss: () => void;
   toggleAutoSkill: () => void;
   getHeroVariant: (heroId: string) => HeroVariant;
-  toggleGlobalSatireMode: () => void;
+  toggleGlobalSatireMode: (targetMode?: HeroVariant) => void;
   setHeroVariant: (heroId: string, variant: HeroVariant) => void;
   triggerFever: () => void;
   triggerHeroSkill: (heroId: string) => void;
@@ -1867,7 +1867,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       sound.playCoin();
       vibrate(20);
-      showToast(`★10 초과 조각 정산 완료: 공천 인장 +${totalGained.toLocaleString()}`);
+      showToast(`🌙5 초과 조각 정산 완료: 공천 인장 +${totalGained.toLocaleString()}`);
       return totalGained;
     },
     [showToast]
@@ -1954,19 +1954,24 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [state.heroVariants, state.satireMode]
   );
 
-  const toggleGlobalSatireMode = useCallback(() => {
-    sound.playSummonFanfare(true, false);
-    const nextIsPro = stateRef.current.satireMode === 'ANTI';
-    setState((prev) => {
-      const nextMode: HeroVariant = prev.satireMode === 'ANTI' ? 'PRO' : 'ANTI';
-      return { ...prev, satireMode: nextMode, heroVariants: {} };
-    });
-    showToast(
-      nextIsPro
-        ? '지지자 모드로 전환되었습니다.'
-        : '풍자 모드로 전환되었습니다.'
-    );
-  }, [showToast]);
+  const toggleGlobalSatireMode = useCallback(
+    (targetMode?: HeroVariant) => {
+      sound.playSummonFanfare(true, false);
+      const resolvedNext: HeroVariant =
+        targetMode ?? (stateRef.current.satireMode === 'ANTI' ? 'PRO' : 'ANTI');
+      setState((prev) => {
+        const nextMode: HeroVariant =
+          targetMode ?? (prev.satireMode === 'ANTI' ? 'PRO' : 'ANTI');
+        return { ...prev, satireMode: nextMode, heroVariants: {} };
+      });
+      showToast(
+        resolvedNext === 'PRO'
+          ? '지지자 모드로 전환되었습니다.'
+          : '풍자 모드로 전환되었습니다.'
+      );
+    },
+    [showToast]
+  );
 
   const setHeroVariant = useCallback((heroId: string, variant: HeroVariant) => {
     sound.playClick();

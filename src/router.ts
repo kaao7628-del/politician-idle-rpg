@@ -60,8 +60,17 @@ export function parseHash(hash: string): Route {
         code: q.get('code') || searchParams?.get('code') || undefined,
       };
     }
-    default:
+    default: {
+      if (seg.length === 0) {
+        const searchParams =
+          typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+        const rootCode = q.get('code') || searchParams?.get('code') || undefined;
+        if (rootCode) {
+          return { name: 'play', code: rootCode };
+        }
+      }
       return { name: 'landing' };
+    }
   }
 }
 
@@ -171,14 +180,15 @@ export function stripPlayCodeFromUrl(): void {
 }
 
 // Referentially stable snapshot cache for useSyncExternalStore
-let cachedHash = '__uninit__';
+let cachedRouteKey = '__uninit__';
 let cachedRoute: Route = { name: 'landing' };
 
 function getRouteSnapshot(): Route {
   if (typeof window === 'undefined') return cachedRoute;
   const currentHash = window.location.hash;
-  if (currentHash !== cachedHash) {
-    cachedHash = currentHash;
+  const currentKey = `${window.location.search}${currentHash}`;
+  if (currentKey !== cachedRouteKey) {
+    cachedRouteKey = currentKey;
     cachedRoute = parseHash(currentHash);
   }
   return cachedRoute;

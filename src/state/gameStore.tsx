@@ -671,7 +671,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const totalExpBonusPct = (baseExpMult * dishBonuses.expMult - 1) * 100;
 
     // Combat multipliers (separate multiplicative buckets: Upgrade * A * T * D * P * Packages)
-    // v1.4.0: Exponential tier jump every 25 levels (atk x4.5, hp x2.0) keeps pace past Stage 1,000+
+    // v1.4.0: Exponential tier jump every 25 levels from Lv.100+ (atk x4.55, hp x1.90) keeps pace past Stage 1,500+
     const upgAtkMult = getUpgradeAtkMultiplier(state.upgrades.atk);
     const upgHpMult = getUpgradeHpMultiplier(state.upgrades.hp);
     const addAtkPct = codexAtkPct + relicAtkPct + synergies.atkPct;
@@ -700,7 +700,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const form = resolveHeroCombatForm(def, variant);
       const pot = owned.potential ?? state.heroPotentials[def.id];
       const P = computePotentialBonuses(pot);
-      // v1.4.0: Hero 10-level breakthrough exponential jump (x2.7 per 10 levels)
+      // v1.4.0: Hero 10-level breakthrough exponential jump from Lv.60+ (x2.75 per 10 levels)
       const levelMult = getHeroLevelMultiplier(owned.level);
       const starMult = getHeroStarMultiplier(owned.stars) * (1 + (owned.breakthrough || 0) * 0.3);
 
@@ -1817,6 +1817,21 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setState((prev) => {
         if ((prev.cashWon || 0) < pkg.priceWon) return prev;
+        if (!checkPackageUnlock(pkg, { summonLevel: prev.summonLevel, maxStage: prev.maxStage }).unlocked) {
+          return prev;
+        }
+        const prevOwned = prev.ownedPackages?.[pkgId] || 0;
+        const prevDaily = prev.daily.packageDailyPurchases?.[pkgId] || 0;
+        if (
+          (pkg.limitType === 'PERMANENT' || pkg.limitType === 'ACCOUNT') &&
+          pkg.maxPurchases &&
+          prevOwned >= pkg.maxPurchases
+        ) {
+          return prev;
+        }
+        if (pkg.limitType === 'DAILY' && pkg.maxPurchases && prevDaily >= pkg.maxPurchases) {
+          return prev;
+        }
         const bundle: RewardBundle = {
           ...(pkg.grantDia ? { dia: pkg.grantDia } : {}),
           ...(pkg.grantDice ? { dice: pkg.grantDice } : {}),
@@ -2116,15 +2131,21 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           showToast('입장권 소진: 특활비 1,000으로 추가 입장할 수 있습니다.');
           return;
         }
-        setState((prev) => ({ ...prev, diamonds: prev.diamonds - 1000 }));
+        setState((prev) =>
+          prev.diamonds < 1000 ? prev : { ...prev, diamonds: prev.diamonds - 1000 }
+        );
       } else {
-        setState((prev) => ({
-          ...prev,
-          dungeonTickets: {
-            ...prev.dungeonTickets,
-            [kind]: prev.dungeonTickets[kind] - 1,
-          },
-        }));
+        setState((prev) => {
+          const avail = prev.dungeonTickets[kind] || 0;
+          if (avail <= 0) return prev;
+          return {
+            ...prev,
+            dungeonTickets: {
+              ...prev.dungeonTickets,
+              [kind]: avail - 1,
+            },
+          };
+        });
       }
       lastDungeonKindRef.current = kind;
       const map = {

@@ -128,6 +128,13 @@ export const WikiPage: React.FC<WikiPageProps> = ({ initialForm }) => {
     const q = search.trim().toLowerCase();
 
     const list = CHARACTERS.filter((hero) => {
+      const effectiveVariant: HeroVariant = cardFlips[hero.id]
+        ? globalForm === 'PRO'
+          ? 'ANTI'
+          : 'PRO'
+        : globalForm;
+      const combatForm = resolveHeroCombatForm(hero, effectiveVariant);
+
       if (selectedRarities.length > 0 && !selectedRarities.includes(hero.rarity)) {
         return false;
       }
@@ -137,16 +144,21 @@ export const WikiPage: React.FC<WikiPageProps> = ({ initialForm }) => {
       ) {
         return false;
       }
-      if (selectedRoles.length > 0 && !selectedRoles.includes(hero.role)) {
+      if (selectedRoles.length > 0 && !selectedRoles.includes(combatForm.role)) {
         return false;
       }
       if (q) {
+        const proForm = resolveHeroCombatForm(hero, 'PRO');
+        const antiForm = resolveHeroCombatForm(hero, 'ANTI');
         const hay = [
           hero.name,
           hero.title,
           hero.dualForm?.proTitle ?? '',
           hero.dualForm?.antiTitle ?? '',
           hero.skill.name,
+          proForm.skill.name,
+          antiForm.skill.name,
+          combatForm.skill.description,
         ]
           .join(' ')
           .toLowerCase();
@@ -156,14 +168,22 @@ export const WikiPage: React.FC<WikiPageProps> = ({ initialForm }) => {
     });
 
     const rarityRank = (r: Rarity) => RARITY_ORDER.indexOf(r);
+    const resolvedAtk = (h: CharacterDef) => {
+      const v: HeroVariant = cardFlips[h.id]
+        ? globalForm === 'PRO'
+          ? 'ANTI'
+          : 'PRO'
+        : globalForm;
+      return resolveHeroCombatForm(h, v).baseAtk;
+    };
     return [...list].sort((a, b) => {
       if (sortBy === 'name') return a.name.localeCompare(b.name, 'ko');
-      if (sortBy === 'atk') return b.baseAtk - a.baseAtk;
+      if (sortBy === 'atk') return resolvedAtk(b) - resolvedAtk(a);
       const diff = rarityRank(b.rarity) - rarityRank(a.rarity);
       if (diff !== 0) return diff;
-      return b.baseAtk - a.baseAtk;
+      return resolvedAtk(b) - resolvedAtk(a);
     });
-  }, [selectedRarities, selectedFactions, selectedRoles, search, sortBy]);
+  }, [selectedRarities, selectedFactions, selectedRoles, search, sortBy, globalForm, cardFlips]);
 
   const toggleCardFlip = (e: React.MouseEvent, heroId: string) => {
     e.preventDefault();

@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
+    "test:core": "node --input-type=module -e \"import { build } from 'esbuild'; import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; const out = path.join(os.tmpdir(), 'politician-idle-verify-core.mjs'); await build({ entryPoints: ['scripts/verify-core.ts'], bundle: true, platform: 'node', format: 'esm', outfile: out }); try { execFileSync(process.execPath, [out], { stdio: 'inherit' }); } finally { fs.rmSync(out, { force: true }); }\"",
     "cap:sync": "npx cap sync android",
     "android:icons": "node scripts/generate-android-icons.mjs",
     "build:apk": "powershell -ExecutionPolicy Bypass -File scripts/build-apk.ps1"

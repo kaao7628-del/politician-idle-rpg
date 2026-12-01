@@ -159,9 +159,19 @@ const DRAWER_TAB_TITLES: Record<BottomTabId, string> = {
 };
 
 const GameShell: React.FC = () => {
-  const { state, offlineReward, unlockAccess, saveNow } = useGame();
+  const { state, hud, offlineReward, unlockAccess, saveNow } = useGame();
 
   const [activeTab, setActiveTab] = useState<BottomTabId | null>(null);
+  const prevHudModeRef = useRef(hud.mode);
+
+  // Auto-collapse bottom drawer when entering a live special battle (Dungeon/Tower/PvP/WorldBoss)
+  // so the 60FPS arena opens full-height instead of staying squished behind the drawer.
+  useEffect(() => {
+    if (prevHudModeRef.current === 'IDLE_STAGE' && hud.mode !== 'IDLE_STAGE') {
+      setActiveTab(null);
+    }
+    prevHudModeRef.current = hud.mode;
+  }, [hud.mode]);
   const [upgradeSubTab, setUpgradeSubTab] = useState<UpgradeSubTab>('UPGRADE');
   const [upgradeNavNonce, setUpgradeNavNonce] = useState(0);
   const [adventureSubTab, setAdventureSubTab] = useState<AdventureSubTab>('DUNGEON');

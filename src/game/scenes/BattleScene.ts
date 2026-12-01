@@ -171,6 +171,8 @@ export class BattleScene extends Phaser.Scene {
   private spawnTimer = 0;
   private cutInCooldown = 0;
   private modeTransitioning = false;
+  private modeResetTimer: Phaser.Time.TimerEvent | null = null;
+  private lastArenaBounds: { minX: number; maxX: number; minY: number; maxY: number } | null = null;
   private pendingRewardGold = 0;
   private pendingRewardExp = 0;
   private pendingRewardDia = 0;
@@ -262,18 +264,35 @@ export class BattleScene extends Phaser.Scene {
     });
 
     this.bindEvents();
+    this.lastArenaBounds = this.getArenaBounds();
     EventBus.emit(EVT.REQUEST_INITIAL_SYNC, undefined);
 
     this.scale.on('resize', () => {
       this.syncHiDpiCamera();
       this.layoutArenaBackground();
+      const prev = this.lastArenaBounds;
       const b = this.getArenaBounds();
+      const prevSpanY = prev ? Math.max(1, prev.maxY - prev.minY) : 0;
+      const nextSpanY = Math.max(1, b.maxY - b.minY);
       for (const u of this.units) {
         if (u.dead || u.isTruck) continue;
         u.container.x = Phaser.Math.Clamp(u.container.x, b.minX, b.maxX);
-        u.container.y = Phaser.Math.Clamp(u.container.y, b.minY, b.maxY);
+        if (prev && prevSpanY > 1 && Math.abs(nextSpanY - prevSpanY) > 24) {
+          const relY = Phaser.Math.Clamp((u.container.y - prev.minY) / prevSpanY, 0.04, 0.96);
+          u.container.y = Phaser.Math.Clamp(b.minY + relY * nextSpanY, b.minY, b.maxY);
+        } else {
+          u.container.y = Phaser.Math.Clamp(u.container.y, b.minY, b.maxY);
+        }
       }
+      this.lastArenaBounds = b;
     });
+  }
+
+  private cancelPendingModeReset() {
+    if (this.modeResetTimer) {
+      this.modeResetTimer.remove(false);
+      this.modeResetTimer = null;
+    }
   }
 
   private createSharedVfxTextures() {
@@ -487,6 +506,7 @@ export class BattleScene extends Phaser.Scene {
 
     this.unsubscribers.push(
       EventBus.on<void>(EVT.RETURN_IDLE, () => {
+        this.cancelPendingModeReset();
         this.mode = 'IDLE_STAGE';
         this.activeRival = null;
         this.clearWorldBossState();
@@ -545,6 +565,7 @@ export class BattleScene extends Phaser.Scene {
     );
 
     const cleanup = () => {
+      this.cancelPendingModeReset();
       this.unsubscribers.forEach((fn) => fn());
       this.unsubscribers = [];
     };
@@ -758,6 +779,7 @@ export class BattleScene extends Phaser.Scene {
   private refreshAllyStatsInPlace() {
     if (!this.syncState) return;
     const byId = new Map(this.syncState.heroes.map((h) => [h.def.id, h]));
+    let anyVariantChanged = false;
     for (const u of this.units) {
       if (u.team === 'ALLY' && u.isHero && !u.isClone && u.heroConfig) {
         const next = byId.get(u.heroConfig.def.id);
@@ -766,12 +788,19 @@ export class BattleScene extends Phaser.Scene {
         const hpRatio = u.maxHp > 0 ? u.hp / u.maxHp : 1;
         u.heroConfig = next;
         if (variantChanged && u.sprite && u.sprite.scene) {
+          anyVariantChanged = true;
           const spriteRef = u.sprite;
+          const unitRef = u;
           const posX = u.container.x;
           const posY = u.container.y - 6;
           const nextVariant = next.variant;
           this.ensureHeroTexture(next.def, nextVariant).then((nextKey) => {
-            if (spriteRef.scene && this.textures.exists(nextKey)) {
+            if (
+              !unitRef.dead &&
+              unitRef.heroConfig?.variant === nextVariant &&
+              spriteRef.scene &&
+              this.textures.exists(nextKey)
+            ) {
               spriteRef.setTexture(nextKey);
               this.spawnBurstParticles(posX, posY, nextVariant === 'ANTI' ? 0xf43f5e : 0xfde047, 9);
             }
@@ -793,6 +822,9 @@ export class BattleScene extends Phaser.Scene {
         u.dmgTakenMult = next.dmgTakenMult ?? 1;
         u.evasionPct = next.evasionPct;
       }
+    }
+    if (anyVariantChanged) {
+      this.emitHudNow();
     }
   }
 
@@ -1125,6 +1157,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private resetIdleStage() {
+    this.cancelPendingModeReset();
     this.mode = 'IDLE_STAGE';
     this.waveKills = 0;
     this.isBossActive = false;
@@ -1162,6 +1195,7 @@ export class BattleScene extends Phaser.Scene {
 
   private triggerStageBoss() {
     if (!this.syncState) return;
+    this.cancelPendingModeReset();
     this.isBossActive = true;
     this.modeTimerSec = 35 + (this.syncState.bossTimerBonusSec || 0);
     this.syncBgmTrackForArena();
@@ -1258,6 +1292,7 @@ export class BattleScene extends Phaser.Scene {
 
   private startSpecialMode(mode: 'DUNGEON_GOLD' | 'DUNGEON_EXP' | 'DUNGEON_RAID' | 'TOWER') {
     if (!this.syncState) return;
+    this.cancelPendingModeReset();
     this.mode = mode;
     this.activeRival = null;
     this.clearWorldBossState();
@@ -1355,6 +1390,7 @@ export class BattleScene extends Phaser.Scene {
 
   private startPvPMode(rival: RankingEntry, rivalDeck: PvPDeckSnapshotItem[]) {
     if (!this.syncState) return;
+    this.cancelPendingModeReset();
     this.mode = 'PVP_ARENA';
     this.activeRival = rival;
     this.clearWorldBossState();
@@ -1590,6 +1626,7 @@ export class BattleScene extends Phaser.Scene {
 
   private startWorldBossMode() {
     if (!this.syncState) return;
+    this.cancelPendingModeReset();
     this.mode = 'WORLD_BOSS';
     this.activeRival = null;
     this.clearWorldBossState();
@@ -1741,7 +1778,9 @@ export class BattleScene extends Phaser.Scene {
       damageDealt: totalDamage,
     });
 
-    this.time.delayedCall(1400, () => {
+    this.cancelPendingModeReset();
+    this.modeResetTimer = this.time.delayedCall(1400, () => {
+      this.modeResetTimer = null;
       this.mode = 'IDLE_STAGE';
       this.activeRival = null;
       this.clearWorldBossState();
@@ -1940,11 +1979,12 @@ export class BattleScene extends Phaser.Scene {
         this.dungeonGimmickText = '⚡ 실드 해제 · 집중 화력!';
       }
 
-      // Phase 2 shield refresh at 50% HP (once)
+      // Phase 2 shield refresh at 50% HP (once), only AFTER Phase 1 shield-break burst window ends
       if (
         !this.expShieldPhase2Triggered &&
         boss.hp <= boss.maxHp * 0.5 &&
-        (!boss.hitShield || boss.hitShield <= 0)
+        (!boss.hitShield || boss.hitShield <= 0) &&
+        (!boss.shieldBrokenSec || boss.shieldBrokenSec <= 0)
       ) {
         this.expShieldPhase2Triggered = true;
         boss.shieldBrokenSec = 0;
@@ -2051,7 +2091,9 @@ export class BattleScene extends Phaser.Scene {
           sound.playSummonFanfare(true, false);
           this.showCenterBanner(`🎉 스테이지 ${clearedStage} 돌파!`, '#fde047');
           EventBus.emit(EVT.STAGE_CLEARED, { clearedStage });
-          this.time.delayedCall(900, () => {
+          this.cancelPendingModeReset();
+          this.modeResetTimer = this.time.delayedCall(900, () => {
+            this.modeResetTimer = null;
             this.isBossActive = false;
             this.waveKills = 0;
             this.modeTransitioning = false;
@@ -2135,7 +2177,9 @@ export class BattleScene extends Phaser.Scene {
       rival: finishedRival,
     });
 
-    this.time.delayedCall(1400, () => {
+    this.cancelPendingModeReset();
+    this.modeResetTimer = this.time.delayedCall(1400, () => {
+      this.modeResetTimer = null;
       this.mode = 'IDLE_STAGE';
       this.activeRival = null;
       this.layoutArenaBackground();
@@ -2589,15 +2633,17 @@ export class BattleScene extends Phaser.Scene {
             },
           });
         }
-        // Arcing Lunchbox Bomb Finisher!
+        // Arcing Lunchbox Bomb Finisher! (Snapshot target coords so killing early via bullets never detonates on a destroyed container)
         const bombTarget = primaryTarget || opponents[0];
         if (bombTarget) {
+          const snapX = bombTarget.container.x;
+          const snapY = bombTarget.container.y;
           const bomb = this.add
             .rectangle(caster.container.x, caster.container.y - 16, 18, 13, 0x94a3b8, 1)
             .setStrokeStyle(2.5, 0xfde047, 1);
           this.vfxLayer.add(bomb);
-          const peakX = (caster.container.x + bombTarget.container.x) * 0.5;
-          const peakY = Math.min(caster.container.y, bombTarget.container.y) - 82;
+          const peakX = (caster.container.x + snapX) * 0.5;
+          const peakY = Math.min(caster.container.y, snapY) - 82;
           this.tweens.add({
             targets: bomb,
             x: peakX,
@@ -2606,21 +2652,25 @@ export class BattleScene extends Phaser.Scene {
             duration: 180,
             ease: 'Quad.easeOut',
             onComplete: () => {
+              const landX = !bombTarget.dead && bombTarget.container?.scene ? bombTarget.container.x : snapX;
+              const landY = !bombTarget.dead && bombTarget.container?.scene ? bombTarget.container.y : snapY;
               this.tweens.add({
                 targets: bomb,
-                x: bombTarget.container.x,
-                y: bombTarget.container.y,
+                x: landX,
+                y: landY,
                 angle: 360,
                 duration: 170,
                 ease: 'Quad.easeIn',
                 onComplete: () => {
                   bomb.destroy();
+                  const blastX = !bombTarget.dead && bombTarget.container?.scene ? bombTarget.container.x : landX;
+                  const blastY = !bombTarget.dead && bombTarget.container?.scene ? bombTarget.container.y : landY;
                   sound.playSkill('HEAVY');
                   this.cameras.main.shake(260, 0.012);
                   this.cameras.main.flash(140, 255, 224, 110);
-                  this.spawnRingVfx(bombTarget.container.x, bombTarget.container.y, 0xfde047);
-                  this.spawnRingVfx(bombTarget.container.x, bombTarget.container.y, 0xf43f5e);
-                  this.spawnBurstParticles(bombTarget.container.x, bombTarget.container.y, 0xf97316, 16);
+                  this.spawnRingVfx(blastX, blastY, 0xfde047);
+                  this.spawnRingVfx(blastX, blastY, 0xf43f5e);
+                  this.spawnBurstParticles(blastX, blastY, 0xf97316, 16);
                   this.getAliveUnits(caster.team === 'ALLY' ? 'ENEMY' : 'ALLY')
                     .slice(0, 5)
                     .forEach((e) => {
@@ -2712,13 +2762,24 @@ export class BattleScene extends Phaser.Scene {
       case 'BULLDOZER': {
         sound.playSkill('HEAVY');
         this.cameras.main.shake(270, 0.011);
-        const yMid = this.viewH * 0.66;
+        const arena = this.getArenaBounds();
+        const yMid = arena.minY + (arena.maxY - arena.minY) * 0.55;
         const dozer = this.add.container(-60, yMid);
         const body = this.add.rectangle(0, 0, 74, 40, 0xf59e0b).setStrokeStyle(3, 0x451a03);
         const cab = this.add.rectangle(-10, -24, 34, 24, 0xfef08a).setStrokeStyle(3, 0x451a03);
         const blade = this.add.rectangle(44, 4, 18, 44, 0x94a3b8).setStrokeStyle(3, 0x0f172a);
+        const dozerLabel =
+          def.id === 'gwanggaeto'
+            ? '개마무사'
+            : def.id === 'lee_mb'
+              ? '청계천호'
+              : def.id === 'kim_ms'
+                ? '무성대장'
+                : def.id === 'na_kw'
+                  ? '붉은빠루'
+                  : '새마을호';
         const label = this.add
-          .text(0, 0, '새마을호', { fontSize: '12px', fontStyle: 'bold', color: '#451a03' })
+          .text(0, 0, dozerLabel, { fontSize: '12px', fontStyle: 'bold', color: '#451a03' })
           .setResolution(this.dpr)
           .setOrigin(0.5);
         dozer.add([body, cab, blade, label]);
@@ -2807,7 +2868,15 @@ export class BattleScene extends Phaser.Scene {
         caster.silenceSec = 0;
         if (isInvinc) {
           caster.invincibleSec = 4.0;
-          this.spawnStatusTag(caster, '기억 안 남(무적)!', '#e2e8f0');
+          const invincTag =
+            def.id === 'chun_dh'
+              ? '29만원 절대무적!'
+              : def.id === 'hunger_striker'
+                ? '보온병 무적!'
+                : def.id === 'chung_mg'
+                  ? '사퇴불가 무적!'
+                  : '기억 안 남(무적)!';
+          this.spawnStatusTag(caster, invincTag, '#e2e8f0');
         } else {
           caster.dmgReduceSec = 6.0;
           this.healUnit(caster, caster.maxHp * 0.28);
@@ -2820,6 +2889,10 @@ export class BattleScene extends Phaser.Scene {
 
       case 'WARRANT_BARRAGE': {
         sound.playSkill('HEAVY');
+        if (def.id === 'han_dh' && cfg.variant === 'ANTI') {
+          caster.evasionBuffSec = Math.max(caster.evasionBuffSec, 3.5);
+          this.spawnStatusTag(caster, '24자리 회피!', '#38bdf8');
+        }
         for (let i = 0; i < 5; i++) {
           const tgt = opponents[i % opponents.length];
           if (!tgt) continue;
@@ -2904,21 +2977,36 @@ export class BattleScene extends Phaser.Scene {
         caster.atkBuffMult = 3.0;
         caster.aspdBuffSec = 8.0;
         this.spawnRingVfx(caster.container.x, caster.container.y, 0xef4444);
-        this.spawnStatusTag(caster, '삭발 폭주 300%!', '#ef4444');
+        const berserkTag =
+          def.id === 'park_jh'
+            ? '불도저 광폭!'
+            : def.id === 'yi_ss'
+              ? '통나무 원맨캐리!'
+              : def.id === 'kim_ys'
+                ? '닭목 철퇴 폭주!'
+                : def.id === 'prosecutor_boss'
+                  ? '격노 폭주 300%!'
+                  : def.id === 'min_hj'
+                    ? '맞다이 폭주!'
+                    : def.id === 'choo_ma'
+                      ? '추다르크 광폭!'
+                      : '삭발 폭주 300%!';
+        this.spawnStatusTag(caster, berserkTag, '#ef4444');
         this.applyDamage(caster, primaryTarget, mult, true);
         break;
       }
 
       case 'CLONE_SUMMON': {
         sound.playSkill('BUFF');
+        const arena = this.getArenaBounds();
         const currentClones = allies.filter((a) => a.isClone).length;
         if (currentClones < 4) {
           for (let i = 0; i < 2; i++) {
             this.spawnHeroUnit(
               cfg,
               caster.team,
-              caster.container.x + (caster.team === 'ALLY' ? 28 : -28),
-              Phaser.Math.Clamp(caster.container.y + (i === 0 ? -22 : 22), this.viewH * 0.37, this.viewH * 0.68),
+              Phaser.Math.Clamp(caster.container.x + (caster.team === 'ALLY' ? 28 : -28), arena.minX, arena.maxX),
+              Phaser.Math.Clamp(caster.container.y + (i === 0 ? -22 : 22), arena.minY, arena.maxY),
               true
             );
           }
@@ -2929,25 +3017,37 @@ export class BattleScene extends Phaser.Scene {
 
       case 'MIGRATORY_BLINK': {
         sound.playSkill('HEAVY');
+        const arena = this.getArenaBounds();
         const weakest = [...opponents].sort((a, b) => a.hp - b.hp)[0] || primaryTarget;
         this.spawnBurstParticles(caster.container.x, caster.container.y, 0xc084fc, 10);
         caster.container.x = Phaser.Math.Clamp(
           weakest.container.x + (caster.team === 'ALLY' ? -30 : 30),
-          34,
-          this.viewW - 34
+          arena.minX,
+          arena.maxX
         );
-        caster.container.y = weakest.container.y;
+        caster.container.y = Phaser.Math.Clamp(weakest.container.y, arena.minY, arena.maxY);
         this.applyDamage(caster, weakest, mult, true, false, true);
         break;
       }
 
       case 'SUPERCHAT_RAIN': {
         sound.playSkill('WAVE');
+        const rainLabel =
+          def.id === 'baek_jw'
+            ? '설탕 콸콸!'
+            : def.id === 'oh_sh'
+              ? '물폭탄!'
+              : def.id === 'park_jw'
+                ? '특급찌라시'
+                : def.id === 'lee_js'
+                  ? '데이터폭격'
+                  : '₩50,000';
+        const shouldSugarStun = def.id === 'baek_jw' && cfg.variant === 'ANTI';
         for (let i = 0; i < 6; i++) {
           const e = opponents[i % opponents.length];
           if (!e) continue;
           const badge = this.add
-            .text(e.container.x + Phaser.Math.Between(-25, 25), e.container.y - 125, '₩50,000', {
+            .text(e.container.x + Phaser.Math.Between(-25, 25), e.container.y - 125, rainLabel, {
               fontSize: '11px',
               fontStyle: 'bold',
               backgroundColor: '#dc2626',
@@ -2964,7 +3064,12 @@ export class BattleScene extends Phaser.Scene {
             duration: 250,
             onComplete: () => {
               badge.destroy();
-              if (!e.dead) this.applyDamage(caster, e, mult * 0.55, true);
+              if (!e.dead && e.container?.scene) {
+                if (shouldSugarStun) {
+                  e.stunSec = Math.max(e.stunSec, 0.8);
+                }
+                this.applyDamage(caster, e, mult * 0.55, true);
+              }
             },
           });
         }
@@ -3371,8 +3476,9 @@ export class BattleScene extends Phaser.Scene {
 
     const text = this.add
       .text(x + jitterX, y + jitterY, label, {
-        fontFamily: '"Black Han Sans", "Noto Sans KR", sans-serif',
+        fontFamily: '"Noto Sans KR", "Pretendard Variable", sans-serif',
         fontSize,
+        fontStyle: '900',
         color,
         stroke: '#020617',
         strokeThickness: isCrit ? 3 : 2,
@@ -3482,13 +3588,14 @@ export class BattleScene extends Phaser.Scene {
     const posRecord = { x, y };
     this.activeBubblePositions.push(posRecord);
 
+    const clipped = message.length > 26 ? `${message.slice(0, 25)}…` : message;
     const textObj = this.add
-      .text(0, 0, message, {
+      .text(0, 0, clipped, {
         fontFamily: '"Noto Sans KR", sans-serif',
         fontSize: isSkill ? '9.5px' : '9px',
         fontStyle: 'bold',
         color: isSkill ? '#fef08a' : isHit ? '#fecdd3' : '#fffbeb',
-        wordWrap: { width: 118 },
+        wordWrap: { width: 132 },
         align: 'center',
       })
       .setResolution(this.dpr)
@@ -3502,14 +3609,14 @@ export class BattleScene extends Phaser.Scene {
     const borderCol = isSkill ? 0xfacc15 : isHit ? 0xfb7185 : 0xe9c46a;
 
     const bg = this.add.graphics();
-    bg.fillStyle(bgFill, 0.84);
+    bg.fillStyle(bgFill, 0.8);
     bg.lineStyle(1.3, borderCol, 0.88);
     bg.fillRoundedRect(-bw / 2, -bh / 2, bw, bh, 5);
     bg.strokeRoundedRect(-bw / 2, -bh / 2, bw, bh, 5);
 
     // Compact comic pointer tail pointing down toward speaker
     const tailOffsetX = Phaser.Math.Clamp(unit.container.x - x, -bw / 2 + 8, bw / 2 - 8);
-    bg.fillStyle(bgFill, 0.84);
+    bg.fillStyle(bgFill, 0.8);
     bg.fillTriangle(tailOffsetX - 4, bh / 2 - 1, tailOffsetX + 4, bh / 2 - 1, tailOffsetX, bh / 2 + 4.5);
     bg.lineStyle(1.2, borderCol, 0.88);
     bg.lineBetween(tailOffsetX - 4, bh / 2, tailOffsetX, bh / 2 + 4.5);

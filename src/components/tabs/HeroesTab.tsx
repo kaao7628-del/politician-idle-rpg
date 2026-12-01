@@ -1044,7 +1044,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                           <div className="ui-slot p-2">
                             <div className="text-badge text-tx-lo">공격 속도</div>
                             <div className="text-label num text-patina-200 mt-0.5">
-                              ×{selectedHeroStat.aspdMult.toFixed(2)}
+                              {(selectedHeroStat.activeAttackSpeed * selectedHeroStat.aspdMult).toFixed(2)}/s
                             </div>
                           </div>
                         </>

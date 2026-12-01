@@ -626,7 +626,7 @@ export const DUAL_FORM_COMBAT: Record<string, DualFormCombatPair> = {
         cooldownSec: 7.2,
         damageMultiplier: 4.8,
         vfx: 'GAVEL_SMASH',
-        effectType: 'TRIPLE_STUN',
+        effectType: 'AOE_DISPEL_DEF_BUFF',
       },
       statBias: {
         atkMult: 1.2,

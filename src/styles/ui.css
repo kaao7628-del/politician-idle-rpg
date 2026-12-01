@@ -285,10 +285,11 @@
     justify-content: center;
     gap: 5px;
     padding: 4px 18px;
-    font-family: var(--font-display);
+    font-family: var(--font-ui);
+    font-weight: 800;
     font-size: 14px;
     line-height: 1.15;
-    letter-spacing: 0.02em;
+    letter-spacing: -0.01em;
     color: var(--gold-200);
     background: linear-gradient(180deg, #2a1d0a 0%, #160f05 55%, #0d0802 100%);
     clip-path: polygon(
@@ -330,7 +331,10 @@
   }
   .title-plate--lg > span {
     padding: 6px 26px;
+    font-family: var(--font-display);
+    font-weight: 400;
     font-size: 18px;
+    letter-spacing: 0.02em;
   }
 
   /* 15px 미만 소형 UI 뱃지·라벨에서 두꺼운 Black Han Sans 뭉개짐 방지 */

@@ -24,11 +24,13 @@ import {
   SAVE_VERSION,
 } from '../src/services/storageAdapter';
 import { buildSmartBestDeck } from '../src/systems/autoDeck';
+import { makeEmptyDaily, makeEmptyLifetimeStats, rolloverDaily } from '../src/systems/daily';
 import {
   computeDungeonBaseRewards,
   computeDungeonClearRewards,
   DUNGEON_META,
 } from '../src/systems/dungeonRewards';
+import { makeEmptyExpeditions } from '../src/systems/expedition';
 import {
   getBulkHeroLevelUpCost,
   getBulkUpgradeCost,
@@ -53,6 +55,7 @@ import { CharacterDef, GameState, HeroVariant, OwnedHero } from '../src/types/ga
 
 function makeDefaultState(): GameState {
   return {
+    saveVersion: SAVE_VERSION,
     playerId: 'test_player',
     nickname: '테스트의원',
     roomCode: 'yeouido777',
@@ -61,91 +64,60 @@ function makeDefaultState(): GameState {
     diamonds: 3000,
     exp: 0,
     cashWon: DAILY_CASH_STIPEND_WON,
-    lastCashDate: '2026-12-01',
     soulStones: 0,
-    ownedPackages: {},
-    dailyPackageDate: '2026-12-01',
-    dailyPackageBought: {},
-    monthlyPassDaysLeft: 0,
-    monthlyPassLastClaimDate: '',
+    pollDice: 10,
+    dicePity: 0,
     stage: 1,
     maxStage: 1,
     towerFloor: 1,
-    questStep: 0,
-    stageKillsInWave: 0,
-    totalKills: 0,
     arenaScore: 1000,
     arenaWins: 0,
     arenaLosses: 0,
-    satireMode: 'ANTI',
-    heroVariants: {},
     autoBoss: true,
     autoSkill: true,
+    satireMode: 'ANTI',
+    heroVariants: {},
     gameSpeed: 1,
+    vipPassActive: false,
     sfxEnabled: true,
     bgmEnabled: true,
-    vipPassActive: false,
+    ownedPackages: {},
+    monthlyPassDaysLeft: 0,
     summonLevel: 1,
     summonExp: 0,
     totalSummons: 0,
+    relicSummons: 0,
+    specialFundClicks: 0,
     upgrades: { atk: 1, hp: 1, critRate: 0, critDmg: 0, aspd: 0, goldGain: 0 },
     ownedHeroes: {
       beginner_intern: { id: 'beginner_intern', level: 1, stars: 0, copies: 0 },
     },
+    heroPotentials: {},
     deck: ['beginner_intern'],
     ownedRelics: {},
-    dungeonTickets: { gold: 3, exp: 3, raid: 3 },
+    dungeonTickets: { gold: 3, exp: 3, raid: 3, lastResetDate: '2026-12-01' },
     dungeonClears: { gold: 0, exp: 0, raid: 0 },
-    lastDungeonResetDate: '2026-12-01',
-    pollDice: 10,
-    dicePity: 0,
-    heroPotentials: {},
     partyPointsEarned: 0,
     traits: {},
-    ingredients: {},
+    traitResetsUsed: 0,
+    expeditions: makeEmptyExpeditions(),
+    ingredients: { soju: 0, pork: 0, kimbap: 0, hanwoo: 0 },
     activeBuffs: [],
-    expeditions: [],
-    expeditionFreeRefreshDate: '',
     worldBoss: {
-      date: '',
+      date: '2026-12-01',
       attemptsLeft: 2,
       extraBought: 0,
       bestDamage: 0,
       bestTier: 0,
       lastDamage: 0,
     },
-    daily: {
-      date: '2026-12-01',
-      counters: {
-        kills: 0,
-        bossKills: 0,
-        summons: 0,
-        upgrades: 0,
-        dungeonClears: 0,
-        rerolls: 0,
-        dishesCooked: 0,
-        worldBossRuns: 0,
-      },
-      claimedIds: [],
-      bonusClaimed: false,
-    },
-    attendance: { streak: 1, lastClaimDate: '' },
-    achievementsClaimed: [],
-    unlockedTitles: [],
-    equippedTitle: '',
+    daily: makeEmptyDaily('2026-12-01', true),
+    stats: makeEmptyLifetimeStats(),
+    attendance: { cycle: 1, day: 0, lastClaimDate: '' },
+    achievements: {},
+    equippedTitle: null,
     unlockedMilestones: [],
-    stats: {
-      bossKills: 0,
-      dungeonClears: 0,
-      relicSummons: 0,
-      rerolls: 0,
-      dishesCooked: 0,
-      expeditionsCompleted: 0,
-      worldBossRuns: 0,
-    },
-    dailyDiceBoughtDate: '',
-    dailyDiceBought: 0,
-    saveVersion: SAVE_VERSION,
+    questStep: 0,
     lastSavedAt: Date.now(),
   };
 }
@@ -428,6 +400,10 @@ test('P3: All 43 dual-form heroes have distinct PRO vs ANTI real combat forms', 
   assert.equal(yiPro.skill.vfx, 'TURTLE_SHIP_VOLLEY');
   assert.equal(yiAnti.role, 'MELEE');
 
+  // Regression check: Gwanggaeto ANTI promises enemy buff dispel -> must map to AOE_DISPEL_DEF_BUFF
+  const gwangAnti = resolveHeroCombatForm(CHARACTER_MAP.gwanggaeto, 'ANTI');
+  assert.equal(gwangAnti.skill.effectType, 'AOE_DISPEL_DEF_BUFF');
+
   // Non-dual hero safe fallback
   const nonDual = CHARACTERS.find((c) => !c.dualForm)!;
   const ndPro = resolveHeroCombatForm(nonDual, 'PRO');
@@ -705,6 +681,109 @@ test('P5: Web Audio creates master compressor/lowpass & enforces polyphony cap',
   for (const cb of endedCallbacks) cb();
   const afterStats = sound.getAudioLimiterStats();
   assert.equal(afterStats.activeVoices, 0, 'All voices must clean up onended');
+});
+
+test('P2: rolloverDaily grants ₩150,000 once per day, resets tickets & pays monthly pass', () => {
+  const base = makeDefaultState();
+  base.cashWon = 10_000;
+  base.monthlyPassDaysLeft = 5;
+  base.dungeonTickets = { gold: 0, exp: 0, raid: 0, lastResetDate: '2026-12-01' };
+
+  // Same-day call must be idempotent (no double-grant)
+  const sameDay = rolloverDaily(base, '2026-12-01');
+  assert.equal(sameDay.cashWon, 10_000);
+  assert.equal(sameDay.dungeonTickets.gold, 0);
+
+  // Next-day rollover grants +₩150,000, resets tickets to 3+, pays monthly pass (+6,000 dia / +5 dice)
+  const nextDay = rolloverDaily(base, '2026-12-02');
+  assert.equal(nextDay.cashWon, 10_000 + DAILY_CASH_STIPEND_WON);
+  assert.equal(nextDay.diamonds, base.diamonds + 6_000);
+  assert.equal(nextDay.pollDice, base.pollDice + 5);
+  assert.equal(nextDay.monthlyPassDaysLeft, 4);
+  assert.equal(nextDay.dungeonTickets.gold, 3);
+  assert.equal(nextDay.dungeonTickets.exp, 3);
+  assert.equal(nextDay.dungeonTickets.raid, 3);
+  assert.equal(nextDay.daily.cashGrantClaimed, true);
+
+  // Second call on same new day must NOT double-grant
+  const again = rolloverDaily(nextDay, '2026-12-02');
+  assert.equal(again.cashWon, nextDay.cashWon);
+  assert.equal(again.diamonds, nextDay.diamonds);
+});
+
+test('P5: SoundEngine ignores suspended auto-battle SFX & preserves fanfare headroom', () => {
+  const endedCallbacks: Array<() => void> = [];
+  let oscCreated = 0;
+
+  // Reuse active ctx by forcing state='suspended' on the singleton's AudioContext
+  const rawCtx = (sound as unknown as { ctx?: { state: string; createOscillator: () => unknown } }).ctx;
+  assert.ok(rawCtx, 'SoundEngine ctx should be initialized from prior test');
+  const origCreateOsc = rawCtx.createOscillator.bind(rawCtx);
+  rawCtx.createOscillator = () => {
+    oscCreated++;
+    const osc = origCreateOsc() as { onended: (() => void) | null };
+    endedCallbacks.push(() => osc.onended?.());
+    return osc;
+  };
+
+  // While suspended (before first user tap), auto-battle SFX must NOT allocate or leak voices
+  rawCtx.state = 'suspended';
+  for (let i = 0; i < 20; i++) {
+    sound.playHit(true);
+    sound.playSkill('HEAVY');
+    sound.playCoin();
+    sound.playBossSiren();
+  }
+  assert.equal(oscCreated, 0, 'Suspended AudioContext must not allocate auto-battle SFX oscillators');
+  assert.equal(sound.getAudioLimiterStats().activeVoices, 0);
+
+  // Once running, combat SFX (LOW/NORMAL) cap at voiceCaps.NORMAL (9),
+  // preserving guaranteed headroom for HIGH priority fanfare up to voiceCaps.HIGH (14)
+  rawCtx.state = 'running';
+  const engineInternals = sound as unknown as {
+    lastHitAt: number;
+    lastSkillAt: number;
+    lastCoinAt: number;
+  };
+  for (let i = 0; i < 15; i++) {
+    engineInternals.lastHitAt = 0;
+    engineInternals.lastSkillAt = 0;
+    engineInternals.lastCoinAt = 0;
+    sound.playHit(true);
+    sound.playSkill('ROYAL');
+    sound.playCoin();
+  }
+  const beforeFanfare = sound.getAudioLimiterStats();
+  assert.equal(beforeFanfare.activeVoices, beforeFanfare.voiceCaps.NORMAL, 'Combat SFX should cap cleanly at NORMAL (9)');
+  const oscBeforeFanfare = oscCreated;
+  sound.playSummonFanfare(true, true);
+  assert.equal(
+    oscCreated - oscBeforeFanfare,
+    beforeFanfare.voiceCaps.HIGH - beforeFanfare.voiceCaps.NORMAL,
+    'HIGH fanfare must use full 5-voice reserved headroom (9 -> 14)'
+  );
+  assert.equal(sound.getAudioLimiterStats().activeVoices, beforeFanfare.voiceCaps.HIGH);
+
+  for (const cb of endedCallbacks) cb();
+  assert.equal(sound.getAudioLimiterStats().activeVoices, 0);
+});
+
+test('Regression: BattleScene critical invariants & docs/patchNotes accuracy', () => {
+  const bs = fs.readFileSync(path.resolve('src/game/scenes/BattleScene.ts'), 'utf8');
+  assert.ok(bs.includes('cancelPendingModeReset'), 'BattleScene must cancel pending modeResetTimer on retry/switch');
+  assert.ok(bs.includes('!boss.shieldBrokenSec || boss.shieldBrokenSec <= 0'), 'DUNGEON_EXP phase 2 shield must wait for shield break window');
+  assert.ok(bs.includes("def.id === 'han_dh' && cfg.variant === 'ANTI'"), 'han_dh ANTI evasion buff must be wired');
+  assert.ok(bs.includes("def.id === 'baek_jw' && cfg.variant === 'ANTI'"), 'baek_jw ANTI sugar stun must be wired');
+  assert.ok(bs.includes('const snapX = bombTarget.container.x'), 'DUAL_PISTOL_BOMB must snapshot target coords');
+  assert.ok(!/spawnDamageNumber[\s\S]{0,600}Black Han Sans/.test(bs), 'spawnDamageNumber must not use Black Han Sans (<15px)');
+
+  const patchNotes = fs.readFileSync(path.resolve('src/data/patchNotes.ts'), 'utf8');
+  assert.ok(!patchNotes.includes('데미지 12배'), 'patchNotes must not say 데미지 12배 (actual ×1.2배)');
+  assert.ok(patchNotes.includes('×1.2배') && patchNotes.includes('×2.0배'));
+
+  const kit = fs.readFileSync(path.resolve('docs/OPUS_DIAGNOSIS_KIT.md'), 'utf8');
+  assert.ok(kit.includes('ATK ×1.45'), 'OPUS_DIAGNOSIS_KIT must match actual raid enrage ATK ×1.45');
+  assert.ok(kit.includes('특활비 60,000 + 주사위 60'), 'OPUS_DIAGNOSIS_KIT must match actual transcendent package rewards');
 });
 
 console.log(`\nResult: ${passed} passed, ${failed} failed`);

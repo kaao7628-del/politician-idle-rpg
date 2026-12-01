@@ -20,11 +20,12 @@ const CLOUD_ID_STORAGE_KEY = 'politician_idle_cloud_id_v1';
 export const DEFAULT_CLOUD_SERVER_URL =
   'https://script.google.com/macros/s/AKfycbzJLs5vipv1sXc6er2QZJQlRv8rcMP2oShP5kd_5shHMfxRdUDq-TDexCkYnMnIdg06/exec';
 
-const CLOUD_SERVER_URL =
-  (import.meta.env.VITE_GAME_SERVER_URL as string | undefined) || DEFAULT_CLOUD_SERVER_URL;
+const ENV = (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const CLOUD_SERVER_URL = ENV.VITE_GAME_SERVER_URL || DEFAULT_CLOUD_SERVER_URL;
+
+const SUPABASE_URL = ENV.VITE_SUPABASE_URL;
+const SUPABASE_KEY = ENV.VITE_SUPABASE_ANON_KEY;
 
 let supabaseClient: SupabaseClient | null = null;
 if (SUPABASE_URL && SUPABASE_KEY) {

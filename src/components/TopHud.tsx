@@ -180,10 +180,10 @@ export const TopHud: React.FC<TopHudProps> = ({
               onOpenProfile();
             }}
             aria-label="프로필 및 칭호"
-            className="flex items-center gap-1.5 min-h-tap min-w-0 pr-1.5 rounded-sm text-left active:translate-y-[1px] transition-transform"
+            className="flex items-center gap-1 min-[390px]:gap-1.5 min-h-tap min-w-0 pr-0.5 rounded-sm text-left active:translate-y-[1px] transition-transform"
           >
-            <div className="relative w-8 h-8 rounded-full shrink-0 grid place-items-center bg-gradient-to-b from-gold-500/35 to-ink-900 border border-gold-400/80 shadow-frame">
-              <span className="font-extrabold text-[13px] text-gold-200 leading-none">
+            <div className="relative w-7 h-7 min-[390px]:w-8 min-[390px]:h-8 rounded-full shrink-0 grid place-items-center bg-gradient-to-b from-gold-500/35 to-ink-900 border border-gold-400/80 shadow-frame">
+              <span className="font-extrabold text-[12px] min-[390px]:text-[13px] text-gold-200 leading-none">
                 {nickInitial}
               </span>
               {state.equippedTitle && (
@@ -193,10 +193,10 @@ export const TopHud: React.FC<TopHudProps> = ({
               )}
             </div>
             <div className="min-w-0 leading-tight">
-              <div className="text-badge text-tx-lo truncate max-w-[82px]">
+              <div className="text-badge text-tx-lo truncate max-w-[66px] min-[390px]:max-w-[84px]">
                 {state.equippedTitle ? state.equippedTitle : '전투력'}
               </div>
-              <div className="num num-gold text-[15px] leading-none truncate">
+              <div className="num num-gold text-[13.5px] min-[390px]:text-[15px] leading-none whitespace-nowrap">
                 {formatNum(bonuses.combatPower)}
               </div>
             </div>
@@ -205,29 +205,29 @@ export const TopHud: React.FC<TopHudProps> = ({
           {/* 2x2 Compact Currency Cluster: 세비 · 지지율 · 특활비 · 후원금(₩) */}
           <div className="grid grid-cols-2 gap-1 shrink-0">
             <div
-              className="ui-slot w-[84px] h-[22px] px-1.5 flex items-center gap-1 border border-gold-700/60"
+              className="ui-slot w-[72px] min-[390px]:w-[82px] h-[22px] px-1 min-[390px]:px-1.5 flex items-center gap-0.5 min-[390px]:gap-1 border border-gold-700/60"
               title="보유 세비 (스탯 강화)"
             >
-              <GoldCoin size={12} />
-              <span className="num text-[11px] text-gold-200 truncate flex-1 text-right">
+              <GoldCoin size={11} />
+              <span className="num text-[10.5px] min-[390px]:text-[11px] text-gold-200 truncate flex-1 text-right">
                 {formatNum(state.gold)}
               </span>
             </div>
             <div
-              className="ui-slot w-[84px] h-[22px] px-1.5 flex items-center gap-1 border border-patina-700/60"
+              className="ui-slot w-[72px] min-[390px]:w-[82px] h-[22px] px-1 min-[390px]:px-1.5 flex items-center gap-0.5 min-[390px]:gap-1 border border-patina-700/60"
               title="보유 지지율 (영웅 레벨업)"
             >
-              <ApprovalExp size={12} />
-              <span className="num text-[11px] text-patina-200 truncate flex-1 text-right">
+              <ApprovalExp size={11} />
+              <span className="num text-[10.5px] min-[390px]:text-[11px] text-patina-200 truncate flex-1 text-right">
                 {formatNum(state.exp)}
               </span>
             </div>
             <div
-              className="ui-slot w-[84px] h-[22px] px-1.5 flex items-center gap-1 border border-sky-700/60"
+              className="ui-slot w-[72px] min-[390px]:w-[82px] h-[22px] px-1 min-[390px]:px-1.5 flex items-center gap-0.5 min-[390px]:gap-1 border border-sky-700/60"
               title="보유 특활비 (소환)"
             >
-              <DiaGem size={12} />
-              <span className="num text-[11px] text-cur-dia truncate flex-1 text-right">
+              <DiaGem size={11} />
+              <span className="num text-[10.5px] min-[390px]:text-[11px] text-cur-dia truncate flex-1 text-right">
                 {formatNum(state.diamonds)}
               </span>
             </div>
@@ -239,13 +239,13 @@ export const TopHud: React.FC<TopHudProps> = ({
                   onOpenShop();
                 }
               }}
-              className="ui-slot w-[84px] h-[22px] px-1.5 flex items-center gap-0.5 border border-amber-500/70 active:scale-95 transition-transform"
+              className="ui-slot w-[72px] min-[390px]:w-[82px] h-[22px] px-1 min-[390px]:px-1.5 flex items-center gap-0.5 border border-amber-500/70 active:scale-95 transition-transform"
               title={`정치 후원금 캐시 (매일 +₩${DAILY_CASH_STIPEND_WON.toLocaleString()} 지급 · 패키지 상점)`}
             >
               <span className="text-[10px] font-extrabold text-gold-300 leading-none shrink-0">
                 ₩
               </span>
-              <span className="num text-[11px] text-gold-100 truncate flex-1 text-right">
+              <span className="num text-[10.5px] min-[390px]:text-[11px] text-gold-100 truncate flex-1 text-right">
                 {formatNum(state.cashWon || 0)}
               </span>
             </button>

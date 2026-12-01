@@ -79,8 +79,8 @@ const BGM_PATTERNS: Record<BgmTrack, BgmPattern> = {
 };
 
 const VOICE_CAP: Record<VoicePriority, number> = {
-  LOW: 7,
-  NORMAL: 10,
+  LOW: 6,
+  NORMAL: 9,
   HIGH: 14,
 };
 
@@ -346,18 +346,22 @@ class SoundEngine {
     }
   }
 
-  private getCtx(): AudioContext | null {
+  private getCtx(requireRunning = false): AudioContext | null {
     if (!this.enabled || typeof window === 'undefined') return null;
     const ctx = this.ensureRawCtx();
     if (!ctx) return null;
-    if (ctx.state === 'suspended') {
+    if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
       ctx.resume().catch(() => {});
+      // Never queue auto-battle hit/skill oscillators onto a suspended context:
+      // doing so leaks activeVoices & causes a 14-oscillator pop on the user's first tap.
+      if (requireRunning) return null;
     }
+    if (requireRunning && ctx.state !== 'running') return null;
     return ctx;
   }
 
   playClick() {
-    const ctx = this.getCtx();
+    const ctx = this.getCtx(false);
     if (!ctx) return;
     const v = this.acquireVoice(ctx, 'SFX', 'HIGH');
     if (!v) return;
@@ -372,7 +376,7 @@ class SoundEngine {
   }
 
   playCoin() {
-    const ctx = this.getCtx();
+    const ctx = this.getCtx(true);
     if (!ctx) return;
     const nowMs = performance.now();
     if (nowMs - this.lastCoinAt < 80) return;
@@ -392,7 +396,7 @@ class SoundEngine {
   }
 
   playHit(isCrit = false) {
-    const ctx = this.getCtx();
+    const ctx = this.getCtx(true);
     if (!ctx) return;
     const nowMs = performance.now();
     if (!isCrit && nowMs - this.lastHitAt < 95) return;
@@ -424,7 +428,7 @@ class SoundEngine {
   }
 
   playSkill(kind: 'HEAVY' | 'WAVE' | 'BUFF' | 'ROYAL' = 'HEAVY') {
-    const ctx = this.getCtx();
+    const ctx = this.getCtx(true);
     if (!ctx) return;
     const nowMs = performance.now();
     // Prevent 3x-speed 10v10 simultaneous skill bursts from stacking 25+ oscillators on one frame
@@ -490,7 +494,7 @@ class SoundEngine {
   }
 
   playBossSiren() {
-    const ctx = this.getCtx();
+    const ctx = this.getCtx(true);
     if (!ctx) return;
     const now = ctx.currentTime;
     for (let i = 0; i < 2; i++) {

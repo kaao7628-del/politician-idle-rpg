@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { countClaimableBonds, TOWN_TAP_DAILY_CAP } from '../../data/bonds';
 import { TRAIT_UNLOCK_STAGE } from '../../data/traits';
 import { haptic, useHoldRepeat } from '../../hooks/useHoldRepeat';
 import {
@@ -16,22 +17,31 @@ import {
   UPGRADE_TIER_STEP,
 } from '../../systems/rewards';
 import { availablePartyPoints } from '../../systems/traits';
-import { StatUpgrades } from '../../types/game';
+import { GameState, StatUpgrades } from '../../types/game';
 import {
   BoltIcon,
+  BookIcon,
   CoinIcon,
   CrosshairIcon,
   FlameIcon,
   HeartIcon,
   LockIcon,
+  MapPinIcon,
   PartyPointIcon,
   SparkleIcon,
 } from '../../ui/icons/GameIcons';
 import { formatMult, formatNum } from '../../utils/format';
+import { BondsCodexPanel } from '../systems/BondsCodexPanel';
 import { TraitTree } from '../systems/TraitTree';
+import { YeouidoTownPanel } from '../systems/YeouidoTownPanel';
 
-export type UpgradeSubTab = 'UPGRADE' | 'TRAIT';
+export type UpgradeSubTab = 'UPGRADE' | 'PLAZA' | 'BONDS' | 'TRAIT';
 type BulkOption = 1 | 10 | 'MAX';
+
+type ExtendedUpgradeState = GameState & {
+  claimedBonds?: string[];
+  daily: GameState['daily'] & { townTaps?: number };
+};
 
 interface StatTileConfig {
   key: keyof StatUpgrades;
@@ -232,7 +242,8 @@ export interface UpgradeTabProps {
 }
 
 export const UpgradeTab: React.FC<UpgradeTabProps> = ({ initialSubTab = 'UPGRADE' }) => {
-  const { state, bonuses, upgradeStat } = useGame();
+  const { state: rawState, bonuses, upgradeStat } = useGame();
+  const state = rawState as ExtendedUpgradeState;
   const [subTab, setSubTab] = useState<UpgradeSubTab>(initialSubTab);
   const [bulk, setBulk] = useState<BulkOption>(1);
 
@@ -243,10 +254,12 @@ export const UpgradeTab: React.FC<UpgradeTabProps> = ({ initialSubTab = 'UPGRADE
   const traitUnlocked = state.maxStage >= TRAIT_UNLOCK_STAGE;
   const freePartyPoints = availablePartyPoints(state.partyPointsEarned, state.traits);
   const discountPct = bonuses.traitBonuses.upgradeDiscountPct;
+  const claimableBonds = countClaimableBonds(state.ownedHeroes, state.claimedBonds ?? []);
+  const townTapsLeft = Math.max(0, TOWN_TAP_DAILY_CAP - (state.daily.townTaps ?? 0));
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      {/* Segmented Sub-tabs: 강화 | 당헌 (44px touch height) */}
+      {/* Segmented Sub-tabs: 강화 | 광장 | 인연 | 당헌 (44px touch height) */}
       <div className="seg shrink-0 !h-11" role="tablist" aria-label="성장 하위 탭">
         <button
           type="button"
@@ -256,11 +269,51 @@ export const UpgradeTab: React.FC<UpgradeTabProps> = ({ initialSubTab = 'UPGRADE
             haptic.tap();
             setSubTab('UPGRADE');
           }}
-          className="min-h-[44px] flex items-center justify-center gap-1.5"
+          className="min-h-[44px] flex items-center justify-center gap-1 px-1"
         >
-          <FlameIcon size={15} />
-          <span>강화</span>
+          <FlameIcon size={14} />
+          <span className="whitespace-nowrap">강화</span>
         </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'PLAZA'}
+          onClick={() => {
+            haptic.tap();
+            setSubTab('PLAZA');
+          }}
+          className="min-h-[44px] flex items-center justify-center gap-1 px-1"
+        >
+          <MapPinIcon size={14} />
+          <span className="whitespace-nowrap">광장</span>
+          {townTapsLeft > 0 && (
+            <span
+              aria-hidden="true"
+              className="w-1.5 h-1.5 rounded-full bg-patina-300 shrink-0"
+            />
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'BONDS'}
+          onClick={() => {
+            haptic.tap();
+            setSubTab('BONDS');
+          }}
+          className="min-h-[44px] flex items-center justify-center gap-1 px-1"
+        >
+          <BookIcon size={14} />
+          <span className="whitespace-nowrap">인연</span>
+          {claimableBonds > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-dan-500 text-tx-hi text-[11px] num leading-none">
+              {claimableBonds}
+            </span>
+          )}
+        </button>
+
         <button
           type="button"
           role="tab"
@@ -269,12 +322,12 @@ export const UpgradeTab: React.FC<UpgradeTabProps> = ({ initialSubTab = 'UPGRADE
             haptic.tap();
             setSubTab('TRAIT');
           }}
-          className="min-h-[44px] flex items-center justify-center gap-1.5"
+          className="min-h-[44px] flex items-center justify-center gap-1 px-1"
         >
-          {traitUnlocked ? <PartyPointIcon size={15} /> : <LockIcon size={14} />}
-          <span>당헌</span>
+          {traitUnlocked ? <PartyPointIcon size={14} /> : <LockIcon size={13} />}
+          <span className="whitespace-nowrap">당헌</span>
           {traitUnlocked && freePartyPoints > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full bg-dan-500 text-tx-hi text-badge num leading-none">
+            <span className="px-1.5 py-0.5 rounded-full bg-dan-500 text-tx-hi text-[11px] num leading-none">
               {freePartyPoints > 99 ? '99+' : freePartyPoints}
             </span>
           )}
@@ -352,7 +405,21 @@ export const UpgradeTab: React.FC<UpgradeTabProps> = ({ initialSubTab = 'UPGRADE
         </div>
       )}
 
-      {/* Sub-tab 2: 당헌·당규 특성 트리 */}
+      {/* Sub-tab 2: 여의도 의사당 광장 (인터랙티브 디오라마) */}
+      {subTab === 'PLAZA' && (
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <YeouidoTownPanel />
+        </div>
+      )}
+
+      {/* Sub-tab 3: 여의도 인연 도감 (4컷 단막극 · 영구 스탯) */}
+      {subTab === 'BONDS' && (
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <BondsCodexPanel />
+        </div>
+      )}
+
+      {/* Sub-tab 4: 당헌·당규 특성 트리 */}
       {subTab === 'TRAIT' && (
         <div className="flex-1 min-h-0 overflow-hidden">
           <TraitTree />

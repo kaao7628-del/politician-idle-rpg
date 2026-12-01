@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { countClaimableBonds } from '../../data/bonds';
 import { CHARACTERS, CHARACTER_MAP, getCharacterDialogues } from '../../data/characters';
 import {
   getBreakthroughCopyCost,
@@ -10,8 +11,16 @@ import {
 } from '../../data/cashPackages';
 import { getEffectLabel } from '../../data/effectLabels';
 import { resolveHeroCombatForm } from '../../data/dualFormCombat';
+import {
+  GEAR_RARITY_META,
+  GEAR_RARITY_ORDER,
+  GEAR_SET_MAP,
+  GEAR_SLOT_META,
+  GEAR_SLOTS,
+} from '../../data/gear';
 import { RELICS } from '../../data/relics';
 import { haptic, useHoldRepeat } from '../../hooks/useHoldRepeat';
+import { resolvePublicAsset } from '../../router';
 import {
   formatHeroStarText,
   getBulkHeroLevelUpCost,
@@ -20,6 +29,20 @@ import {
   getRelicUpgradeRequirement,
   useGame,
 } from '../../state/gameStore';
+import {
+  computeHeroGearBonuses,
+  formatGearStatText,
+  GEAR_CRAFT_FIVE_DIA,
+  GEAR_CRAFT_SINGLE_DIA,
+  getBulkGearEnhanceCost,
+  getGearDismantleGold,
+  getGearEffectiveStats,
+  getGearEnhanceCost,
+  getGearItemName,
+  getHeroEquippedGear,
+  MAX_GEAR_INVENTORY,
+  MAX_GEAR_LEVEL,
+} from '../../systems/gear';
 import {
   getHeroLevelMultiplier,
   getNextMilestoneLevel,
@@ -32,6 +55,8 @@ import {
   CharacterDef,
   FACTION_META,
   Faction,
+  GearItem,
+  GearSlot,
   RARITY_META,
   RARITY_ORDER,
   RelicDef,
@@ -48,6 +73,7 @@ import {
   CoinIcon,
   CrosshairIcon,
   CrownIcon,
+  DiaIcon,
   ExpIcon,
   FlameIcon,
   GavelIcon,
@@ -63,10 +89,11 @@ import {
 import { formatMult, formatNum } from '../../utils/format';
 import { getHeroDisplayName, getHeroDisplayTitle } from '../../utils/sdRenderer';
 import { HeroAvatar } from '../HeroAvatar';
+import { BondsCodexPanel } from '../systems/BondsCodexPanel';
 import { PotentialPanel } from '../systems/PotentialPanel';
 
-export type HeroesSubTab = 'HEROES' | 'CODEX' | 'RELICS';
-type DetailSubTab = 'INFO' | 'GROW' | 'POTENTIAL';
+export type HeroesSubTab = 'HEROES' | 'CODEX' | 'BONDS' | 'RELICS';
+type DetailSubTab = 'INFO' | 'GROW' | 'GEAR' | 'POTENTIAL';
 type HeroFilterKey =
   | 'ALL'
   | 'OWNED'
@@ -134,6 +161,37 @@ function renderRelicSvg(relic: RelicDef, size = 22): React.ReactNode {
       return <HeartIcon size={size} />;
     default:
       return <RelicIcon size={size} />;
+  }
+}
+
+const RelicArtThumb: React.FC<{ relic: RelicDef }> = ({ relic }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  if (imgFailed) {
+    return <>{renderRelicSvg(relic, 24)}</>;
+  }
+  return (
+    <img
+      src={resolvePublicAsset(`/assets/relics/${relic.id}.png`)}
+      alt={relic.name}
+      loading="lazy"
+      onError={() => setImgFailed(true)}
+      className="w-full h-full object-contain p-0.5"
+    />
+  );
+};
+
+function renderGearSetIcon(setId: GearItem['setId'], size = 16): React.ReactNode {
+  switch (setId) {
+    case 'bulletproof_vest':
+      return <ShieldIcon size={size} />;
+    case 'burner_phone':
+      return <BoltIcon size={size} />;
+    case 'golden_gavel':
+      return <GavelIcon size={size} />;
+    case 'hearing_mic':
+      return <CrosshairIcon size={size} />;
+    case 'golden_corp_card_gear':
+      return <CoinIcon size={size} />;
   }
 }
 
@@ -213,6 +271,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
   const {
     state,
     bonuses,
+    hud,
     getHeroVariant,
     setHeroVariant,
     levelUpHero,
@@ -221,12 +280,21 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
     breakthroughHero,
     salvageOverflowShards,
     toggleDeckHero,
+    equipGear,
+    unequipGear,
+    autoEquipHeroGear,
+    enhanceGear,
+    craftGear,
+    dismantleGear,
+    dismantleBulkGear,
   } = useGame();
 
   const [subTab, setSubTab] = useState<HeroesSubTab>(initialSubTab);
   const [filter, setFilter] = useState<HeroFilterKey>('ALL');
   const [selectedHeroId, setSelectedHeroId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<DetailSubTab>('INFO');
+  const [gearSlotFilter, setGearSlotFilter] = useState<'ALL' | GearSlot>('ALL');
+  const [selectedGearUid, setSelectedGearUid] = useState<string | null>(null);
 
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -325,6 +393,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
     haptic.tap();
     setDetailTab(initialDetail);
     setSelectedHeroId(heroId);
+    setSelectedGearUid(null);
   };
 
   const navigateHero = (dir: -1 | 1) => {
@@ -332,6 +401,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
     haptic.tap();
     const nextIdx = (selectedIndex + dir + navList.length) % navList.length;
     setSelectedHeroId(navList[nextIdx].id);
+    setSelectedGearUid(null);
   };
 
   const handleDetailSwipeStart = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -352,6 +422,10 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
 
   const ownedHeroCount = Object.keys(state.ownedHeroes).length;
   const ownedRelicCount = Object.keys(state.ownedRelics).length;
+  const claimableBondsCount = useMemo(
+    () => countClaimableBonds(state.ownedHeroes, state.claimedBonds || []),
+    [state.ownedHeroes, state.claimedBonds]
+  );
 
   const selectedVariant = selectedDef ? getHeroVariant(selectedDef.id) : 'ANTI';
   const selectedForm = selectedDef
@@ -361,9 +435,36 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
   const selectedInDeck = selectedDef ? state.deck.includes(selectedDef.id) : false;
   const selectedDispatched = selectedDef ? dispatchedSet.has(selectedDef.id) : false;
 
+  const gearInventory = state.gearInventory || [];
+  const selectedHeroEquipped = useMemo(
+    () => (selectedDef ? getHeroEquippedGear(selectedDef.id, gearInventory) : {}),
+    [selectedDef, gearInventory]
+  );
+  const selectedHeroGearBonuses = useMemo(
+    () => (selectedDef ? computeHeroGearBonuses(selectedDef.id, gearInventory) : null),
+    [selectedDef, gearInventory]
+  );
+  const selectedGearItem = useMemo(
+    () =>
+      selectedGearUid ? gearInventory.find((g) => g.uid === selectedGearUid) || null : null,
+    [gearInventory, selectedGearUid]
+  );
+  const sortedGearInventory = useMemo(() => {
+    return gearInventory
+      .filter((g) => (gearSlotFilter === 'ALL' ? true : g.slot === gearSlotFilter))
+      .sort((a, b) => {
+        const aSelf = selectedDef && a.equippedHeroId === selectedDef.id ? 2 : a.equippedHeroId ? 0 : 1;
+        const bSelf = selectedDef && b.equippedHeroId === selectedDef.id ? 2 : b.equippedHeroId ? 0 : 1;
+        if (aSelf !== bSelf) return bSelf - aSelf;
+        const rDiff = GEAR_RARITY_ORDER.indexOf(b.rarity) - GEAR_RARITY_ORDER.indexOf(a.rarity);
+        if (rDiff !== 0) return rDiff;
+        return (b.level || 0) - (a.level || 0);
+      });
+  }, [gearInventory, gearSlotFilter, selectedDef]);
+
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      {/* Top Sub-tab bar: 정치인 | 도감 | 유물 (44px touch height) */}
+      {/* Top Sub-tab bar: 정치인 | 도감 | 인연 | 유물 (44px touch height) */}
       <div className="seg shrink-0 !h-11" role="tablist" aria-label="영웅 하위 탭">
         <button
           type="button"
@@ -373,12 +474,9 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
             haptic.tap();
             setSubTab('HEROES');
           }}
-          className="min-h-[44px] flex items-center justify-center gap-1"
+          className="min-h-[44px] flex items-center justify-center gap-1 px-1"
         >
           <span>정치인</span>
-          <span className="text-badge num text-tx-lo">
-            {ownedHeroCount}/{CHARACTERS.length}
-          </span>
           {ascendableCount > 0 && (
             <span className="px-1.5 py-0.5 rounded-full bg-dan-500 text-tx-hi text-badge num leading-none">
               {ascendableCount}
@@ -394,10 +492,29 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
             haptic.tap();
             setSubTab('CODEX');
           }}
-          className="min-h-[44px] flex items-center justify-center gap-1"
+          className="min-h-[44px] flex items-center justify-center gap-1 px-1"
         >
-          <BookIcon size={14} />
+          <BookIcon size={13} />
           <span>도감</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'BONDS'}
+          onClick={() => {
+            haptic.tap();
+            setSubTab('BONDS');
+          }}
+          className="min-h-[44px] flex items-center justify-center gap-1 px-1"
+        >
+          <HeartIcon size={13} />
+          <span>인연</span>
+          {claimableBondsCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-gold-400 text-ink-950 text-badge num font-extrabold leading-none">
+              {claimableBondsCount}
+            </span>
+          )}
         </button>
 
         <button
@@ -408,9 +525,9 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
             haptic.tap();
             setSubTab('RELICS');
           }}
-          className="min-h-[44px] flex items-center justify-center gap-1"
+          className="min-h-[44px] flex items-center justify-center gap-1 px-1"
         >
-          <RelicIcon size={14} />
+          <RelicIcon size={13} />
           <span>유물</span>
           <span className="text-badge num text-tx-lo">
             {ownedRelicCount}/{RELICS.length}
@@ -525,7 +642,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                         />
 
                         {/* Top-left Level or Unowned plate */}
-                        <span className="absolute top-0.5 left-0.5 px-1 py-0.5 rounded-xs bg-ink-950/88 text-badge num leading-none text-tx-hi">
+                        <span className="absolute top-0.5 left-0.5 px-1 py-0.5 rounded-xs bg-ink-950/90 text-badge num leading-none text-tx-hi">
                           {owned ? `Lv.${owned.level}` : '미보유'}
                         </span>
 
@@ -709,7 +826,14 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
         </div>
       )}
 
-      {/* Sub-tab 3: 유물 (법안 · 보좌관) */}
+      {/* Sub-tab 3: 인연 도감 (Cookie Run Political Satire Bond Stories) */}
+      {subTab === 'BONDS' && (
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <BondsCodexPanel />
+        </div>
+      )}
+
+      {/* Sub-tab 4: 유물 (법안 · 보좌관 — Illustrated Sticker Relics) */}
       {subTab === 'RELICS' && (
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden game-scroll px-2.5 py-2 space-y-1.5">
           <div className="ui-frame ui-frame--patina p-2.5 flex items-center justify-between">
@@ -742,9 +866,9 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
                     data-rarity={relic.rarity}
-                    className="rarity-frame w-11 h-11 shrink-0 flex items-center justify-center"
+                    className="rarity-frame w-12 h-12 shrink-0 flex items-center justify-center overflow-hidden"
                   >
-                    {renderRelicSvg(relic, 22)}
+                    <RelicArtThumb relic={relic} />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
@@ -760,7 +884,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                     </div>
                     <p className="text-cap text-tx-lo truncate mt-0.5">
                       {owned && owned.level < MAX_RELIC_LEVEL
-                        ? `다음 강화 조각 ${owned.copies}/${getRelicUpgradeRequirement(owned.level)} · ${relic.flavorText}`
+                        ? `다음 강화 조각 ${owned.copies ?? 0}/${getRelicUpgradeRequirement(owned.level)} · ${relic.flavorText}`
                         : relic.flavorText}
                     </p>
                   </div>
@@ -944,11 +1068,18 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                         />
                         <div className="min-w-0">
                           <div
-                            className={`text-badge leading-tight ${
+                            className={`inline-flex items-center gap-1 text-badge leading-tight ${
                               mode === 'PRO' ? 'text-patina-200' : 'text-dan-300'
                             }`}
                           >
-                            {mode === 'PRO' ? '✨ 지지' : '🌶️ 풍자'} · {ROLE_META[modeForm.role].label}
+                            {mode === 'PRO' ? (
+                              <SparkleIcon size={11} />
+                            ) : (
+                              <FlameIcon size={11} />
+                            )}
+                            <span>
+                              {mode === 'PRO' ? '지지' : '풍자'} · {ROLE_META[modeForm.role].label}
+                            </span>
                           </div>
                           <div className="text-cap font-bold text-tx-hi truncate leading-tight mt-0.5">
                             {formLabel}
@@ -961,12 +1092,13 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
               )}
             </div>
 
-            {/* Detail Inner Segmented Tabs: 정보 | 성장 | 잠재력 */}
+            {/* Detail Inner Segmented Tabs: 정보 | 성장 | 장착품 | 잠재력 */}
             <div className="seg shrink-0 !h-11" role="tablist" aria-label="영웅 상세 탭">
               {(
                 [
                   { id: 'INFO', label: '정보' },
                   { id: 'GROW', label: '성장' },
+                  { id: 'GEAR', label: '장착품' },
                   { id: 'POTENTIAL', label: '잠재력' },
                 ] as const
               ).map((t) => (
@@ -979,9 +1111,15 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                     haptic.tap();
                     setDetailTab(t.id);
                   }}
-                  className="min-h-[44px] flex items-center justify-center"
+                  className="min-h-[44px] flex items-center justify-center gap-1"
                 >
-                  {t.label}
+                  <span>{t.label}</span>
+                  {t.id === 'GEAR' &&
+                    Object.keys(selectedHeroEquipped).length > 0 && (
+                      <span className="text-badge num text-gold-300">
+                        {Object.keys(selectedHeroEquipped).length}/4
+                      </span>
+                    )}
                 </button>
               ))}
             </div>
@@ -1004,7 +1142,9 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                           </span>
                         )}
                         {selectedHeroStat && (
-                          <span className="text-badge text-patina-300">버프 · 잠재력 반영</span>
+                          <span className="text-badge text-patina-300">
+                            진형 · 장착품 · 인연 반영
+                          </span>
                         )}
                       </div>
                     </div>
@@ -1081,13 +1221,23 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                           <span className="text-badge text-gold-400">고유 궁극기</span>
                           {selectedDef.dualForm && (
                             <span
-                              className={`px-1.5 py-0.5 rounded-xs border text-badge leading-none ${
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs border text-badge leading-none ${
                                 selectedVariant === 'PRO'
                                   ? 'bg-patina-900/90 border-patina-500/70 text-patina-200'
                                   : 'bg-dan-900/70 border-dan-400/70 text-dan-200'
                               }`}
                             >
-                              {selectedVariant === 'PRO' ? '✨ 지지 전용' : '🌶️ 풍자 전용'}
+                              {selectedVariant === 'PRO' ? (
+                                <>
+                                  <SparkleIcon size={10} />
+                                  <span>지지 전용</span>
+                                </>
+                              ) : (
+                                <>
+                                  <FlameIcon size={10} />
+                                  <span>풍자 전용</span>
+                                </>
+                              )}
                             </span>
                           )}
                         </div>
@@ -1183,18 +1333,18 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                               : selectedOwned.stars === 4
                                 ? '★5 승급 시 잠재력 3번 슬롯 해금 (다음 단계부터 붉은별!)'
                                 : selectedOwned.stars === 9
-                                  ? '다음 승급 시 🌙 달 등급 각성 진입!'
+                                  ? '다음 승급 시 달 등급 각성 진입!'
                                   : null;
 
                         return (
                           <div className="ui-frame ui-frame--ornate p-3 space-y-2.5">
                             <div className="flex items-center justify-between">
                               <span className="font-extrabold text-label text-gold-200">
-                                성급 초월 (노란별 → 붉은별 → 달🌙)
+                                성급 초월 (노란별 → 붉은별 → 달 각성)
                               </span>
                               <span className="text-cap num text-gold-300">
                                 {isMaxStar
-                                  ? '최대 달 각성 🌙5'
+                                  ? '최대 달 각성 5단계'
                                   : `조각 ${selectedOwned.copies} / ${req}`}
                               </span>
                             </div>
@@ -1238,7 +1388,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                               onClick={() => ascendHero(selectedDef.id)}
                             >
                               {isMaxStar
-                                ? '최대 달 각성 🌙5 완료'
+                                ? '최대 달 각성 5단계 완료'
                                 : `${formatHeroStarText(selectedOwned.stars + 1)} 초월 승급`}
                             </Button>
 
@@ -1309,6 +1459,15 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                         >
                           지역구 파견중 (복귀 후 편성 가능)
                         </Button>
+                      ) : hud.mode !== 'IDLE_STAGE' ? (
+                        <Button
+                          variant="ink"
+                          fullWidth
+                          disabled
+                          leftIcon={<LockIcon size={16} />}
+                        >
+                          특수 전투 중 편성 잠금
+                        </Button>
                       ) : (
                         <Button
                           variant={selectedInDeck ? 'red' : 'patina'}
@@ -1331,7 +1490,496 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                 </>
               )}
 
-              {/* TAB 3: POTENTIAL (WP6 PotentialPanel) */}
+              {/* TAB 3: GEAR (여의도 장착품 / 토핑 — Cookie Run Inspired 5 Sets, 4 Slots, +0~+12) */}
+              {detailTab === 'GEAR' && (
+                <div className="space-y-3">
+                  {selectedOwned ? (
+                    <>
+                      {/* 4 Equipped Slots (모자 / 무기 / 의상 / 장신구) + 1-Tap Auto-Equip */}
+                      <div className="ui-frame ui-frame--ornate p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="font-extrabold text-label text-gold-200">
+                              여의도 장착품 (토핑 · 4슬롯)
+                            </div>
+                            <div className="text-cap text-tx-lo">
+                              동일 세트 2개/4개 장착 시 강력한 세트 효과 발동
+                            </div>
+                          </div>
+                          <Button
+                            variant="gold"
+                            size="sm"
+                            hapticTap
+                            leftIcon={<SparkleIcon size={13} />}
+                            onClick={() => {
+                              autoEquipHeroGear(selectedDef.id);
+                            }}
+                            className="!min-h-[40px] shrink-0"
+                          >
+                            최적 일괄 장착
+                          </Button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          {GEAR_SLOTS.map((slot) => {
+                            const item = selectedHeroEquipped[slot];
+                            const slotMeta = GEAR_SLOT_META[slot];
+                            if (!item) {
+                              return (
+                                <button
+                                  key={slot}
+                                  type="button"
+                                  onClick={() => {
+                                    haptic.tap();
+                                    setGearSlotFilter(slot);
+                                    setSelectedGearUid(null);
+                                  }}
+                                  className="ui-slot min-h-[76px] p-2 border border-dashed border-gold-700/50 flex flex-col items-center justify-center gap-0.5 text-tx-lo active:scale-95 transition-transform"
+                                >
+                                  <span className="text-badge font-bold">{slotMeta.label}</span>
+                                  <span className="text-cap text-tx-dim">빈 슬롯 · 탭하여 필터</span>
+                                </button>
+                              );
+                            }
+
+                            const setDef = GEAR_SET_MAP[item.setId];
+                            const eff = getGearEffectiveStats(item);
+                            const isSelected = selectedGearUid === item.uid;
+                            return (
+                              <button
+                                key={slot}
+                                type="button"
+                                onClick={() => {
+                                  haptic.tap();
+                                  setSelectedGearUid(item.uid);
+                                }}
+                                data-rarity={item.rarity}
+                                className={`rarity-frame min-h-[76px] p-2 text-left flex flex-col justify-between transition-transform active:scale-[0.98] ${
+                                  isSelected
+                                    ? 'ring-2 ring-gold-200 shadow-[0_0_12px_rgba(233,196,106,0.5)]'
+                                    : ''
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs border text-[10.5px] font-bold leading-none ${setDef.badgeClass}`}
+                                  >
+                                    {renderGearSetIcon(item.setId, 11)}
+                                    {setDef.shortName}
+                                  </span>
+                                  <span className="text-badge num font-extrabold text-gold-200">
+                                    +{item.level}
+                                  </span>
+                                </div>
+                                <div className="text-cap font-extrabold text-tx-hi truncate mt-1">
+                                  {getGearItemName(item)}
+                                </div>
+                                <div className="flex items-center justify-between gap-1 text-[10.5px] num mt-0.5">
+                                  <span className="text-gold-200 font-bold truncate">
+                                    {formatGearStatText(item.mainStat, eff.mainValue)}
+                                  </span>
+                                  <span className="text-tx-lo truncate">
+                                    {formatGearStatText(item.subStat, eff.subValue)}
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Active 2-Set / 4-Set Bonus Chips */}
+                        <div className="pt-1 border-t border-gold-700/35">
+                          {selectedHeroGearBonuses &&
+                          selectedHeroGearBonuses.activeSets.length > 0 ? (
+                            <div className="space-y-1">
+                              {selectedHeroGearBonuses.activeSets.map((s) => {
+                                const def = GEAR_SET_MAP[s.setId];
+                                return (
+                                  <div
+                                    key={s.setId}
+                                    className="ui-slot px-2.5 py-1.5 border border-patina-500/60 flex items-center justify-between gap-2"
+                                  >
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs border text-badge shrink-0 ${def.badgeClass}`}
+                                    >
+                                      {renderGearSetIcon(s.setId, 12)}
+                                      {def.name} ({s.tier}세트)
+                                    </span>
+                                    <span className="text-cap font-bold text-patina-200 truncate">
+                                      {s.desc}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div className="text-cap text-tx-lo text-center py-0.5">
+                              같은 세트 장착품 2개 이상 착용 시 세트 시너지가 발동합니다.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Selected Gear Inspector: Enhance (+0 ~ +12), Equip/Unequip & Individual Dismantle */}
+                      {selectedGearItem && (() => {
+                        const setDef = GEAR_SET_MAP[selectedGearItem.setId];
+                        const eff = getGearEffectiveStats(selectedGearItem);
+                        const nextEff =
+                          selectedGearItem.level < MAX_GEAR_LEVEL
+                            ? getGearEffectiveStats({
+                                ...selectedGearItem,
+                                level: selectedGearItem.level + 1,
+                              })
+                            : null;
+                        const enhanceCost = getGearEnhanceCost(selectedGearItem);
+                        const bulkEnhance = getBulkGearEnhanceCost(selectedGearItem, 3, state.gold);
+                        const dismantleGold = getGearDismantleGold(selectedGearItem);
+                        const isEquippedHere = selectedGearItem.equippedHeroId === selectedDef.id;
+                        const equippedByOther =
+                          selectedGearItem.equippedHeroId && !isEquippedHere
+                            ? CHARACTER_MAP[selectedGearItem.equippedHeroId]
+                            : null;
+                        const canDismantleSelected = !selectedGearItem.equippedHeroId;
+
+                        return (
+                          <div className="ui-frame ui-frame--patina p-3 space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-xs border text-badge ${setDef.badgeClass}`}
+                                  >
+                                    {setDef.name}
+                                  </span>
+                                  <span
+                                    className={`text-badge font-bold ${
+                                      RARITY_META[selectedGearItem.rarity].textColor
+                                    }`}
+                                  >
+                                    [{GEAR_RARITY_META[selectedGearItem.rarity].label}]
+                                  </span>
+                                  <span className="text-badge text-tx-lo">
+                                    {GEAR_SLOT_META[selectedGearItem.slot].label}
+                                  </span>
+                                </div>
+                                <div className="font-display text-title text-gold-100 mt-0.5">
+                                  {getGearItemName(selectedGearItem)}{' '}
+                                  <span className="num text-gold-300">
+                                    +{selectedGearItem.level}/{MAX_GEAR_LEVEL}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {canDismantleSelected && (
+                                  <Button
+                                    variant="ink"
+                                    size="sm"
+                                    hapticTap
+                                    onClick={() => {
+                                      const uid = selectedGearItem.uid;
+                                      if (dismantleGear(uid)) {
+                                        setSelectedGearUid(null);
+                                      }
+                                    }}
+                                    className="!min-h-[40px] !px-2"
+                                  >
+                                    <span className="inline-flex items-center gap-0.5 num text-[11px] text-dan-200">
+                                      분해 (+{formatNum(dismantleGold)})
+                                    </span>
+                                  </Button>
+                                )}
+                                <Button
+                                  variant={isEquippedHere ? 'red' : 'patina'}
+                                  size="sm"
+                                  hapticTap
+                                  onClick={() => {
+                                    if (isEquippedHere) {
+                                      unequipGear(selectedGearItem.uid);
+                                    } else {
+                                      equipGear(selectedDef.id, selectedGearItem.uid);
+                                    }
+                                  }}
+                                  className="!min-h-[40px] shrink-0"
+                                >
+                                  {isEquippedHere
+                                    ? '해제'
+                                    : equippedByOther
+                                      ? '가져와 장착'
+                                      : '장착'}
+                                </Button>
+                              </div>
+                            </div>
+
+                            {equippedByOther && (
+                              <div className="text-badge text-gold-300">
+                                현재 {getHeroDisplayName(equippedByOther)} 착용 중
+                              </div>
+                            )}
+
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <div className="ui-slot p-2">
+                                <div className="text-badge text-tx-lo">주 옵션</div>
+                                <div className="text-cap font-extrabold text-gold-200 num mt-0.5">
+                                  {formatGearStatText(selectedGearItem.mainStat, eff.mainValue)}
+                                  {nextEff && (
+                                    <span className="text-patina-300">
+                                      {' '}
+                                      → {nextEff.mainValue}%
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="ui-slot p-2">
+                                <div className="text-badge text-tx-lo">부 옵션</div>
+                                <div className="text-cap font-extrabold text-tx-hi num mt-0.5">
+                                  {formatGearStatText(selectedGearItem.subStat, eff.subValue)}
+                                  {nextEff && (
+                                    <span className="text-patina-300">
+                                      {' '}
+                                      → {nextEff.subValue}%
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="text-badge text-tx-lo leading-snug">
+                              2세트: {setDef.twoSetDesc} · 4세트: {setDef.fourSetDesc}
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              <Button
+                                variant="gold"
+                                size="sm"
+                                hapticTap
+                                disabled={
+                                  selectedGearItem.level >= MAX_GEAR_LEVEL ||
+                                  state.gold < enhanceCost
+                                }
+                                onClick={() => enhanceGear(selectedGearItem.uid, 1)}
+                                className="!min-h-[42px]"
+                              >
+                                {selectedGearItem.level >= MAX_GEAR_LEVEL ? (
+                                  '최대 강화 +12'
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 num text-[11px]">
+                                    +1 (<CoinIcon size={12} />
+                                    {formatNum(enhanceCost)})
+                                  </span>
+                                )}
+                              </Button>
+                              <Button
+                                variant="patina"
+                                size="sm"
+                                hapticTap
+                                disabled={
+                                  selectedGearItem.level >= MAX_GEAR_LEVEL ||
+                                  bulkEnhance.steps === 0
+                                }
+                                onClick={() => enhanceGear(selectedGearItem.uid, 3)}
+                                className="!min-h-[42px]"
+                              >
+                                {selectedGearItem.level >= MAX_GEAR_LEVEL ? (
+                                  '+6/+9/+12 완료'
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 num text-[11px]">
+                                    +{bulkEnhance.steps > 0 ? bulkEnhance.steps : Math.min(3, MAX_GEAR_LEVEL - selectedGearItem.level)} (
+                                    <CoinIcon size={12} />
+                                    {formatNum(bulkEnhance.cost)})
+                                  </span>
+                                )}
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {/* Quick Gear Craft & Multi-Tier Salvage Strip (Never 120-Slot Soft-Lock!) */}
+                      <div className="ui-frame p-2.5 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="text-label font-extrabold text-gold-200">
+                            장착품 제작 · 보관함 ({gearInventory.length}/{MAX_GEAR_INVENTORY})
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                haptic.tap();
+                                dismantleBulkGear('RARE');
+                              }}
+                              className="min-h-[34px] px-2 rounded-xs bg-ink-900 border border-ink-600 text-badge font-bold text-tx-md"
+                            >
+                              레어 분해
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                haptic.tap();
+                                dismantleBulkGear('EPIC_ZERO');
+                              }}
+                              className="min-h-[34px] px-2 rounded-xs bg-ink-900 border border-dan-600/60 text-badge font-bold text-dan-200"
+                            >
+                              에픽(+0) 분해
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Button
+                            variant="ink"
+                            size="sm"
+                            hapticTap
+                            disabled={state.diamonds < GEAR_CRAFT_SINGLE_DIA}
+                            onClick={() => {
+                              const res = craftGear(1);
+                              if (res?.[0]) setSelectedGearUid(res[0].uid);
+                            }}
+                            className="!min-h-[40px]"
+                          >
+                            <span className="inline-flex items-center gap-1 num text-cap">
+                              1회 제작 (<DiaIcon size={12} />
+                              {GEAR_CRAFT_SINGLE_DIA})
+                            </span>
+                          </Button>
+                          <Button
+                            variant="gold"
+                            size="sm"
+                            hapticTap
+                            disabled={state.diamonds < GEAR_CRAFT_FIVE_DIA}
+                            onClick={() => {
+                              const res = craftGear(5);
+                              if (res?.[0]) setSelectedGearUid(res[0].uid);
+                            }}
+                            className="!min-h-[40px]"
+                          >
+                            <span className="inline-flex items-center gap-1 num text-cap">
+                              5연 제작 (<DiaIcon size={12} />
+                              {formatNum(GEAR_CRAFT_FIVE_DIA)})
+                            </span>
+                          </Button>
+                        </div>
+                      </div>
+
+                      {/* Slot Filter + Owned Satire Gear List */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-1 overflow-x-auto game-scroll">
+                          {(
+                            [
+                              { key: 'ALL', label: '전체' },
+                              { key: 'HEAD', label: '모자' },
+                              { key: 'WEAPON', label: '무기' },
+                              { key: 'OUTFIT', label: '의상' },
+                              { key: 'ACCESSORY', label: '장신구' },
+                            ] as const
+                          ).map((f) => {
+                            const active = gearSlotFilter === f.key;
+                            return (
+                              <button
+                                key={f.key}
+                                type="button"
+                                onClick={() => {
+                                  haptic.tap();
+                                  setGearSlotFilter(f.key);
+                                }}
+                                className="min-h-[36px] flex items-center shrink-0"
+                              >
+                                <span
+                                  className={`h-7 px-2.5 rounded-xs border text-badge font-bold inline-flex items-center ${
+                                    active
+                                      ? 'bg-gold-500/20 border-gold-400 text-gold-200'
+                                      : 'bg-ink-900 border-ink-600 text-tx-lo'
+                                  }`}
+                                >
+                                  {f.label}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {sortedGearInventory.length === 0 ? (
+                          <div className="ui-frame p-4 text-center text-cap text-tx-lo">
+                            해당 부위의 장착품이 없습니다. 던전·탑·월드보스 또는 제작으로 획득하세요.
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {sortedGearInventory.map((item) => {
+                              const setDef = GEAR_SET_MAP[item.setId];
+                              const eff = getGearEffectiveStats(item);
+                              const isSelected = selectedGearUid === item.uid;
+                              const eqHero = item.equippedHeroId
+                                ? CHARACTER_MAP[item.equippedHeroId]
+                                : null;
+                              const isMine = item.equippedHeroId === selectedDef.id;
+                              return (
+                                <button
+                                  key={item.uid}
+                                  type="button"
+                                  onClick={() => {
+                                    haptic.tap();
+                                    setSelectedGearUid(item.uid);
+                                  }}
+                                  data-rarity={item.rarity}
+                                  className={`rarity-frame p-2 text-left flex flex-col gap-1 transition-transform active:scale-[0.98] ${
+                                    isSelected
+                                      ? 'ring-2 ring-gold-200'
+                                      : isMine
+                                        ? 'ring-1 ring-patina-400'
+                                        : ''
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-1 py-0.5 rounded-xs border text-[10.5px] font-bold leading-none ${setDef.badgeClass}`}
+                                    >
+                                      {renderGearSetIcon(item.setId, 10)}
+                                      {setDef.shortName}
+                                    </span>
+                                    <span className="text-badge num text-gold-200">
+                                      +{item.level}
+                                    </span>
+                                  </div>
+                                  <div className="text-cap font-extrabold text-tx-hi truncate">
+                                    {getGearItemName(item)}
+                                  </div>
+                                  <div className="flex items-center justify-between gap-1 text-[10.5px] num">
+                                    <span className="text-gold-200 font-bold truncate">
+                                      {formatGearStatText(item.mainStat, eff.mainValue)}
+                                    </span>
+                                    <span className="text-tx-lo shrink-0">
+                                      {GEAR_SLOT_META[item.slot].short}
+                                    </span>
+                                  </div>
+                                  {eqHero && (
+                                    <div
+                                      className={`text-[10.5px] font-bold truncate ${
+                                        isMine ? 'text-patina-300' : 'text-tx-lo'
+                                      }`}
+                                    >
+                                      {isMine ? '✓ 장착중' : `착용: ${getHeroDisplayName(eqHero)}`}
+                                    </div>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="ui-frame p-5 text-center space-y-2">
+                      <LockIcon size={24} className="mx-auto" />
+                      <div className="font-extrabold text-label text-gold-200">
+                        영웅 보유 시 장착품 개방
+                      </div>
+                      <p className="text-cap text-tx-lo">
+                        영웅을 소환하면 5대 여의도 풍자 장착품 세트를 장착하고 +12까지 강화할 수 있습니다.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 4: POTENTIAL (WP6 PotentialPanel) */}
               {detailTab === 'POTENTIAL' && (
                 <div>
                   {selectedOwned ? (

@@ -23,9 +23,22 @@ import { HeroAvatar } from './HeroAvatar';
  * In-Arena Battle Overlays rendered strictly inside the battle section (§1.5.1, U5).
  * Positioned dynamically from `--hud-h` so nothing ever collides with TopHud or SideRail.
  */
-export const BattleOverlays: React.FC = () => {
+export const BattleOverlays: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { hud, bossWarning, cutIn } = useGame();
   const feverOn = hud.feverActiveSec > 0;
+
+  const warningHeader = (() => {
+    switch (bossWarning?.mode) {
+      case 'PVP_ARENA':
+        return '원내대표 10v10 결투장';
+      case 'TOWER':
+        return '본회의장 무한의 탑';
+      case 'WORLD_BOSS':
+        return '월드보스 카르텔 경보';
+      default:
+        return '긴급 국정감사 경보';
+    }
+  })();
 
   return (
     <>
@@ -37,14 +50,20 @@ export const BattleOverlays: React.FC = () => {
         />
       )}
 
-      {/* 2. Live Combo Counter (right-offset clear of SideRailRight) */}
+      {/* 2. Live Combo Counter (dedicated right lane, clear of SideRailRight & Cut-In) */}
       {hud.comboCount >= 3 && (
         <div
-          style={{ top: 'calc(var(--hud-h, 88px) + 6px)' }}
-          className="absolute right-[52px] z-20 pointer-events-none text-right"
+          style={{
+            top: compact
+              ? 'calc(var(--hud-h, 88px) + 39px)'
+              : 'calc(var(--hud-h, 88px) + 6px)',
+          }}
+          className={`absolute z-20 pointer-events-none text-right ${
+            compact ? 'right-2' : 'right-[54px]'
+          }`}
         >
           <div className="flex items-baseline justify-end gap-1">
-            <span className="num num-gold num-outline text-[24px] leading-none">
+            <span className="num num-gold num-outline text-[22px] leading-none">
               {hud.comboCount}
             </span>
             <span className="font-display text-cap text-gold-200 num-outline">연타</span>
@@ -61,7 +80,11 @@ export const BattleOverlays: React.FC = () => {
       {/* 3. Protest Truck Bonus Banner */}
       {hud.truckActive && (
         <div
-          style={{ top: 'calc(var(--hud-h, 88px) + 6px)' }}
+          style={{
+            top: compact
+              ? 'calc(var(--hud-h, 88px) + 39px)'
+              : 'calc(var(--hud-h, 88px) + 46px)',
+          }}
           className="absolute left-1/2 -translate-x-1/2 z-20 pointer-events-none max-w-[240px]"
         >
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-dan-700/95 border border-gold-300 text-paper-100 text-badge shadow-frame whitespace-nowrap">
@@ -72,14 +95,22 @@ export const BattleOverlays: React.FC = () => {
         </div>
       )}
 
-      {/* 4. Boss Warning Siren Banner */}
+      {/* 4. Boss / Mode Warning Siren Banner */}
       {bossWarning && (
         <div className="absolute inset-0 z-30 pointer-events-none flex items-center justify-center animate-siren">
           <div className="w-full bg-gradient-to-r from-transparent via-dan-700/95 to-transparent border-y-2 border-gold-400 py-3 px-4 text-center shadow-2xl">
             <div className="inline-flex items-center justify-center gap-1.5 text-gold-200 text-cap font-extrabold tracking-wide mb-0.5">
-              <SkullBossIcon size={16} />
-              <span>긴급 국정감사 경보</span>
-              <SkullBossIcon size={16} />
+              {bossWarning.mode === 'PVP_ARENA' ? (
+                <GavelIcon size={16} />
+              ) : (
+                <SkullBossIcon size={16} />
+              )}
+              <span>{warningHeader}</span>
+              {bossWarning.mode === 'PVP_ARENA' ? (
+                <GavelIcon size={16} />
+              ) : (
+                <SkullBossIcon size={16} />
+              )}
             </div>
             <div className="font-display text-h2 text-paper-100 drop-shadow">
               {bossWarning.warningText}
@@ -91,17 +122,23 @@ export const BattleOverlays: React.FC = () => {
         </div>
       )}
 
-      {/* 5. Slim Top Semi-Transparent Ultimate Cut-In Toast (<=48px, z-15 below SideRails) */}
+      {/* 5. Non-Overlapping Ultimate Cut-In Toast (dedicated lane clear of BuffChips, Combo & SideRails) */}
       {cutIn && (
         <div
-          style={{ top: 'calc(var(--hud-h, 88px) + 4px)' }}
-          className="absolute left-[64px] right-[64px] z-[15] pointer-events-none flex justify-center"
+          style={
+            compact
+              ? { bottom: '86px' }
+              : { top: 'calc(var(--hud-h, 88px) + 52px)' }
+          }
+          className={`absolute z-30 pointer-events-none flex justify-center ${
+            compact ? 'left-2.5 right-2.5' : 'left-[58px] right-[58px]'
+          }`}
         >
           <div
-            className={`animate-cutin w-full max-w-[276px] h-[44px] rounded-sm border backdrop-blur-sm flex items-center gap-2 px-2 py-1 shadow-lg ${
+            className={`animate-cutin w-full max-w-[272px] min-h-[44px] rounded-sm border backdrop-blur-sm flex items-center gap-2 px-2 py-1 shadow-xl ${
               cutIn.rarity === 'TRANSCENDENT'
-                ? 'bg-ink-950/68 border-gold-300/80'
-                : 'bg-ink-950/68 border-dan-400/75'
+                ? 'bg-ink-950/95 border-gold-300/90'
+                : 'bg-ink-950/95 border-dan-400/85'
             }`}
           >
             <div
@@ -112,14 +149,14 @@ export const BattleOverlays: React.FC = () => {
             </div>
             <div className="min-w-0 flex-1 leading-tight">
               <div className="flex items-center gap-1 min-w-0">
-                <span className="text-[9px] font-extrabold px-1 py-[1px] rounded-xs bg-gold-400/90 text-ink-950 shrink-0">
+                <span className="text-[10.5px] font-extrabold px-1.5 py-[1px] rounded-xs bg-gold-400/95 text-ink-950 shrink-0">
                   {RARITY_META[cutIn.rarity].label}
                 </span>
-                <span className="text-[11px] font-extrabold text-gold-100 truncate">
+                <span className="text-[11.5px] font-extrabold text-gold-100 truncate">
                   {cutIn.heroName} · 〈{cutIn.skillName}〉
                 </span>
               </div>
-              <div className="text-[9.5px] font-medium text-paper-100/85 truncate mt-0.5">
+              <div className="text-[10.5px] font-medium text-paper-100/90 truncate mt-0.5">
                 “{cutIn.quote}”
               </div>
             </div>

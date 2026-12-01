@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ATTENDANCE_DAYS } from '../../data/missions';
-import { getStageEnemyStats } from '../../data/monsters';
 import { haptic } from '../../hooks/useHoldRepeat';
 import { localTodayKey } from '../../services/storageAdapter';
 import { useGame } from '../../state/gameStore';
-import { canClaimAttendanceToday, getNextAttendanceSlot } from '../../systems/missions';
+import {
+  canClaimAttendanceToday,
+  getAttendancePreviewBundle,
+  getNextAttendanceSlot,
+} from '../../systems/missions';
 import {
   BottomSheet,
   Button,
@@ -72,10 +75,18 @@ export const AttendanceSheet: React.FC<{ open: boolean; onClose: () => void }> =
     };
   }, [canClaim, state.attendance]);
 
-  const stageGoldG = useMemo(
-    () => getStageEnemyStats(Math.max(1, state.maxStage)).goldReward,
-    [state.maxStage]
-  );
+  const dayPreviews = useMemo(() => {
+    const map: Record<1 | 2 | 3 | 4 | 5 | 6 | 7, ReturnType<typeof getAttendancePreviewBundle>> = {
+      1: getAttendancePreviewBundle(displayCycle, 1, state.maxStage),
+      2: getAttendancePreviewBundle(displayCycle, 2, state.maxStage),
+      3: getAttendancePreviewBundle(displayCycle, 3, state.maxStage),
+      4: getAttendancePreviewBundle(displayCycle, 4, state.maxStage),
+      5: getAttendancePreviewBundle(displayCycle, 5, state.maxStage),
+      6: getAttendancePreviewBundle(displayCycle, 6, state.maxStage),
+      7: getAttendancePreviewBundle(displayCycle, 7, state.maxStage),
+    };
+    return map;
+  }, [displayCycle, state.maxStage]);
 
   const isSejongCycle = displayCycle >= 2 && displayCycle % 2 === 0;
 
@@ -89,19 +100,22 @@ export const AttendanceSheet: React.FC<{ open: boolean; onClose: () => void }> =
   };
 
   const renderDayVisual = (day: 1 | 2 | 3 | 4 | 5 | 6) => {
+    const bundle = dayPreviews[day];
     switch (day) {
       case 1:
         return (
           <>
             <DiaIcon size={24} />
-            <span className="num text-body text-cur-dia">10,000</span>
+            <span className="num text-body text-cur-dia">
+              {(bundle.dia || 0).toLocaleString()}
+            </span>
           </>
         );
       case 2:
         return (
           <>
             <DiceIcon size={24} />
-            <span className="num text-body text-gold-100">3개</span>
+            <span className="num text-body text-gold-100">{bundle.dice || 0}개</span>
           </>
         );
       case 3:
@@ -112,14 +126,16 @@ export const AttendanceSheet: React.FC<{ open: boolean; onClose: () => void }> =
               <PorkIcon size={17} />
               <KimbapIcon size={17} />
             </div>
-            <span className="num text-cap text-tx-hi">각 3개</span>
+            <span className="num text-cap text-tx-hi">
+              각 {bundle.ingredients?.soju || 0}개
+            </span>
           </>
         );
       case 4:
         return (
           <>
             <DiceIcon size={24} />
-            <span className="num text-body text-gold-100">5개</span>
+            <span className="num text-body text-gold-100">{bundle.dice || 0}개</span>
           </>
         );
       case 5:
@@ -130,7 +146,7 @@ export const AttendanceSheet: React.FC<{ open: boolean; onClose: () => void }> =
               <DiaIcon size={18} />
             </div>
             <span className="num text-badge text-gold-200 leading-tight">
-              {formatNum(Math.floor(stageGoldG * 600))} · 30K
+              {formatNum(bundle.gold || 0)} · {formatNum(bundle.dia || 0)}
             </span>
           </>
         );
@@ -141,13 +157,17 @@ export const AttendanceSheet: React.FC<{ open: boolean; onClose: () => void }> =
               <HanwooIcon size={20} />
               <DiceIcon size={18} />
             </div>
-            <span className="num text-badge text-gold-200">한우 2 · 주사위 5</span>
+            <span className="num text-badge text-gold-200">
+              한우 {bundle.ingredients?.hanwoo || 0} · 주사위 {bundle.dice || 0}
+            </span>
           </>
         );
     }
   };
 
   const day7Def = ATTENDANCE_DAYS[6];
+  const day7Bundle = dayPreviews[7];
+  const day7Copies = day7Bundle.heroCopies?.[0]?.n || 1;
   const day7Claimed = claimedCount >= 7;
   const day7IsToday = todayTargetDay === 7;
 
@@ -265,17 +285,19 @@ export const AttendanceSheet: React.FC<{ open: boolean; onClose: () => void }> =
                 </div>
 
                 <div className="font-display text-title text-gold-100 truncate">
-                  {isSejongCycle ? '초월 세종대왕 조각 ×1' : '무작위 신화 영웅 조각 ×3'}
+                  {isSejongCycle
+                    ? `초월 세종대왕 조각 ×${day7Copies}`
+                    : `무작위 신화 영웅 조각 ×${day7Copies}`}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="ui-slot px-1.5 py-0.5 inline-flex items-center gap-1 text-badge text-gold-100">
                     <DiceIcon size={12} />
-                    <span className="num">주사위 10</span>
+                    <span className="num">주사위 {day7Bundle.dice || 0}</span>
                   </span>
                   <span className="ui-slot px-1.5 py-0.5 inline-flex items-center gap-1 text-badge text-gold-200">
                     <PartyPointIcon size={12} />
-                    <span className="num">당원P 2</span>
+                    <span className="num">당원P {day7Bundle.partyPoints || 0}</span>
                   </span>
                 </div>
               </div>

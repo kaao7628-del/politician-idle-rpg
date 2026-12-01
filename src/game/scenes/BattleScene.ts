@@ -1,6 +1,5 @@
 import Phaser from 'phaser';
-import { CHARACTERS, CHARACTER_MAP, getCharacterDialogues, getRandomBossWarning } from '../../data/characters';
-import { resolveHeroCombatForm } from '../../data/dualFormCombat';
+import { CHARACTER_MAP, getCharacterDialogues, getRandomBossWarning } from '../../data/characters';
 import {
   DUNGEON_BOSSES,
   getStageEnemyStats,
@@ -10,7 +9,21 @@ import {
   WORLD_BOSS,
 } from '../../data/monsters';
 import { computeDungeonBaseRewards } from '../../systems/dungeonRewards';
-import { getHeroLevelMultiplier, getHeroStarMultiplier } from '../../systems/rewards';
+import { getArenaCoordForFormation } from '../../systems/formation';
+import {
+  buildPvPRivalSquad,
+  computePvPArenaMaxHp,
+  computePvPMitigation,
+  PVP_ARENA_DMG_PACING,
+  PVP_SKILL_DMG_MULT,
+  PVP_WIN_DIA_REWARD,
+  PVP_WIN_GOLD_MULT,
+} from '../../systems/pvp';
+import {
+  evaluateTowerHeroModifiers,
+  getTowerFloorRule,
+  TowerFloorRule,
+} from '../../systems/tower';
 import {
   getHeroDisplayName,
   getHeroTextureKey,
@@ -202,6 +215,10 @@ export class BattleScene extends Phaser.Scene {
   private raidShockwaveTimer = 6.5;
   private raidEnraged = false;
   private dungeonGimmickText = '';
+
+  // v1.5.0 Infinite Tower 5-floor Parliamentary Rule runtime state
+  private activeTowerFloor = 1;
+  private activeTowerRule: TowerFloorRule | null = null;
 
   constructor() {
     super('BattleScene');
@@ -442,8 +459,13 @@ export class BattleScene extends Phaser.Scene {
     this.unsubscribers.push(
       EventBus.on<BattleSyncPayload>(EVT.SYNC_STATE_TO_PHASER, (payload) => {
         const isInitialSync = this.syncState === null;
-        const prevDeckIds = this.syncState?.heroes.map((h) => h.def.id).join(',') || '';
-        const nextDeckIds = payload.heroes.map((h) => h.def.id).join(',');
+        const prevDeckSig =
+          this.syncState?.heroes
+            .map((h) => `${h.def.id}:${h.formationCol ?? ''}:${h.formationRow ?? ''}`)
+            .join(',') || '';
+        const nextDeckSig = payload.heroes
+          .map((h) => `${h.def.id}:${h.formationCol ?? ''}:${h.formationRow ?? ''}`)
+          .join(',');
         const prevStage = this.syncState?.stage;
         this.syncState = payload;
 
@@ -458,9 +480,15 @@ export class BattleScene extends Phaser.Scene {
           this.layoutArenaBackground();
         }
 
-        if (prevDeckIds !== nextDeckIds || this.getAliveUnits('ALLY').length === 0) {
-          this.rebuildAllies();
+        if (this.mode === 'IDLE_STAGE') {
+          if (prevDeckSig !== nextDeckSig || this.getAliveUnits('ALLY').length === 0) {
+            this.rebuildAllies();
+          } else {
+            this.refreshAllyStatsInPlace();
+          }
         } else {
+          // P0-2A fix: NEVER call rebuildAllies() during active PvP/Tower/Dungeon/WorldBoss
+          // (prevents mid-battle full-squad revive & reviveUsed reset exploit).
           this.refreshAllyStatsInPlace();
         }
 
@@ -491,7 +519,9 @@ export class BattleScene extends Phaser.Scene {
     );
 
     this.unsubscribers.push(
-      EventBus.on<void>(EVT.START_TOWER, () => this.startSpecialMode('TOWER'))
+      EventBus.on<{ floor?: number } | undefined>(EVT.START_TOWER, (payload) =>
+        this.startSpecialMode('TOWER', payload?.floor)
+      )
     );
 
     this.unsubscribers.push(
@@ -517,6 +547,7 @@ export class BattleScene extends Phaser.Scene {
 
     this.unsubscribers.push(
       EventBus.on<void>(EVT.TRIGGER_FEVER, () => {
+        if (this.mode === 'PVP_ARENA') return;
         if (this.feverPct >= 100 && this.feverActiveSec <= 0) {
           this.igniteFeverMode();
         }
@@ -621,6 +652,8 @@ export class BattleScene extends Phaser.Scene {
 
   private triggerTapGavelStrike(x: number, y: number) {
     if (!this.syncState || this.tapStrikeCooldown > 0) return;
+    // P0-3 fix: Disable manual tap-gavel damage & fever charge in PvP Arena for 100% fair 10v10 duels
+    if (this.mode === 'PVP_ARENA') return;
     this.tapStrikeCooldown = 0.14;
 
     const enemies = this.getAliveUnits('ENEMY');
@@ -709,8 +742,8 @@ export class BattleScene extends Phaser.Scene {
   private getArenaBounds() {
     const w = this.viewW;
     const h = this.viewH;
-    const minY = Math.max(106, h * 0.24);
-    const maxY = Math.max(minY + 64, h - 104);
+    const minY = this.isBossActive ? Math.max(132, h * 0.31) : Math.max(114, h * 0.26);
+    const maxY = Math.max(minY + 56, h - 104);
     return {
       minX: 68,
       maxX: Math.max(204, w - 68),
@@ -753,12 +786,49 @@ export class BattleScene extends Phaser.Scene {
 
     const bounds = this.getArenaBounds();
     const spanY = Math.max(48, bounds.maxY - bounds.minY - 16);
+    const hasExplicitFormation = this.syncState.heroes.every(
+      (h) => h.formationCol !== undefined && h.formationRow !== undefined
+    );
+
+    const spawnConfiguredAlly = (cfg: CombatHeroConfig, x: number, y: number) => {
+      const unit = this.spawnHeroUnit(cfg, 'ALLY', x, y);
+      // Symmetric PvP Arena HP normalization so late-game 10v10 fights last 12~25s instead of 0.1s!
+      if (this.mode === 'PVP_ARENA') {
+        const pvpHp = computePvPArenaMaxHp(cfg);
+        unit.maxHp = pvpHp;
+        unit.hp = pvpHp;
+      }
+      // Enforce active Infinite Tower 5-floor Parliamentary Rule directly in combat!
+      if (this.mode === 'TOWER' && this.activeTowerRule) {
+        const mod = evaluateTowerHeroModifiers(this.activeTowerRule, cfg.def, cfg.activeRole);
+        if (mod.ruleApplied) {
+          unit.atk = Math.max(1, Math.floor(unit.atk * mod.atkMult));
+          unit.maxHp = Math.max(1, Math.floor(unit.maxHp * mod.hpMult));
+          unit.hp = unit.maxHp;
+          unit.critDmg += mod.critDmgAdd;
+          unit.attackSpeed *= mod.aspdMult;
+          unit.skillDmgMult *= mod.skillDmgMult;
+          unit.finalDmgMult *= mod.finalDmgMult;
+          unit.dmgTakenMult = Math.max(0.1, unit.dmgTakenMult * mod.dmgTakenMult);
+          unit.skillCooldown = Math.max(1.8, unit.skillCooldown * mod.cooldownMult);
+          unit.skillTimer = Math.min(unit.skillTimer, unit.skillCooldown);
+        }
+      }
+    };
+
+    if (hasExplicitFormation) {
+      for (const cfg of this.syncState.heroes) {
+        const pt = getArenaCoordForFormation(cfg.formationCol!, cfg.formationRow!, bounds);
+        spawnConfiguredAlly(cfg, pt.x, pt.y);
+      }
+      return;
+    }
+
     const roleRank = { TANK: 0, MELEE: 1, RANGED: 2, SUPPORT: 3 };
     const ordered = [...this.syncState.heroes].sort(
       (a, b) => roleRank[a.activeRole] - roleRank[b.activeRole]
     );
 
-    // Group by active role (respects PRO/ANTI role switches like 킬구 RANGED!)
     const byRole = new Map<CombatHeroConfig['activeRole'], CombatHeroConfig[]>();
     for (const cfg of ordered) {
       const list = byRole.get(cfg.activeRole) || [];
@@ -771,7 +841,7 @@ export class BattleScene extends Phaser.Scene {
       group.forEach((cfg, idx) => {
         const x = Phaser.Math.Clamp(baseX + (idx % 2) * 12, bounds.minX, bounds.maxX - 40);
         const y = bounds.minY + 8 + ((idx + 0.5) / Math.max(1, group.length)) * spanY;
-        this.spawnHeroUnit(cfg, 'ALLY', x, y);
+        spawnConfiguredAlly(cfg, x, y);
       });
     }
   }
@@ -806,20 +876,46 @@ export class BattleScene extends Phaser.Scene {
             }
           });
         }
-        u.atk = next.atk;
-        u.maxHp = next.maxHp;
+        // P0-2B & P1-1 fix: Preserve PvP Arena HP normalization, Tower 5-floor rules & Backline +24 range!
+        let nextAtk = next.atk;
+        let nextMaxHp = this.mode === 'PVP_ARENA' ? computePvPArenaMaxHp(next) : next.maxHp;
+        let nextCritDmg = next.critDmg;
+        let nextAspd = next.activeAttackSpeed * next.aspdMult;
+        let nextSkillCd = Math.max(2.4, next.activeSkill.cooldownSec * (1 - next.cdrPct / 100));
+        let nextSkillDmgMult = next.skillDmgMult;
+        let nextFinalDmgMult = next.finalDmgMult;
+        let nextDmgTakenMult = next.dmgTakenMult ?? 1;
+
+        if (this.mode === 'TOWER' && this.activeTowerRule) {
+          const mod = evaluateTowerHeroModifiers(this.activeTowerRule, next.def, next.activeRole);
+          if (mod.ruleApplied) {
+            nextAtk = Math.max(1, Math.floor(nextAtk * mod.atkMult));
+            nextMaxHp = Math.max(1, Math.floor(nextMaxHp * mod.hpMult));
+            nextCritDmg += mod.critDmgAdd;
+            nextAspd *= mod.aspdMult;
+            nextSkillDmgMult *= mod.skillDmgMult;
+            nextFinalDmgMult *= mod.finalDmgMult;
+            nextDmgTakenMult = Math.max(0.1, nextDmgTakenMult * mod.dmgTakenMult);
+            nextSkillCd = Math.max(1.8, nextSkillCd * mod.cooldownMult);
+          }
+        }
+
+        u.atk = nextAtk;
+        u.maxHp = nextMaxHp;
         u.hp = Math.min(u.maxHp, Math.max(1, u.maxHp * hpRatio));
         u.def = next.defStat;
-        u.range = this.getRoleCombatRange(next.activeRole, next.activeAttackRange);
+        u.range =
+          this.getRoleCombatRange(next.activeRole, next.activeAttackRange) +
+          (next.formationRangeBonus || 0);
         u.critRate = next.critRate;
-        u.critDmg = next.critDmg;
-        u.attackSpeed = next.activeAttackSpeed * next.aspdMult;
-        u.skillCooldown = Math.max(2.4, next.activeSkill.cooldownSec * (1 - next.cdrPct / 100));
+        u.critDmg = nextCritDmg;
+        u.attackSpeed = nextAspd;
+        u.skillCooldown = nextSkillCd;
         u.skillTimer = Math.min(u.skillTimer, u.skillCooldown);
-        u.skillDmgMult = next.skillDmgMult;
-        u.finalDmgMult = next.finalDmgMult;
+        u.skillDmgMult = nextSkillDmgMult;
+        u.finalDmgMult = nextFinalDmgMult;
         u.bossDmgMult = next.bossDmgMult ?? 1;
-        u.dmgTakenMult = next.dmgTakenMult ?? 1;
+        u.dmgTakenMult = nextDmgTakenMult;
         u.evasionPct = next.evasionPct;
       }
     }
@@ -832,17 +928,20 @@ export class BattleScene extends Phaser.Scene {
     if (rarity !== 'LEGEND' && rarity !== 'MYTHIC' && rarity !== 'TRANSCENDENT') return undefined;
     const g = this.add.graphics();
     const color = rarity === 'TRANSCENDENT' ? 0xfef08a : rarity === 'MYTHIC' ? 0xfb7185 : 0xfbbf24;
-    g.lineStyle(2.5, color, 0.85);
-    g.strokeCircle(0, 0, 26);
-    g.lineStyle(1.5, 0xffffff, 0.55);
-    g.strokeCircle(0, 0, 19);
-    // 4-point rune star
+    // Soft grounded floor halo (horizontal isometric plane under feet, never floating!)
+    g.fillStyle(color, 0.14);
+    g.fillCircle(0, 0, 26);
+    g.lineStyle(2, color, 0.72);
+    g.strokeCircle(0, 0, 25);
+    g.lineStyle(1.2, 0xffffff, 0.42);
+    g.strokeCircle(0, 0, 18);
+    // 4 subtle cardinal ground ticks
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2;
-      g.lineBetween(Math.cos(a) * 18, Math.sin(a) * 18, Math.cos(a) * 28, Math.sin(a) * 28);
+      g.lineBetween(Math.cos(a) * 19, Math.sin(a) * 19, Math.cos(a) * 26, Math.sin(a) * 26);
     }
-    g.setScale(1, 0.36); // Isometric 2.5D ground perspective!
-    g.setY(28);
+    g.setScale(1, 0.28);
+    g.setY(26);
     return g;
   }
 
@@ -867,8 +966,10 @@ export class BattleScene extends Phaser.Scene {
     const container = this.add.container(x, y);
     this.unitLayer.add(container);
 
-    const shadow = this.add.ellipse(0, 29, 44, 13, 0x000000, 0.48);
+    // Lush dual-layer grounded contact shadow right beneath hero shoes (CR P1-1 fix)
     const auraRing = !isClone ? this.createRarityMagicCircle(cfg.def.rarity) : undefined;
+    const outerShadow = this.add.ellipse(0, 26, 48, 14, 0x050812, 0.36);
+    const shadow = this.add.ellipse(0, 25, 34, 9.5, 0x02040a, 0.68);
 
     const key = getHeroTextureKey(cfg.def.id, cfg.variant);
     const hasTex = this.textures.exists(key);
@@ -890,14 +991,19 @@ export class BattleScene extends Phaser.Scene {
     const hpFill = this.add.rectangle(-21, -40, 42, 5.5, hpColor, 1).setOrigin(0, 0.5);
     const cdFill = this.add.rectangle(-21, -34, 0, 2.5, 0xfde047, 0.95).setOrigin(0, 0.5);
 
-    // P1 Readability Fix: No permanent floating nameText over 10v10 hero crowds!
+    // Render order: floor aura -> soft outer contact shadow -> dark core shadow -> sprite -> bars
     void RARITY_META;
-    const children: Phaser.GameObjects.GameObject[] = [shadow];
+    const children: Phaser.GameObjects.GameObject[] = [];
     if (auraRing) children.push(auraRing);
-    children.push(sprite, hpBg, hpFill, cdFill);
+    children.push(outerShadow, shadow, sprite, hpBg, hpFill, cdFill);
     container.add(children);
 
     const cooldown = Math.max(2.4, cfg.activeSkill.cooldownSec * (1 - cfg.cdrPct / 100));
+    const unitMaxHp = isClone
+      ? this.mode === 'PVP_ARENA'
+        ? Math.floor(computePvPArenaMaxHp(cfg) * 0.4)
+        : Math.floor(cfg.maxHp * 0.45)
+      : cfg.maxHp;
 
     const unit: CombatUnit = {
       uid: `u_${++this.unitCounter}`,
@@ -913,11 +1019,13 @@ export class BattleScene extends Phaser.Scene {
       cdFill,
       shadow,
       baseScale,
-      maxHp: isClone ? cfg.maxHp * 0.45 : cfg.maxHp,
-      hp: isClone ? cfg.maxHp * 0.45 : cfg.maxHp,
+      maxHp: unitMaxHp,
+      hp: unitMaxHp,
       atk: isClone ? cfg.atk * 0.55 : cfg.atk,
       def: cfg.defStat,
-      range: this.getRoleCombatRange(cfg.activeRole, cfg.activeAttackRange),
+      range:
+        this.getRoleCombatRange(cfg.activeRole, cfg.activeAttackRange) +
+        (cfg.formationRangeBonus || 0),
       attackSpeed: cfg.activeAttackSpeed * cfg.aspdMult,
       moveSpeed: cfg.def.moveSpeed,
       critRate: cfg.critRate,
@@ -985,26 +1093,14 @@ export class BattleScene extends Phaser.Scene {
     const sprite = this.add.image(0, 0, hasArt ? imgKey : `mob_fb_${template.id}`).setScale(baseScale);
 
     const barW = template.isBoss ? 86 : 38;
-    const barY = template.isBoss ? -64 : -34;
+    const barY = template.isBoss ? -52 : -34;
     const hpBg = this.add.rectangle(0, barY, barW, template.isBoss ? 8 : 5, 0x020617, 0.92);
     const hpFill = this.add
       .rectangle(-barW / 2, barY, barW, template.isBoss ? 8 : 5, template.isBoss ? 0xf59e0b : 0xef4444, 1)
       .setOrigin(0, 0.5);
 
-    // P1 Readability Fix: Only Boss monsters show a nameplate above their HP bar
-    const nameText = template.isBoss
-      ? this.add
-          .text(0, barY - 13, `👑 ${template.name}`, {
-            fontFamily: '"Noto Sans KR", sans-serif',
-            fontSize: '11.5px',
-            fontStyle: 'bold',
-            color: '#fde047',
-            stroke: '#020617',
-            strokeThickness: 3.5,
-          })
-          .setResolution(this.dpr)
-          .setOrigin(0.5)
-      : undefined;
+    // TopHud already displays the Boss Name & HP bar; omit redundant boss nameplate when height is compact so it never overlaps TopHud ribbon (CR P0-1.3 fix)
+    const nameText = undefined;
 
     const mobChildren: Phaser.GameObjects.GameObject[] = [shadow, sprite, hpBg, hpFill];
     if (nameText) mobChildren.push(nameText);
@@ -1154,6 +1250,7 @@ export class BattleScene extends Phaser.Scene {
     this.raidShockwaveTimer = 6.5;
     this.raidEnraged = false;
     this.dungeonGimmickText = '';
+    this.activeTowerRule = null;
   }
 
   private resetIdleStage() {
@@ -1290,7 +1387,10 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
-  private startSpecialMode(mode: 'DUNGEON_GOLD' | 'DUNGEON_EXP' | 'DUNGEON_RAID' | 'TOWER') {
+  private startSpecialMode(
+    mode: 'DUNGEON_GOLD' | 'DUNGEON_EXP' | 'DUNGEON_RAID' | 'TOWER',
+    explicitTowerFloor?: number
+  ) {
     if (!this.syncState) return;
     this.cancelPendingModeReset();
     this.mode = mode;
@@ -1300,6 +1400,10 @@ export class BattleScene extends Phaser.Scene {
     this.modeTransitioning = false;
     this.isBossActive = true;
     this.modeTimerSec = 32 + (this.syncState.bossTimerBonusSec || 0);
+    if (mode === 'TOWER') {
+      this.activeTowerFloor = Math.max(1, explicitTowerFloor ?? this.syncState.towerFloor);
+      this.activeTowerRule = getTowerFloorRule(this.activeTowerFloor);
+    }
     this.layoutArenaBackground();
     this.clearUnits();
     this.rebuildAllies();
@@ -1310,9 +1414,11 @@ export class BattleScene extends Phaser.Scene {
     const guardX = Math.min(bounds.maxX - 6, this.viewW * 0.79);
 
     if (mode === 'TOWER') {
-      const floor = this.syncState.towerFloor;
+      const floor = this.activeTowerFloor;
+      const rule = this.activeTowerRule || getTowerFloorRule(floor);
       const bossTpl = STAGE_BOSSES[(floor - 1) % STAGE_BOSSES.length];
       this.activeBossName = `본회의장 ${floor}층 · ${bossTpl.name}`;
+      this.dungeonGimmickText = `🏛️ [${rule.shortBadge}] ${rule.desc}`;
       this.spawnMonsterUnit(bossTpl, floor + 2, bossX, cy, 1.15, 1.1);
       for (let i = 0; i < 3; i++) {
         const m = NORMAL_MONSTERS[i % NORMAL_MONSTERS.length];
@@ -1325,7 +1431,7 @@ export class BattleScene extends Phaser.Scene {
       }
       EventBus.emit<BossWarningEvent>(EVT.BOSS_WARNING, {
         bossName: this.activeBossName,
-        warningText: `본회의장 무한의 탑 ${floor}층 돌파전 개시!`,
+        warningText: `${rule.name}: ${rule.desc}`,
         mode: 'TOWER',
       });
     } else if (mode === 'DUNGEON_GOLD') {
@@ -1393,6 +1499,11 @@ export class BattleScene extends Phaser.Scene {
     this.cancelPendingModeReset();
     this.mode = 'PVP_ARENA';
     this.activeRival = rival;
+    // P0-3 fix: Clear any idle-stage FEVER / combo state so PvP Arena is 100% fair and symmetric!
+    this.feverActiveSec = 0;
+    this.feverPct = 0;
+    this.comboCount = 0;
+    this.comboDecaySec = 0;
     this.clearWorldBossState();
     this.clearDungeonGimmickState();
     this.modeTransitioning = false;
@@ -1404,54 +1515,25 @@ export class BattleScene extends Phaser.Scene {
     this.rebuildAllies();
 
     const bounds = this.getArenaBounds();
-    const spanY = bounds.maxY - bounds.minY;
-    const deckToSpawn =
-      rivalDeck.length > 0
-        ? rivalDeck.slice(0, 10)
-        : [{ id: 'prosecutor_boss', level: 10, stars: 1 }, { id: 'bulletproof_leader', level: 10, stars: 1 }];
-    const powerScale = Math.max(0.65, Math.min(2.6, Math.sqrt(Math.max(1000, rival.combat_power) / 18000)));
+    const squad = buildPvPRivalSquad(rival, rivalDeck);
 
-    deckToSpawn.forEach((item, idx) => {
-      const def = CHARACTER_MAP[item.id] || CHARACTERS[idx % CHARACTERS.length];
-      const variant: HeroVariant = Math.random() < 0.65 ? 'ANTI' : 'PRO';
-      const form = resolveHeroCombatForm(def, variant);
-      const mult =
-        getHeroLevelMultiplier(item.level) *
-        getHeroStarMultiplier(item.stars) *
-        powerScale;
-      const cfg: CombatHeroConfig = {
-        def,
-        variant,
-        activeRole: form.role,
-        activeSkill: form.skill,
-        activeAttackRange: form.attackRange,
-        activeAttackSpeed: form.attackSpeed,
-        level: item.level,
-        stars: item.stars,
-        atk: Math.floor(form.baseAtk * mult * 0.85),
-        maxHp: Math.floor(form.baseHp * mult * 3.2),
-        defStat: Math.floor(form.baseDef * mult),
-        critRate: 18,
-        critDmg: 175,
-        aspdMult: 1.0,
-        cdrPct: 5,
-        skillDmgMult: 1.1,
-        finalDmgMult: 1.0,
-        evasionPct: 5,
-      };
-      const col = form.role === 'TANK' ? 2 : form.role === 'MELEE' ? 1.4 : form.role === 'RANGED' ? 0.65 : 0.25;
+    // Mirror rival 3x3 tactical formation onto the right half of the arena!
+    for (const entry of squad.entries) {
+      const mirrored = getArenaCoordForFormation(entry.col, entry.row, bounds);
       const x = Phaser.Math.Clamp(
-        bounds.maxX - 10 - col * 38 - (idx % 2) * 12,
+        bounds.maxX - (mirrored.x - bounds.minX),
         Math.max(bounds.minX + 130, this.viewW * 0.56),
         bounds.maxX - 6
       );
-      const y = bounds.minY + 8 + ((idx + 0.5) / Math.max(1, deckToSpawn.length)) * Math.max(48, spanY - 16);
-      this.spawnHeroUnit(cfg, 'ENEMY', x, y);
-    });
+      const enemyUnit = this.spawnHeroUnit(entry.config, 'ENEMY', x, mirrored.y);
+      const pvpHp = computePvPArenaMaxHp(entry.config);
+      enemyUnit.maxHp = pvpHp;
+      enemyUnit.hp = pvpHp;
+    }
 
     EventBus.emit<BossWarningEvent>(EVT.BOSS_WARNING, {
       bossName: `VS ${rival.nickname}`,
-      warningText: '원내대표 결투장! 10 vs 10 본회의 난투 개시!',
+      warningText: `원내대표 결투장! 전투력 ${formatNum(rival.combat_power)} 10v10 난투!`,
       mode: 'PVP_ARENA',
     });
     sound.playBossSiren();
@@ -1629,6 +1711,11 @@ export class BattleScene extends Phaser.Scene {
     this.cancelPendingModeReset();
     this.mode = 'WORLD_BOSS';
     this.activeRival = null;
+    // P0-3 fix: Reset carried-over idle FEVER/combo at World Boss start for fair 60s DPS ranking!
+    this.feverActiveSec = 0;
+    this.feverPct = 0;
+    this.comboCount = 0;
+    this.comboDecaySec = 0;
     this.clearWorldBossState();
     this.modeTransitioning = false;
     this.isBossActive = true;
@@ -1823,6 +1910,7 @@ export class BattleScene extends Phaser.Scene {
         );
       }
     } else if (
+      this.mode !== 'PVP_ARENA' &&
       this.feverPct >= 100 &&
       this.syncState.vipPassActive &&
       (this.mode !== 'WORLD_BOSS' || (this.syncState.autoSkill ?? true))
@@ -2149,8 +2237,8 @@ export class BattleScene extends Phaser.Scene {
         expReward = Math.floor(base.expReward * 50);
         diaReward = 8000;
       } else if (this.mode === 'PVP_ARENA') {
-        goldReward = Math.floor(base.goldReward * 40);
-        diaReward = 10000;
+        goldReward = Math.floor(base.goldReward * PVP_WIN_GOLD_MULT);
+        diaReward = PVP_WIN_DIA_REWARD;
       }
       this.showCenterBanner(
         this.mode === 'PVP_ARENA' ? '🏆 결투장 승리! 원내대표 등극!' : '✨ 공략 대성공!',
@@ -2165,7 +2253,7 @@ export class BattleScene extends Phaser.Scene {
 
     const finishedMode = this.mode;
     const finishedRival = this.activeRival || undefined;
-    const stageOrFloor = finishedMode === 'TOWER' ? this.syncState.towerFloor : stage;
+    const stageOrFloor = finishedMode === 'TOWER' ? this.activeTowerFloor : stage;
 
     EventBus.emit<BattleModeCompleteEvent>(EVT.MODE_COMPLETE, {
       mode: finishedMode,
@@ -2311,14 +2399,25 @@ export class BattleScene extends Phaser.Scene {
       }
     }
 
-    // Gentle formation anchor so frontline skirmish stays near courtyard center, never pinned into left corner!
+    // Gentle formation anchor honoring tactical Front/Mid/Back placement!
     let anchorVx = 0;
     if (u.team === 'ALLY' && u.isHero && u.heroConfig) {
       const role = u.heroConfig.activeRole;
-      const homeX = this.getAllyHomeX(role, bounds);
+      const homeX =
+        u.heroConfig.formationCol !== undefined
+          ? getArenaCoordForFormation(
+              u.heroConfig.formationCol,
+              u.heroConfig.formationRow ?? 0,
+              bounds
+            ).x
+          : this.getAllyHomeX(role, bounds);
+      const isBackRow =
+        u.heroConfig.formationCol !== undefined
+          ? u.heroConfig.formationCol === 0
+          : role === 'RANGED' || role === 'SUPPORT';
       if (u.container.x < homeX - 18) {
         anchorVx = Math.min(48, (homeX - u.container.x) * 1.15);
-      } else if ((role === 'RANGED' || role === 'SUPPORT') && dist < u.range * 0.55 && dx > 0) {
+      } else if (isBackRow && dist < u.range * 0.55 && dx > 0) {
         anchorVx = -42; // Backliners step back cleanly behind tanks!
       }
     } else if (u.team === 'ENEMY' && !u.isBoss && !u.isWorldBoss) {
@@ -3244,7 +3343,10 @@ export class BattleScene extends Phaser.Scene {
 
     const effectiveAtk = attacker.atk * attacker.atkBuffMult * multiplier * attacker.finalDmgMult;
     const effectiveDef = ignoreDef ? 0 : target.def * (target.defShredSec > 0 ? 0.45 : 1);
-    const mitigation = 100 / (100 + Math.max(0, effectiveDef * 0.45));
+    const mitigation =
+      this.mode === 'PVP_ARENA'
+        ? computePvPMitigation(effectiveDef, effectiveAtk)
+        : 100 / (100 + Math.max(0, effectiveDef * 0.45));
 
     const feverGuaranteeCrit = attacker.team === 'ALLY' && this.feverActiveSec > 0;
     const isCrit = forceCrit || feverGuaranteeCrit || Math.random() * 100 < attacker.critRate;
@@ -3260,8 +3362,12 @@ export class BattleScene extends Phaser.Scene {
       const feverBonusPct = this.syncState?.feverFinalDmgPct || 0;
       if (feverBonusPct > 0) dmg *= 1 + feverBonusPct / 100;
     }
-    if (target.team === 'ALLY') {
+    if (target.isHero) {
       dmg *= target.dmgTakenMult;
+    }
+    if (this.mode === 'PVP_ARENA') {
+      dmg *= PVP_ARENA_DMG_PACING;
+      if (isSkill) dmg *= PVP_SKILL_DMG_MULT;
     }
     if (target.dmgReduceSec > 0) dmg *= 0.28;
     if (target.isWorldBoss) {
@@ -3315,7 +3421,7 @@ export class BattleScene extends Phaser.Scene {
     if (attacker.team === 'ALLY') {
       this.comboCount += 1;
       this.comboDecaySec = 3.2;
-      if (this.feverActiveSec <= 0) {
+      if (this.feverActiveSec <= 0 && this.mode !== 'PVP_ARENA') {
         this.feverPct = Math.min(100, this.feverPct + (isSkill ? 2.4 : 1.15));
       }
       sound.playHit(isCrit);
@@ -3342,7 +3448,11 @@ export class BattleScene extends Phaser.Scene {
 
   private healUnit(target: CombatUnit, amount: number) {
     if (target.dead) return;
-    const heal = Math.max(1, Math.floor(amount));
+    const ruleHealMult =
+      this.mode === 'TOWER' && this.activeTowerRule?.healMult
+        ? this.activeTowerRule.healMult
+        : 1;
+    const heal = Math.max(1, Math.floor(amount * ruleHealMult));
     target.hp = Math.min(target.maxHp, target.hp + heal);
     const txt = this.add
       .text(target.container.x + Phaser.Math.Between(-10, 10), target.container.y - 34, `+${formatNum(heal)}`, {
@@ -3569,18 +3679,24 @@ export class BattleScene extends Phaser.Scene {
     if (unit.dead) return;
     const isSkill = kind === 'SKILL';
     const isHit = kind === 'HIT';
+    // When bottom drawer is open (squished compact arena), suppress ambient chatter so HUD stays crystal clear
+    if (this.viewH < 315 && !isSkill) return;
     // Strict concurrency limit (max 1 banter, max 2 total) so bubbles never obscure 10v10 sprites
     if (!isSkill && this.activeBubbleCount >= 1) return;
     if (this.activeBubbleCount >= 2) return;
 
+    const minBubbleY = this.isBossActive
+      ? Math.max(152, this.viewH * 0.36)
+      : Math.max(126, this.viewH * 0.30);
+    const maxBubbleY = Math.max(minBubbleY + 12, this.viewH - 118);
     const x = Phaser.Math.Clamp(unit.container.x, 80, Math.max(100, this.viewW - 80));
-    let y = Math.max(98, unit.container.y - 60);
+    let y = Phaser.Math.Clamp(unit.container.y - 54, minBubbleY, maxBubbleY);
 
     // Avoid overlapping with another active speech bubble
     for (const pos of this.activeBubblePositions) {
       if (Math.abs(pos.x - x) < 104 && Math.abs(pos.y - y) < 32) {
         if (!isSkill) return;
-        y = Math.max(92, pos.y - 34);
+        y = Math.max(minBubbleY, pos.y - 34);
       }
     }
 
@@ -3728,7 +3844,7 @@ export class BattleScene extends Phaser.Scene {
 
     EventBus.emit<BattleHudUpdate>(EVT.HUD_UPDATE, {
       mode: this.mode,
-      stageNumber: this.mode === 'TOWER' ? this.syncState.towerFloor : this.syncState.stage,
+      stageNumber: this.mode === 'TOWER' ? this.activeTowerFloor : this.syncState.stage,
       waveKills: this.waveKills,
       waveRequired: this.waveRequired,
       isBossActive: this.isBossActive,
@@ -3748,7 +3864,8 @@ export class BattleScene extends Phaser.Scene {
       dungeonGimmickText:
         this.mode === 'DUNGEON_GOLD' ||
         this.mode === 'DUNGEON_EXP' ||
-        this.mode === 'DUNGEON_RAID'
+        this.mode === 'DUNGEON_RAID' ||
+        this.mode === 'TOWER'
           ? this.dungeonGimmickText || undefined
           : undefined,
     });

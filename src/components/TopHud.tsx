@@ -138,7 +138,7 @@ export const TopHud: React.FC<TopHudProps> = ({
       case 'DUNGEON_RAID':
         return '국정감사';
       case 'TOWER':
-        return `본회의장 ${state.towerFloor}층`;
+        return `본회의장 ${hud.stageNumber || state.towerFloor}층`;
       case 'PVP_ARENA':
         return `결투장 · vs ${hud.rivalName || '라이벌'}`;
       case 'WORLD_BOSS':
@@ -285,7 +285,7 @@ export const TopHud: React.FC<TopHudProps> = ({
         </div>
 
         {/* Row 2: Mode/Stage Ribbon + Abandon Button in Special Modes */}
-        <div className="relative flex items-center justify-center min-h-[28px]">
+        <div className="relative flex items-center justify-center min-h-[28px] mt-0.5">
           <TitlePlate tone={plateTone} size="sm" className="max-w-[74%]">
             {isWorldBoss && <SkullBossIcon size={13} />}
             <span className="truncate">{modeLabel}</span>
@@ -309,7 +309,7 @@ export const TopHud: React.FC<TopHudProps> = ({
         </div>
 
         {/* Row 3: Mode-Specific Progress (World Boss 4-Phase | Boss HP | 8-Segment Wave) */}
-        <div className="mt-1">
+        <div className="mt-1.5">
           {isWorldBoss ? (
             <div className="ui-frame ui-frame--danger px-2.5 py-1.5">
               <div className="flex items-center justify-between gap-2">

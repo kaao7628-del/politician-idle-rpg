@@ -1,4 +1,5 @@
-import { IngredientId, RewardBundle } from '../types/game';
+import { GearItem, IngredientId, RewardBundle } from '../types/game';
+import { rollGearItem } from './gear';
 
 export const WORLD_BOSS_UNLOCK_STAGE = 20;
 export const WORLD_BOSS_DAILY_ATTEMPTS = 2;
@@ -77,11 +78,23 @@ export function computeWorldBossRewards(
   const dia = tier >= 1 ? 2000 * tier : 0;
   const dice = (tier >= 1 ? 1 + Math.ceil(tier / 2) : 0) + recordBonusDice;
 
+  const gearCount = tier >= 14 ? 3 : tier >= 7 ? 2 : tier >= 1 ? 1 : 0;
+  const gearItems: GearItem[] = [];
+  for (let i = 0; i < gearCount; i++) {
+    gearItems.push(
+      rollGearItem({
+        stage: Math.max(10, tier * 3),
+        minRarity: tier >= 14 ? 'LEGEND' : tier >= 7 ? 'EPIC' : undefined,
+      })
+    );
+  }
+
   const rewards: RewardBundle = {
     ...(gold > 0 ? { gold } : {}),
     ...(dia > 0 ? { dia } : {}),
     ...(dice > 0 ? { dice } : {}),
     ingredients,
+    ...(gearItems.length > 0 ? { gearItems } : {}),
   };
 
   return { tier, grade, isNewRecord, recordBonusDice, rewards };

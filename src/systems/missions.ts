@@ -2,6 +2,7 @@ import { CHARACTERS } from '../data/characters';
 import {
   ACHIEVEMENT_MAP,
   ACHIEVEMENTS,
+  ATTENDANCE_REWARD_CONFIG,
   DAILY_MISSIONS,
   DailyMissionDef,
   TITLE_CATALOG,
@@ -64,25 +65,26 @@ export function buildAttendanceReward(
   rng: () => number = Math.random
 ): RewardBundle {
   const G = getStageEnemyStats(Math.max(1, maxStage)).goldReward;
+  const cfg = ATTENDANCE_REWARD_CONFIG;
   switch (dayIndex) {
     case 1:
-      return { dia: 5000 };
+      return { dia: cfg.day1Dia };
     case 2:
-      return { dice: 3 };
+      return { dice: cfg.day2Dice };
     case 3:
-      return { ingredients: { soju: 3, pork: 3, kimbap: 3 } };
+      return { ingredients: { ...cfg.day3Ingredients } };
     case 4:
-      return { dice: 5 };
+      return { dice: cfg.day4Dice };
     case 5:
-      return { gold: Math.floor(G * 600), dia: 20000 };
+      return { gold: Math.floor(G * cfg.day5GoldStageMult), dia: cfg.day5Dia };
     case 6:
-      return { ingredients: { hanwoo: 2 }, dice: 5 };
+      return { ingredients: { hanwoo: cfg.day6Hanwoo }, dice: cfg.day6Dice };
     case 7: {
       if (cycle >= 2 && cycle % 2 === 0) {
         return {
-          heroCopies: [{ heroId: 'sejong', n: 1 }],
-          dice: 10,
-          partyPoints: 2,
+          heroCopies: [{ heroId: 'sejong', n: cfg.day7SejongCopies }],
+          dice: cfg.day7Dice,
+          partyPoints: cfg.day7PartyPoints,
         };
       }
       const mythics = CHARACTERS.filter((c) => c.rarity === 'MYTHIC');
@@ -91,12 +93,24 @@ export function buildAttendanceReward(
           ? mythics[Math.floor(rng() * mythics.length)].id
           : 'park_jh';
       return {
-        heroCopies: [{ heroId: picked, n: 3 }],
-        dice: 10,
-        partyPoints: 2,
+        heroCopies: [{ heroId: picked, n: cfg.day7MythicCopies }],
+        dice: cfg.day7Dice,
+        partyPoints: cfg.day7PartyPoints,
       };
     }
   }
+}
+
+/**
+ * Deterministic preview bundle for AttendanceSheet UI — derived directly from `buildAttendanceReward`
+ * so displayed Day 1~7 rewards and actual granted rewards can NEVER diverge.
+ */
+export function getAttendancePreviewBundle(
+  cycle: number,
+  dayIndex: 1 | 2 | 3 | 4 | 5 | 6 | 7,
+  maxStage: number
+): RewardBundle {
+  return buildAttendanceReward(cycle, dayIndex, maxStage, () => 0);
 }
 
 export function getAchievementProgress(state: GameState, achId: string): number {

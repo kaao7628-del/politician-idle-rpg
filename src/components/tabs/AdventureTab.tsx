@@ -3,7 +3,20 @@ import { RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import { CHARACTER_MAP } from '../../data/characters';
 import { isSupabaseConnected } from '../../services/storageAdapter';
 import { useGame } from '../../state/gameStore';
-import { DUNGEON_META, DungeonKind } from '../../systems/dungeonRewards';
+import {
+  DUNGEON_EXTRA_DAILY_LIMIT,
+  DUNGEON_EXTRA_DIA_COST,
+  DUNGEON_META,
+  DungeonKind,
+} from '../../systems/dungeonRewards';
+import {
+  PVP_DAILY_TICKETS,
+  PVP_REFILL_DAILY_LIMIT,
+  PVP_REFILL_DIA_COST,
+  PVP_REFILL_TICKETS,
+  PVP_WIN_DIA_REWARD,
+} from '../../systems/pvp';
+import { getTowerBracketLabel, getTowerFloorRule } from '../../systems/tower';
 import { WORLD_BOSS_UNLOCK_STAGE } from '../../systems/worldBoss';
 import { haptic } from '../../hooks/useHoldRepeat';
 import { Button, IconButton } from '../../ui';
@@ -54,7 +67,9 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
     sweepDungeon,
     sweepAllDungeons,
     enterTower,
+    toggleTowerAutoClimb,
     startPvP,
+    refillPvpTickets,
     abandonBattle,
     refreshRankings,
   } = useGame();
@@ -92,6 +107,12 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
   const completedExpeditions = badges.rail.dispatch;
   const wbUnlocked = state.maxStage >= WORLD_BOSS_UNLOCK_STAGE;
   const wbAttempts = wbUnlocked ? state.worldBoss.attemptsLeft : 0;
+  const towerRule = getTowerFloorRule(state.towerFloor);
+  const towerBracket = getTowerBracketLabel(state.towerFloor);
+  const towerAutoClimb = Boolean(state.towerAutoClimb);
+  const pvpTicketsLeft = state.pvpTickets?.left ?? PVP_DAILY_TICKETS;
+  const pvpRefillsUsed = state.pvpTickets?.refillsUsed ?? 0;
+  const canRefillPvp = pvpRefillsUsed < PVP_REFILL_DAILY_LIMIT;
 
   const handleRefreshRankings = async () => {
     setRefreshing(true);
@@ -220,51 +241,82 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
       {/* Sub-tab 1: 3 Daily Dungeons + Infinite Tower (Wide RPG Banner Cards) */}
       {subTab === 'DUNGEON' && (
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden game-scroll px-2.5 py-2 space-y-2">
-          {/* Infinite Tower Banner */}
+          {/* Infinite Tower Banner (5-Floor Parliamentary Rules + Auto-Climb) */}
           <div
-            className="ui-frame ui-frame--ornate relative min-h-[92px] overflow-hidden flex items-center justify-between gap-2.5 p-3"
+            className="ui-frame ui-frame--ornate relative overflow-hidden p-3 space-y-2"
             style={{
-              backgroundImage: `linear-gradient(95deg, rgba(7,9,15,0.95) 0%, rgba(13,17,28,0.84) 58%, rgba(13,17,28,0.52) 100%), url(${resolvePublicAsset('/assets/bg/bg_plenary.jpg')})`,
+              backgroundImage: `linear-gradient(95deg, rgba(7,9,15,0.96) 0%, rgba(13,17,28,0.88) 58%, rgba(13,17,28,0.58) 100%), url(${resolvePublicAsset('/assets/bg/bg_plenary.jpg')})`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
             }}
           >
-            <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-1.5">
-                <GavelIcon size={17} />
-                <h3 className="font-display text-title text-gold-100 truncate">
-                  본회의장 무한의 탑
-                </h3>
-                <span className="px-1.5 py-0.5 rounded-xs bg-gold-500/20 border border-gold-400/70 text-badge num text-gold-200 shrink-0">
-                  {state.towerFloor}층
-                </span>
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <GavelIcon size={17} />
+                  <h3 className="font-display text-title text-gold-100 truncate">
+                    본회의장 무한의 탑
+                  </h3>
+                  <span className="px-1.5 py-0.5 rounded-xs bg-gold-500/20 border border-gold-400/70 text-badge num text-gold-200 shrink-0">
+                    {state.towerFloor}층
+                  </span>
+                </div>
+
+                {/* Active 5-Floor Parliamentary Rule Pill */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`px-1.5 py-0.5 rounded-xs border text-badge font-extrabold leading-none ${towerRule.badgeClass}`}
+                  >
+                    {towerBracket} · {towerRule.name}
+                  </span>
+                </div>
+                <p className="text-cap text-tx-md leading-snug">
+                  {towerRule.desc}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2 text-badge num text-tx-hi">
+                  <span className="inline-flex items-center gap-1">
+                    <DiaIcon size={12} /> +8,000
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-gold-200">
+                    <PartyPointIcon size={12} /> +1
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-patina-200">
+                    <DiceIcon size={12} /> 5층마다 +3
+                  </span>
+                  <span className="text-amber-300">장착품 +1</span>
+                </div>
               </div>
-              <p className="text-cap text-tx-md truncate">
-                층 돌파마다 국회 보스 격파 · 10층 도달 시 파견 3슬롯 해금
-              </p>
-              <div className="flex flex-wrap items-center gap-2 text-badge num text-tx-hi">
-                <span className="inline-flex items-center gap-1">
-                  <DiaIcon size={12} /> +8,000
-                </span>
-                <span className="inline-flex items-center gap-1 text-gold-200">
-                  <PartyPointIcon size={12} /> +1
-                </span>
-                <span className="inline-flex items-center gap-1 text-patina-200">
-                  <DiceIcon size={12} /> 5층마다 +3
-                </span>
+
+              <div className="flex flex-col gap-1.5 shrink-0 min-w-[88px]">
+                <Button
+                  variant="gold"
+                  size="sm"
+                  hapticTap
+                  disabled={inSpecialMode}
+                  onClick={enterTower}
+                  className="!min-h-[44px] w-full"
+                >
+                  {inSpecialMode ? '전투중' : `${state.towerFloor}층 도전`}
+                </Button>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={towerAutoClimb}
+                  onClick={() => {
+                    haptic.tap();
+                    toggleTowerAutoClimb();
+                  }}
+                  className={`min-h-[36px] px-2 rounded-xs border text-badge font-extrabold transition-colors ${
+                    towerAutoClimb
+                      ? 'bg-patina-800/95 border-patina-300 text-patina-100 shadow-[0_0_10px_rgba(63,160,138,0.4)]'
+                      : 'bg-ink-950/90 border-ink-600 text-tx-lo'
+                  }`}
+                >
+                  자동등반 {towerAutoClimb ? 'ON' : 'OFF'}
+                </button>
               </div>
             </div>
-
-            <Button
-              variant="gold"
-              size="sm"
-              hapticTap
-              disabled={inSpecialMode}
-              onClick={enterTower}
-              className="!min-h-[44px] shrink-0 min-w-[82px]"
-            >
-              {inSpecialMode ? '전투중' : `${state.towerFloor}층 도전`}
-            </Button>
           </div>
 
           {/* 1-Second Daily Dungeon Batch Sweep Bar */}
@@ -344,6 +396,14 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
             const meta = DUNGEON_META[d.key];
             const hasFreeTicket = d.tickets > 0;
             const canSweep = d.cleared > 0 && hasFreeTicket;
+            const extraLimit = DUNGEON_EXTRA_DAILY_LIMIT[d.key];
+            const extraCost = DUNGEON_EXTRA_DIA_COST[d.key];
+            const extraUsed = state.daily.dungeonExtraUsed?.[d.key] ?? 0;
+            const extraLeft = Math.max(0, extraLimit - extraUsed);
+            const canBuyExtra = !hasFreeTicket && extraLeft > 0 && extraCost > 0;
+            const canEnterDungeon =
+              !inSpecialMode &&
+              (hasFreeTicket || (canBuyExtra && state.diamonds >= extraCost));
             return (
               <div
                 key={d.key}
@@ -385,7 +445,7 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-1.5 shrink-0 min-w-[84px]">
+                <div className="flex flex-col gap-1.5 shrink-0 min-w-[92px]">
                   {canSweep && (
                     <Button
                       variant="gold"
@@ -400,21 +460,24 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
                     </Button>
                   )}
                   <Button
-                    variant={canSweep ? 'ink' : d.btnVariant}
+                    variant={canSweep || !hasFreeTicket ? 'ink' : d.btnVariant}
                     size="sm"
                     hapticTap
-                    disabled={inSpecialMode}
-                    onClick={() => enterDungeon(d.key)}
+                    disabled={!canEnterDungeon}
+                    onClick={() => enterDungeon(d.key, !hasFreeTicket)}
                     className="!min-h-[40px] w-full"
                   >
                     {inSpecialMode ? (
                       '진행중'
                     ) : hasFreeTicket ? (
                       canSweep ? '직접 전투' : '입장'
-                    ) : (
-                      <span className="inline-flex items-center gap-1 num">
-                        <DiaIcon size={13} /> 1K
+                    ) : canBuyExtra ? (
+                      <span className="inline-flex items-center gap-0.5 num text-[11px]">
+                        <DiaIcon size={12} />
+                        {formatNum(extraCost)} ({extraLeft}/{extraLimit})
                       </span>
+                    ) : (
+                      '자정 충전'
                     )}
                   </Button>
                 </div>
@@ -443,53 +506,88 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden game-scroll px-2.5 py-2 space-y-2">
           {/* My Arena Summary Card */}
           <div
-            className="ui-frame ui-frame--ornate p-3 flex items-center justify-between gap-2 overflow-hidden"
+            className="ui-frame ui-frame--ornate p-3 space-y-2 overflow-hidden"
             style={{
-              backgroundImage: `linear-gradient(95deg, rgba(7,9,15,0.95) 0%, rgba(17,23,38,0.86) 65%, rgba(17,23,38,0.62) 100%), url(${resolvePublicAsset('/assets/bg/bg_arena.jpg')})`,
+              backgroundImage: `linear-gradient(95deg, rgba(7,9,15,0.96) 0%, rgba(17,23,38,0.88) 65%, rgba(17,23,38,0.65) 100%), url(${resolvePublicAsset('/assets/bg/bg_arena.jpg')})`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
             }}
           >
-            <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-1.5">
-                <TrophyIcon size={17} />
-                <span className="font-display text-title text-gold-200">
-                  10v10 결투장
-                </span>
-                <span className="px-1.5 py-0.5 rounded-xs bg-ink-950/90 border border-gold-600/60 text-badge num text-gold-200">
-                  {state.arenaScore}점
-                </span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <TrophyIcon size={17} />
+                  <span className="font-display text-title text-gold-200">
+                    10v10 결투장
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded-xs bg-ink-950/90 border border-gold-600/60 text-badge num text-gold-200">
+                    {state.arenaScore}점
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-xs border text-badge num font-extrabold ${
+                      pvpTicketsLeft > 0
+                        ? 'bg-patina-900/90 border-patina-400 text-patina-200'
+                        : 'bg-dan-900/80 border-dan-400/70 text-dan-200'
+                    }`}
+                  >
+                    티켓 {pvpTicketsLeft}/{PVP_DAILY_TICKETS}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-cap text-tx-md">
+                  <span className="num">
+                    전적 {state.arenaWins}승 {state.arenaLosses}패
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-tx-hi num">
+                    승리 <DiaIcon size={12} /> +{PVP_WIN_DIA_REWARD.toLocaleString()} · 장착품
+                  </span>
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-cap text-tx-md">
-                <span className="num">
-                  전적 {state.arenaWins}승 {state.arenaLosses}패
+
+              <div className="flex items-center gap-1 shrink-0">
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-xs border text-badge ${
+                    liveSupabase
+                      ? 'bg-patina-900/90 border-patina-500/70 text-patina-200'
+                      : 'bg-ink-950/90 border-gold-700/50 text-gold-200'
+                  }`}
+                >
+                  {liveSupabase ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+                  <span>{liveSupabase ? '실시간' : '5인 로컬'}</span>
                 </span>
-                <span className="inline-flex items-center gap-1 text-tx-hi num">
-                  승리 <DiaIcon size={12} /> +10,000
-                </span>
+                <IconButton
+                  ariaLabel="랭킹 새로고침"
+                  icon={
+                    <RefreshCw
+                      className={`w-4 h-4 ${refreshing ? 'animate-spin text-gold-300' : ''}`}
+                    />
+                  }
+                  onClick={handleRefreshRankings}
+                />
               </div>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-xs border text-badge ${
-                  liveSupabase
-                    ? 'bg-patina-900/90 border-patina-500/70 text-patina-200'
-                    : 'bg-ink-950/90 border-gold-700/50 text-gold-200'
-                }`}
-              >
-                {liveSupabase ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-                <span>{liveSupabase ? '실시간' : '5인 로컬'}</span>
+            {/* Daily PvP Ticket Refill Bar (strictly capped 1/day) */}
+            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-gold-700/35">
+              <span className="text-badge text-tx-lo">
+                매일 자정 {PVP_DAILY_TICKETS}장 충전 · 라이벌 전투력 실측 반영
               </span>
-              <IconButton
-                ariaLabel="랭킹 새로고침"
-                icon={
-                  <RefreshCw
-                    className={`w-4 h-4 ${refreshing ? 'animate-spin text-gold-300' : ''}`}
-                  />
-                }
-                onClick={handleRefreshRankings}
-              />
+              <Button
+                variant={pvpTicketsLeft === 0 && canRefillPvp ? 'gold' : 'ink'}
+                size="sm"
+                hapticTap
+                disabled={!canRefillPvp || state.diamonds < PVP_REFILL_DIA_COST}
+                onClick={refillPvpTickets}
+                className="!min-h-[36px] shrink-0"
+              >
+                {canRefillPvp ? (
+                  <span className="inline-flex items-center gap-1 num text-badge">
+                    +{PVP_REFILL_TICKETS}장 (<DiaIcon size={11} />
+                    {formatNum(PVP_REFILL_DIA_COST)})
+                  </span>
+                ) : (
+                  '충전 완료'
+                )}
+              </Button>
             </div>
           </div>
 
@@ -571,15 +669,15 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
 
                       {!isMe && (
                         <Button
-                          variant="red"
+                          variant={pvpTicketsLeft > 0 ? 'red' : 'ink'}
                           size="sm"
                           hapticTap
-                          disabled={inSpecialMode}
+                          disabled={inSpecialMode || pvpTicketsLeft <= 0}
                           leftIcon={<SwordIcon size={14} />}
                           onClick={() => startPvP(entry)}
                           className="!min-h-[44px] shrink-0"
                         >
-                          결투
+                          {pvpTicketsLeft > 0 ? '결투' : '티켓소진'}
                         </Button>
                       )}
                     </div>

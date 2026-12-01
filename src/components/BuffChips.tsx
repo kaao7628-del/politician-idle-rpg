@@ -6,6 +6,7 @@ import { IngredientId } from '../types/game';
 import { DishIcon, IngredientIcon } from '../ui';
 
 export interface BuffChipsProps {
+  compact?: boolean;
   onOpenDish: () => void;
 }
 
@@ -34,7 +35,7 @@ function getPrimaryIngredient(recipeId: string): IngredientId | null {
  * Active Yeouido Dish Buff chips displayed cleanly below TopHud (§2.4.4).
  * Runs a local 1s timer ONLY while at least one buff is active.
  */
-export const BuffChips: React.FC<BuffChipsProps> = ({ onOpenDish }) => {
+export const BuffChips: React.FC<BuffChipsProps> = ({ compact = false, onOpenDish }) => {
   const { state } = useGame();
   const [now, setNow] = useState(() => Date.now());
 
@@ -52,8 +53,14 @@ export const BuffChips: React.FC<BuffChipsProps> = ({ onOpenDish }) => {
 
   return (
     <div
-      style={{ top: 'calc(var(--hud-h, 88px) + 4px)' }}
-      className="absolute left-[50px] z-20 flex flex-wrap items-center gap-1 max-w-[230px] pointer-events-auto"
+      style={{
+        top: compact
+          ? 'calc(var(--hud-h, 88px) + 39px)'
+          : 'calc(var(--hud-h, 88px) + 4px)',
+      }}
+      className={`absolute z-20 flex flex-wrap items-center gap-1 pointer-events-auto ${
+        compact ? 'left-1.5 max-w-[180px]' : 'left-[54px] max-w-[148px]'
+      }`}
     >
       {active.map((buff) => {
         const recipe = DISH_RECIPE_MAP[buff.recipeId];

@@ -1,8 +1,9 @@
 import { CHARACTER_MAP } from '../data/characters';
 import { INGREDIENT_META } from '../data/dishes';
-import { GameState, IngredientId, RewardBundle, StatUpgrades } from '../types/game';
+import { GameState, GearItem, IngredientId, RewardBundle, StatUpgrades } from '../types/game';
 import { formatNum } from '../utils/format';
 import { getDispatchedHeroIds } from './expedition';
+import { getGearDismantleGold, MAX_GEAR_INVENTORY } from './gear';
 
 const UPGRADE_BASE_COST: Record<keyof StatUpgrades, number> = {
   atk: 40,
@@ -208,6 +209,7 @@ export function mergeRewardBundles(bundles: RewardBundle[]): RewardBundle {
   const out: RewardBundle = {};
   const ing: Partial<Record<IngredientId, number>> = {};
   const copyMap = new Map<string, number>();
+  const gearList: GearItem[] = [];
 
   for (const b of bundles) {
     if (b.gold) out.gold = (out.gold || 0) + b.gold;
@@ -229,12 +231,16 @@ export function mergeRewardBundles(bundles: RewardBundle[]): RewardBundle {
         }
       }
     }
+    if (b.gearItems && b.gearItems.length > 0) {
+      gearList.push(...b.gearItems);
+    }
   }
 
   if (Object.keys(ing).length > 0) out.ingredients = ing;
   if (copyMap.size > 0) {
     out.heroCopies = Array.from(copyMap.entries()).map(([heroId, n]) => ({ heroId, n }));
   }
+  if (gearList.length > 0) out.gearItems = gearList;
 
   return out;
 }
@@ -247,6 +253,8 @@ export function applyRewardBundle(
   let nextOwned = state.ownedHeroes;
   let nextDeck = state.deck;
   let nextIngredients = state.ingredients;
+  let nextGear = state.gearInventory || [];
+  let overflowGearGold = 0;
 
   if (bundle.ingredients && Object.keys(bundle.ingredients).length > 0) {
     nextIngredients = { ...state.ingredients };
@@ -289,9 +297,24 @@ export function applyRewardBundle(
     }
   }
 
+  if (bundle.gearItems && bundle.gearItems.length > 0) {
+    const existingUids = new Set(nextGear.map((g) => g.uid));
+    const merged = [...nextGear];
+    for (const g of bundle.gearItems) {
+      if (existingUids.has(g.uid)) continue;
+      if (merged.length < MAX_GEAR_INVENTORY) {
+        merged.push(g);
+        existingUids.add(g.uid);
+      } else {
+        overflowGearGold += getGearDismantleGold(g);
+      }
+    }
+    nextGear = merged;
+  }
+
   const nextState: GameState = {
     ...state,
-    gold: state.gold + (bundle.gold || 0),
+    gold: state.gold + (bundle.gold || 0) + overflowGearGold,
     exp: state.exp + (bundle.exp || 0),
     diamonds: state.diamonds + (bundle.dia || 0),
     cashWon: (state.cashWon || 0) + (bundle.cashWon || 0),
@@ -301,6 +324,7 @@ export function applyRewardBundle(
     ingredients: nextIngredients,
     ownedHeroes: nextOwned,
     deck: nextDeck,
+    gearInventory: nextGear,
   };
 
   return { nextState, acquiredNewHeroes };
@@ -327,6 +351,9 @@ export function formatRewardSummary(bundle: RewardBundle): string {
       const name = CHARACTER_MAP[item.heroId]?.name || item.heroId;
       parts.push(`${name} 조각 +${item.n}`);
     }
+  }
+  if (bundle.gearItems && bundle.gearItems.length > 0) {
+    parts.push(`장착품 +${bundle.gearItems.length}`);
   }
   return parts.join(' · ');
 }

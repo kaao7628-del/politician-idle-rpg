@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { CHARACTER_MAP } from '../../data/characters';
 import {
   DISH_MAX_ACTIVE,
   DISH_MAX_STACK_MIN,
@@ -20,8 +21,62 @@ import {
   IngredientIcon,
   LockIcon,
   Overlay,
+  SparkleIcon,
   TitlePlate,
 } from '../../ui';
+import { HeroAvatar } from '../HeroAvatar';
+
+const DINING_CHEERS_LINES = [
+  '건배! 오늘 본회의도 원팀 가즈아!',
+  '불판 위에서 단결하면 보스도 컷!',
+  '이 맛에 여의도 야근 버틴다~!',
+  '회식 버프 풀가동! 지지율 떡상!',
+];
+
+const SteamWispSvg: React.FC<{ className?: string; style?: React.CSSProperties }> = ({
+  className = '',
+  style,
+}) => (
+  <svg
+    width="20"
+    height="16"
+    viewBox="0 0 20 16"
+    fill="none"
+    aria-hidden="true"
+    className={className}
+    style={style}
+  >
+    <path
+      d="M5.5 14C4 11.4 7 9.2 5.5 6.4C4.7 4.9 5.3 3.4 6.4 2.2"
+      stroke="#fff3d6"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      opacity="0.88"
+    />
+    <path
+      d="M10.2 14.5C8.6 11.6 11.8 9.2 10.2 6.1C9.3 4.4 10 2.8 11.1 1.5"
+      stroke="#f7e2a1"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+    />
+    <path
+      d="M14.8 14C13.4 11.5 16.2 9.4 14.8 6.8C14.1 5.4 14.7 4 15.6 2.8"
+      stroke="#fff3d6"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      opacity="0.8"
+    />
+  </svg>
+);
+
+function resolvePublicAsset(path: string): string {
+  const base = import.meta.env.BASE_URL || '/';
+  if (path.startsWith('/') && base !== '/') {
+    const cleanBase = base.endsWith('/') ? base : `${base}/`;
+    return `${cleanBase}${path.slice(1)}`;
+  }
+  return path;
+}
 
 function formatEffectTags(recipe: DishRecipeDef): string[] {
   const e = recipe.effects;
@@ -83,6 +138,21 @@ export const DishSheet: React.FC<{ open: boolean; onClose: () => void }> = ({
     () => new Map(activeBuffs.map((b) => [b.recipeId, b])),
     [activeBuffs]
   );
+
+  // Pick 3 deployed heroes (fallback to owned heroes) for the cozy Pojangmacha dining table
+  const diningHeroes = useMemo(() => {
+    const validDeck = state.deck.filter((id) => Boolean(CHARACTER_MAP[id]));
+    if (validDeck.length >= 3) return validDeck.slice(0, 3);
+    const owned = Object.keys(state.ownedHeroes).filter(
+      (id) => Boolean(CHARACTER_MAP[id]) && !validDeck.includes(id)
+    );
+    return [...validDeck, ...owned].slice(0, 3);
+  }, [state.deck, state.ownedHeroes]);
+
+  const cheersLine =
+    DINING_CHEERS_LINES[Math.floor(now / 6000) % DINING_CHEERS_LINES.length];
+  const primaryActiveRecipe =
+    activeBuffs.length > 0 ? DISH_RECIPE_MAP[activeBuffs[0].recipeId] : null;
 
   const triggerCheers = (recipeId: string) => {
     const recipe = DISH_RECIPE_MAP[recipeId];
@@ -169,6 +239,116 @@ export const DishSheet: React.FC<{ open: boolean; onClose: () => void }> = ({
             </span>
           </div>
         )}
+
+        {/* Lively Mini "여의도 회식 테이블" Pojangmacha Banner */}
+        <div
+          id="dish-dining-table"
+          className={`ui-frame overflow-hidden ${
+            primaryActiveRecipe ? 'ui-frame--ornate border-gold-400' : 'border-gold-700/60'
+          }`}
+          style={{
+            backgroundImage: `linear-gradient(180deg, rgba(22,12,8,0.68) 0%, rgba(16,10,8,0.88) 100%), url(${resolvePublicAsset('/assets/bg/bg_yeouido.jpg')})`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center 40%',
+          }}
+        >
+          {/* Red & Cream Pojangmacha Awning Strip */}
+          <div className="pojangmacha-awning h-3 w-full" />
+
+          <div className="relative px-3 pt-2 pb-2.5">
+            {/* Warm Tavern Lantern Glow */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: primaryActiveRecipe
+                  ? 'radial-gradient(65% 80% at 50% 60%, rgba(242,169,76,0.28), transparent 72%)'
+                  : 'radial-gradient(60% 70% at 50% 70%, rgba(201,162,39,0.12), transparent 70%)',
+              }}
+            />
+
+            <div className="relative z-10 flex items-center justify-between gap-2 mb-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <DishIcon size={15} />
+                <span className="text-cap font-extrabold text-gold-200 truncate">
+                  {primaryActiveRecipe
+                    ? `여의도 회식 테이블 · ${primaryActiveRecipe.name}`
+                    : '여의도 포장마차 대기석'}
+                </span>
+              </div>
+              {primaryActiveRecipe ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gold-500/20 border border-gold-300/70 text-[11px] font-extrabold text-gold-100 leading-none shrink-0 animate-float">
+                  <SparkleIcon size={11} />
+                  건배 중!
+                </span>
+              ) : (
+                <span className="text-[11px] font-bold text-tx-lo leading-none shrink-0">
+                  메뉴 선택 대기
+                </span>
+              )}
+            </div>
+
+            {/* 3 Deployed Heroes Seated Around the Table */}
+            <div className="relative z-10 flex flex-col items-center">
+              <div className="relative flex items-end justify-center gap-3 pt-1">
+                {primaryActiveRecipe && (
+                  <>
+                    <SteamWispSvg className="pointer-events-none absolute -top-2 left-[24%] animate-steam-rise" />
+                    <SteamWispSvg
+                      className="pointer-events-none absolute -top-2.5 left-[50%] -translate-x-1/2 animate-steam-rise"
+                      style={{ animationDelay: '0.65s' }}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-1.5 left-[74%] animate-steam-rise"
+                      style={{ animationDelay: '1.1s' }}
+                    >
+                      <SparkleIcon size={12} />
+                    </span>
+                  </>
+                )}
+
+                {diningHeroes.map((hid, idx) => {
+                  const def = CHARACTER_MAP[hid];
+                  return (
+                    <div
+                      key={`dine_${hid}`}
+                      className="flex flex-col items-center gap-0.5"
+                    >
+                      <div
+                        className={primaryActiveRecipe ? 'animate-dine-bob' : 'animate-town-idle'}
+                        style={{ animationDelay: `${idx * 220}ms` }}
+                      >
+                        <HeroAvatar
+                          heroId={hid}
+                          showRarityFrame={Boolean(primaryActiveRecipe)}
+                          className="w-12 h-12 p-0.5"
+                        />
+                      </div>
+                      <span className="px-1.5 py-[1px] rounded-full bg-ink-950/90 border border-gold-700/45 text-[11px] font-bold text-tx-hi whitespace-nowrap leading-tight">
+                        {def?.name ?? hid}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Wooden Table Surface */}
+              <div className="mt-1.5 w-full rounded-sm bg-gradient-to-r from-[#4b2a12] via-[#75431c] to-[#4b2a12] border border-gold-500/60 px-2.5 py-1 flex items-center justify-between gap-2 shadow-inner">
+                <span className="text-[11.5px] font-extrabold text-gold-100 truncate">
+                  {primaryActiveRecipe
+                    ? `“${cheersLine}”`
+                    : '회식 메뉴를 열면 출전 영웅들이 모여 버프를 가동합니다!'}
+                </span>
+                {activeBuffs.length > 1 && (
+                  <span className="shrink-0 px-1.5 py-0.5 rounded-xs bg-patina-800/90 text-[11px] font-extrabold text-patina-200 leading-none">
+                    +{activeBuffs.length - 1}종 동시
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
 
         {/* 1. Four Ingredient Counts */}
         <div className="grid grid-cols-4 gap-1.5">

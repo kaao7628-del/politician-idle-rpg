@@ -1,3 +1,4 @@
+import { countClaimableBonds } from '../data/bonds';
 import {
   getBreakthroughCopyCost,
   MAX_HERO_BREAKTHROUGH,
@@ -69,7 +70,9 @@ export function selectBadges(s: GameState, now: number = Date.now()): BadgeSumma
       ascendable += 1;
     }
   }
-  const heroesBadge: number | null = ascendable > 0 ? ascendable : null;
+  const claimableBonds = countClaimableBonds(s.ownedHeroes, s.claimedBonds || []);
+  const heroesTotal = ascendable + claimableBonds;
+  const heroesBadge: number | null = heroesTotal > 0 ? heroesTotal : null;
 
   // DECK: empty slot & available bench hero (not dispatched)
   const dispatched = getDispatchedHeroIds(s.expeditions);

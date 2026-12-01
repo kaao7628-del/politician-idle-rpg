@@ -140,8 +140,8 @@ export const LandingPage: React.FC = () => {
                   <h2 className="font-display text-h2 text-gold-200">10인 난투</h2>
                 </div>
                 <p className="text-body text-tx-md leading-relaxed">
-                  10명이 한 전장에서 동시에 궁극기를 쏟아붓는 60FPS 방치형 전투. 보수·진보·제3지대·역사
-                  12종 시너지와 FEVER 모드로 스테이지를 돌파하세요.
+                  10명이 전·중·후열 3×3 전술 진형과 여의도 장착품(토핑) 세트로 맞붙는 60FPS 방치형
+                  전투. 12종 시너지와 14종 인연 도감으로 스테이지를 돌파하세요.
                 </p>
               </div>
               <div className="ui-slot px-3 py-2 flex items-center justify-between text-cap">

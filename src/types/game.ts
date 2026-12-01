@@ -247,6 +247,50 @@ export interface ActiveDishBuff {
   endsAt: number;
 }
 
+export type FormationCol = 0 | 1 | 2; // 0 = 후열(3칸), 1 = 중열(4칸), 2 = 전열(3칸)
+export type FormationRow = 0 | 1 | 2 | 3;
+
+export interface FormationCoord {
+  col: FormationCol;
+  row: FormationRow;
+}
+
+export type GearSetId =
+  | 'bulletproof_vest'
+  | 'burner_phone'
+  | 'golden_gavel'
+  | 'hearing_mic'
+  | 'golden_corp_card_gear';
+
+export type GearSlot = 'HEAD' | 'WEAPON' | 'OUTFIT' | 'ACCESSORY';
+
+export type GearRarity = 'RARE' | 'EPIC' | 'LEGEND' | 'MYTHIC';
+
+export type GearStatType =
+  | 'ATK_PCT'
+  | 'HP_PCT'
+  | 'DEF_PCT'
+  | 'DMG_REDUCE'
+  | 'CRIT_RATE'
+  | 'CRIT_DMG'
+  | 'CDR_PCT'
+  | 'ASPD_PCT'
+  | 'SKILL_DMG'
+  | 'GOLD_PCT';
+
+export interface GearItem {
+  uid: string;
+  setId: GearSetId;
+  slot: GearSlot;
+  rarity: GearRarity;
+  level: number; // 0 ~ 12
+  mainStat: GearStatType;
+  mainBase: number;
+  subStat: GearStatType;
+  subBase: number;
+  equippedHeroId?: string | null;
+}
+
 export interface RewardBundle {
   gold?: number;
   exp?: number;
@@ -257,6 +301,7 @@ export interface RewardBundle {
   ingredients?: Partial<Record<IngredientId, number>>;
   heroCopies?: Array<{ heroId: string; n: number }>;
   partyPoints?: number;
+  gearItems?: GearItem[];
 }
 
 export interface ExpeditionRegionDef {
@@ -309,6 +354,12 @@ export interface DailyState {
   cashGrantClaimed?: boolean;
   specialFundClaimedCount?: number;
   packageDailyPurchases?: Record<string, number>;
+  dungeonExtraUsed?: {
+    gold: number;
+    exp: number;
+    raid: number;
+  };
+  townTaps?: number;
 }
 
 export interface LifetimeStats extends DailyCounters {
@@ -501,6 +552,8 @@ export interface GameState {
   ownedHeroes: Record<string, OwnedHero>;
   heroPotentials: Record<string, HeroPotential>;
   deck: string[];          // max 10 hero IDs
+  formation?: Record<string, FormationCoord>;
+  gearInventory?: GearItem[];
   ownedRelics: Record<string, OwnedRelic>;
   dungeonTickets: {
     gold: number;
@@ -513,6 +566,13 @@ export interface GameState {
     exp: number;
     raid: number;
   };
+  pvpTickets?: {
+    left: number;
+    refillsUsed: number;
+    lastResetDate: string;
+  };
+  towerAutoClimb?: boolean;
+  claimedBonds?: string[];
   partyPointsEarned: number;
   traits: Record<string, number>;
   traitResetsUsed: number;

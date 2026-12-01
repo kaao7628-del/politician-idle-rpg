@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { BOND_STORIES, computeBondBonuses, isBondUnlocked } from '../src/data/bonds';
 import { CHARACTERS, CHARACTER_MAP } from '../src/data/characters';
 import {
   CASH_PACKAGES,
@@ -10,6 +11,7 @@ import {
 } from '../src/data/cashPackages';
 import { DUAL_FORM_COMBAT, resolveHeroCombatForm } from '../src/data/dualFormCombat';
 import { getEffectLabel } from '../src/data/effectLabels';
+import { GEAR_SETS, GEAR_SLOTS } from '../src/data/gear';
 import { getStageEnemyStats } from '../src/data/monsters';
 import {
   calculateSummonLevel,
@@ -28,10 +30,43 @@ import { makeEmptyDaily, makeEmptyLifetimeStats, rolloverDaily } from '../src/sy
 import {
   computeDungeonBaseRewards,
   computeDungeonClearRewards,
+  DUNGEON_EXTRA_DAILY_LIMIT,
+  DUNGEON_EXTRA_DIA_COST,
   DUNGEON_META,
 } from '../src/systems/dungeonRewards';
 import { makeEmptyExpeditions } from '../src/systems/expedition';
 import {
+  buildOptimalFormation,
+  getArenaCoordForFormation,
+  getFormationColumnBonus,
+  moveHeroToFormationSlot,
+  normalizeFormation,
+} from '../src/systems/formation';
+import {
+  computeHeroGearBonuses,
+  createStarterGearKit,
+  getBulkGearEnhanceCost,
+  getGearDismantleGold,
+  getGearEffectiveStats,
+  getGearEnhanceCost,
+  MAX_GEAR_LEVEL,
+  planAutoEquipGear,
+  rollGearItem,
+} from '../src/systems/gear';
+import { buildAttendanceReward, getAttendancePreviewBundle } from '../src/systems/missions';
+import {
+  buildPvPRivalSquad,
+  computeHeroCombatPower,
+  computePvPArenaMaxHp,
+  computePvPMitigation,
+  PVP_ARENA_DMG_PACING,
+  PVP_DAILY_TICKETS,
+  PVP_REFILL_DAILY_LIMIT,
+  PVP_SKILL_DMG_MULT,
+  PVP_WIN_DIA_REWARD,
+} from '../src/systems/pvp';
+import {
+  applyRewardBundle,
   getBulkHeroLevelUpCost,
   getBulkUpgradeCost,
   getHeroLevelMultiplier,
@@ -49,9 +84,10 @@ import {
   UPGRADE_TIER_START,
   UPGRADE_TIER_STEP,
 } from '../src/systems/rewards';
+import { evaluateTowerHeroModifiers, getTowerFloorRule } from '../src/systems/tower';
 import { formatMult, formatNum } from '../src/utils/format';
 import { sound } from '../src/utils/sound';
-import { CharacterDef, GameState, HeroVariant, OwnedHero } from '../src/types/game';
+import { CharacterDef, GameState, GearItem, HeroVariant, OwnedHero, RankingEntry } from '../src/types/game';
 
 function makeDefaultState(): GameState {
   return {
@@ -90,13 +126,18 @@ function makeDefaultState(): GameState {
     specialFundClicks: 0,
     upgrades: { atk: 1, hp: 1, critRate: 0, critDmg: 0, aspd: 0, goldGain: 0 },
     ownedHeroes: {
-      beginner_intern: { id: 'beginner_intern', level: 1, stars: 0, copies: 0 },
+      rookie_mp: { id: 'rookie_mp', level: 1, stars: 0, copies: 0 },
     },
     heroPotentials: {},
-    deck: ['beginner_intern'],
+    deck: ['rookie_mp'],
+    formation: { rookie_mp: { col: 1, row: 0 } },
+    gearInventory: createStarterGearKit(),
     ownedRelics: {},
     dungeonTickets: { gold: 3, exp: 3, raid: 3, lastResetDate: '2026-12-01' },
     dungeonClears: { gold: 0, exp: 0, raid: 0 },
+    pvpTickets: { left: PVP_DAILY_TICKETS, refillsUsed: 0, lastResetDate: '2026-12-01' },
+    towerAutoClimb: false,
+    claimedBonds: [],
     partyPointsEarned: 0,
     traits: {},
     traitResetsUsed: 0,
@@ -137,7 +178,7 @@ function test(name: string, fn: () => void): void {
   }
 }
 
-console.log('=== Politician Idle RPG v1.4.0 Core Verification Suite ===');
+console.log('=== Politician Idle RPG v1.5.0 Core Verification Suite ===');
 
 // ---------------------------------------------------------------------------
 // 1. Pillar 1: Exponential Balance & Overflow Safety
@@ -514,11 +555,11 @@ test('P4: Daily dungeon sweep matches live clear rewards with 100% parity', () =
   assert.ok((safe.gold || 0) > 0 && (safe.dia || 0) > 0);
 });
 
-test('P4: Save migration v3 -> v4 & encode/decode checksum integrity', () => {
-  assert.equal(SAVE_VERSION, 4);
+test('P4: Save migration v3/v4 -> v5 & encode/decode checksum integrity', () => {
+  assert.equal(SAVE_VERSION, 5);
   const def = makeDefaultState();
 
-  // Veteran v3 save -> auto-unlocks sweep
+  // Veteran v3 save -> auto-unlocks sweep & receives v5 formation + starter gear kit
   const vet = migrateSave(
     {
       saveVersion: 3,
@@ -528,8 +569,11 @@ test('P4: Save migration v3 -> v4 & encode/decode checksum integrity', () => {
     },
     def
   );
-  assert.equal(vet.saveVersion, 4);
+  assert.equal(vet.saveVersion, 5);
   assert.deepEqual(vet.dungeonClears, { gold: 88, exp: 88, raid: 88 });
+  assert.equal(vet.gearInventory?.length, 4, 'Migrated v3/v4 save must receive starter 4-piece gear kit');
+  assert.ok(vet.formation && Object.keys(vet.formation).length === vet.deck.length);
+  assert.equal(vet.pvpTickets?.left, PVP_DAILY_TICKETS);
 
   // Fresh v3 save -> keeps sweep locked until cleared
   const fresh = migrateSave(
@@ -541,7 +585,7 @@ test('P4: Save migration v3 -> v4 & encode/decode checksum integrity', () => {
     },
     def
   );
-  assert.equal(fresh.saveVersion, 4);
+  assert.equal(fresh.saveVersion, 5);
   assert.deepEqual(fresh.dungeonClears, { gold: 0, exp: 0, raid: 0 });
 
   // Partial v4 save -> preserves explicit dungeonClears
@@ -556,17 +600,31 @@ test('P4: Save migration v3 -> v4 & encode/decode checksum integrity', () => {
   );
   assert.deepEqual(partial.dungeonClears, { gold: 25, exp: 0, raid: 12 });
 
-  // Round-trip save code & corrupted checksum rejection
+  // Round-trip save code preserving v5 formation, gear, bonds, towerAutoClimb & pvpTickets
   const init = makeDefaultState();
   init.stage = 42;
   init.maxStage = 42;
   init.dungeonClears = { gold: 42, exp: 0, raid: 10 };
+  init.formation = { rookie_mp: { col: 2, row: 1 } };
+  init.gearInventory = init.gearInventory!.map((g, i) =>
+    i === 0 ? { ...g, level: 9, equippedHeroId: 'rookie_mp' } : g
+  );
+  init.towerAutoClimb = true;
+  init.claimedBonds = ['yeouido_newbie_bootcamp'];
+  init.pvpTickets = { left: 2, refillsUsed: 1, lastResetDate: '2026-12-01' };
+
   const code = encodeSaveCode(init);
   const decoded = decodeSaveCode(code, def);
   assert.equal(decoded.ok, true);
   if (decoded.ok) {
     assert.equal(decoded.state.stage, 42);
     assert.deepEqual(decoded.state.dungeonClears, { gold: 42, exp: 0, raid: 10 });
+    assert.deepEqual(decoded.state.formation?.rookie_mp, { col: 2, row: 1 });
+    assert.equal(decoded.state.gearInventory?.[0].level, 9);
+    assert.equal(decoded.state.gearInventory?.[0].equippedHeroId, 'rookie_mp');
+    assert.equal(decoded.state.towerAutoClimb, true);
+    assert.deepEqual(decoded.state.claimedBonds, ['yeouido_newbie_bootcamp']);
+    assert.equal(decoded.state.pvpTickets?.left, 2);
   }
 
   // Tamper checksum -> must reject cleanly
@@ -584,8 +642,9 @@ test('P4: Save migration v3 -> v4 & encode/decode checksum integrity', () => {
   assert.equal(kitDecoded.ok, true, 'OPUS_DIAGNOSIS_KIT save code must decode cleanly');
   if (kitDecoded.ok) {
     assert.equal(kitDecoded.state.stage, 88);
-    assert.equal(kitDecoded.state.saveVersion, 4);
+    assert.equal(kitDecoded.state.saveVersion, 5);
     assert.ok((kitDecoded.state.dungeonClears?.gold ?? 0) >= 88);
+    assert.ok((kitDecoded.state.gearInventory?.length ?? 0) >= 4);
   }
 });
 
@@ -784,6 +843,431 @@ test('Regression: BattleScene critical invariants & docs/patchNotes accuracy', (
   const kit = fs.readFileSync(path.resolve('docs/OPUS_DIAGNOSIS_KIT.md'), 'utf8');
   assert.ok(kit.includes('ATK ×1.45'), 'OPUS_DIAGNOSIS_KIT must match actual raid enrage ATK ×1.45');
   assert.ok(kit.includes('특활비 60,000 + 주사위 60'), 'OPUS_DIAGNOSIS_KIT must match actual transcendent package rewards');
+});
+
+// ---------------------------------------------------------------------------
+// 6. v1.5.0 Core Features Verification (PvP, Attendance, 3x3 Formation, Gear, Tower, Bonds)
+// ---------------------------------------------------------------------------
+test('v1.5 PvP: Daily ticket cap, fair win reward & real uncapped 4T rival scaling', () => {
+  assert.equal(PVP_DAILY_TICKETS, 5);
+  assert.equal(PVP_REFILL_DAILY_LIMIT, 1);
+  assert.equal(PVP_WIN_DIA_REWARD, 2500, 'PvP win reward must be fair 2,500 dia (no infinite 10,000 loop)');
+
+  const bs = fs.readFileSync(path.resolve('src/game/scenes/BattleScene.ts'), 'utf8');
+  assert.ok(!bs.includes('Math.min(2.6,'), 'BattleScene must NOT cap PvP rival powerScale at 2.6!');
+
+  // Test daily rollover resets PvP tickets
+  const base = makeDefaultState();
+  base.pvpTickets = { left: 0, refillsUsed: 1, lastResetDate: '2026-12-01' };
+  const sameDay = rolloverDaily(base, '2026-12-01');
+  assert.equal(sameDay.pvpTickets?.left, 0);
+  const nextDay = rolloverDaily(base, '2026-12-02');
+  assert.equal(nextDay.pvpTickets?.left, PVP_DAILY_TICKETS);
+  assert.equal(nextDay.pvpTickets?.refillsUsed, 0);
+
+  // Test 4T (4e12) rival scaling
+  const rival4T: RankingEntry = {
+    player_id: 'whale_4t',
+    nickname: '4조 원내대표',
+    room_code: 'yeouido777',
+    max_stage: 120,
+    tower_floor: 90,
+    combat_power: 4e12,
+    arena_score: 2400,
+    wins: 80,
+    losses: 5,
+    updated_at: '2026-12-01T00:00:00Z',
+    deck_snapshot: [
+      { id: 'sejong', level: 110, stars: 10 },
+      { id: 'park_jh', level: 110, stars: 10 },
+      { id: 'roh_mh', level: 110, stars: 10 },
+      { id: 'yi_ss', level: 110, stars: 10 },
+      { id: 'kim_gu', level: 105, stars: 8 },
+      { id: 'gwanggaeto', level: 105, stars: 8 },
+      { id: 'min_hj', level: 100, stars: 8 },
+      { id: 'bulletproof_leader', level: 100, stars: 8 },
+      { id: 'prosecutor_boss', level: 100, stars: 8 },
+      { id: 'faker_goat', level: 100, stars: 8 },
+    ],
+  };
+  const squad = buildPvPRivalSquad(rival4T, rival4T.deck_snapshot);
+  assert.equal(squad.entries.length, 10);
+  assert.ok(squad.appliedScale > 10, `4T rival scale must exceed old 2.6 cap (got ${squad.appliedScale})`);
+  const cpRatio = squad.totalCombatPower / rival4T.combat_power;
+  assert.ok(
+    cpRatio >= 0.75 && cpRatio <= 1.35,
+    `4T rival scaled CP ${squad.totalCombatPower} must accurately match target ${rival4T.combat_power} (ratio ${cpRatio.toFixed(2)})`
+  );
+  // Ensure PvP scale-invariant mitigation & CP-symmetric HP produce realistic ~14-26s equal-CP battles
+  const avgDef = squad.entries.reduce((s, e) => s + e.config.defStat, 0) / squad.entries.length;
+  const avgAtk = squad.entries.reduce((s, e) => s + e.config.atk, 0) / squad.entries.length;
+  const avgCritFactor =
+    squad.entries.reduce(
+      (s, e) => s + (1 + (e.config.critRate / 100) * ((e.config.critDmg - 100) / 100)),
+      0
+    ) / squad.entries.length;
+  const avgFinalDmg =
+    squad.entries.reduce((s, e) => s + e.config.finalDmgMult, 0) / squad.entries.length;
+  const avgPvpHp =
+    squad.entries.reduce((s, e) => s + computePvPArenaMaxHp(e.config), 0) / squad.entries.length;
+  const mitigation = computePvPMitigation(avgDef, avgAtk);
+  const hitDmg = avgAtk * avgCritFactor * avgFinalDmg * mitigation * PVP_ARENA_DMG_PACING;
+  const hitsToKill = avgPvpHp / Math.max(1, hitDmg);
+  assert.ok(mitigation >= 0.4 && mitigation <= 0.9, `PvP mitigation ${mitigation.toFixed(2)} must stay healthy`);
+  assert.ok(
+    hitsToKill >= 25 && hitsToKill <= 95,
+    `Equal-CP 4T PvP basic hits-to-kill (${hitsToKill.toFixed(1)}) must avoid both 0.1s wipes and 60s timeouts`
+  );
+  assert.ok(hitDmg > 1e8, '4T rival must deal real late-game damage');
+});
+
+test('v1.5 Attendance: 100% single source of truth between UI preview and actual grant', () => {
+  for (const cycle of [1, 2, 3, 4]) {
+    for (const day of [1, 2, 3, 4, 5, 6, 7] as const) {
+      const preview = getAttendancePreviewBundle(cycle, day, 50);
+      const actual = buildAttendanceReward(cycle, day, 50, () => 0);
+      assert.deepEqual(preview, actual, `Cycle ${cycle} Day ${day} preview must match actual reward 100%`);
+    }
+  }
+  const sheetSrc = fs.readFileSync(path.resolve('src/components/systems/AttendanceSheet.tsx'), 'utf8');
+  assert.ok(!sheetSrc.includes('>10,000<'), 'AttendanceSheet must not hardcode bait-and-switch 10,000');
+  assert.ok(!sheetSrc.includes('· 30K'), 'AttendanceSheet must not hardcode bait-and-switch 30K');
+  assert.ok(sheetSrc.includes('getAttendancePreviewBundle'), 'AttendanceSheet must derive rewards from single source of truth');
+});
+
+test('v1.5 3x3 Tactical Formation: Front(3)/Mid(4)/Back(3) placement, swap & arena coords', () => {
+  const sampleDeck = ['yi_ss', 'bulletproof_leader', 'park_jh', 'roh_mh', 'sejong', 'kim_gu'];
+  const getRole = (id: string) => CHARACTER_MAP[id]?.role || 'MELEE';
+  const opt = buildOptimalFormation(sampleDeck, getRole);
+
+  // Every hero gets a unique valid slot
+  assert.equal(Object.keys(opt).length, sampleDeck.length);
+  const slotKeys = new Set(Object.values(opt).map((p) => `${p.col}:${p.row}`));
+  assert.equal(slotKeys.size, sampleDeck.length, 'No two heroes may share a formation cell');
+
+  // Tanks go Front (col 2), Supports/Ranged go Back (col 0)
+  assert.equal(opt.yi_ss.col, 2, 'TANK yi_ss should auto-place in Front (col 2)');
+  assert.equal(opt.bulletproof_leader.col, 2, 'TANK bulletproof_leader should auto-place in Front (col 2)');
+  assert.equal(opt.sejong.col, 0, 'RANGED sejong should auto-place in Back (col 0)');
+
+  // Swap sejong (Back) and yi_ss (Front)
+  const sejongBefore = opt.sejong;
+  const yiBefore = opt.yi_ss;
+  const swapped = moveHeroToFormationSlot(opt, sampleDeck, 'sejong', yiBefore, getRole);
+  assert.deepEqual(swapped.sejong, yiBefore);
+  assert.deepEqual(swapped.yi_ss, sejongBefore);
+
+  // Move sejong into an empty Mid slot
+  const emptyMid = { col: 1 as const, row: 3 as const };
+  const moved = moveHeroToFormationSlot(swapped, sampleDeck, 'sejong', emptyMid, getRole);
+  assert.deepEqual(moved.sejong, emptyMid);
+  assert.equal(Object.keys(normalizeFormation(sampleDeck, moved, getRole)).length, sampleDeck.length);
+
+  // Verify column bonuses & monotonic arena X coordinates (Back < Mid < Front)
+  assert.equal(getFormationColumnBonus(2).defPct, 15);
+  assert.equal(getFormationColumnBonus(1).atkPct, 10);
+  assert.equal(getFormationColumnBonus(0).critRatePct, 8);
+  const bounds = { minX: 68, maxX: 392, minY: 106, maxY: 360 };
+  const pBack = getArenaCoordForFormation(0, 1, bounds);
+  const pMid = getArenaCoordForFormation(1, 1, bounds);
+  const pFront = getArenaCoordForFormation(2, 1, bounds);
+  assert.ok(pBack.x < pMid.x && pMid.x < pFront.x, 'Arena X must progress Back < Mid < Front');
+});
+
+test('v1.5 Satire Gear / Toppings: 5 sets, 2/4-set bonuses, +0~+12 enhance & auto-equip', () => {
+  assert.equal(GEAR_SETS.length, 5);
+  assert.equal(GEAR_SLOTS.length, 4);
+
+  const starter = createStarterGearKit();
+  assert.equal(starter.length, 4);
+  assert.equal(new Set(starter.map((g) => g.slot)).size, 4, 'Starter kit covers all 4 slots');
+
+  // Auto-equip all 4 starter pieces onto sejong -> activates 2-set 황금 의사봉 + 2-set 5겹 방탄조끼!
+  const picks = planAutoEquipGear('sejong', 'RANGED', starter);
+  assert.equal(picks.length, 4);
+  const equippedInv = starter.map((g) => ({ ...g, equippedHeroId: 'sejong' }));
+  const b22 = computeHeroGearBonuses('sejong', equippedInv);
+  assert.equal(b22.activeSets.length, 2, '2x gavel + 2x vest must activate two 2-set bonuses');
+  assert.ok(b22.atkPct >= 20 && b22.hpPct >= 18 && b22.dmgReducePct >= 6);
+
+  // 4-set bonus check (4x 황금 의사봉)
+  const fourSetInv: GearItem[] = GEAR_SLOTS.map((slot) => ({
+    ...rollGearItem({ stage: 50, setPool: ['golden_gavel'], slot, rarity: 'LEGEND', rng: () => 0.5 }),
+    equippedHeroId: 'sejong',
+  }));
+  const b4 = computeHeroGearBonuses('sejong', fourSetInv);
+  assert.equal(b4.activeSets.length, 1);
+  assert.equal(b4.activeSets[0].tier, 4);
+  assert.ok(b4.finalDmgPct >= 16 && b4.atkPct >= 48);
+
+  // +0 -> +12 enhancement monotonicity & milestone scaling
+  const sample = starter[0];
+  let prevMain = getGearEffectiveStats(sample).mainValue;
+  for (let lv = 1; lv <= MAX_GEAR_LEVEL; lv++) {
+    const cost = getGearEnhanceCost({ ...sample, level: lv - 1 });
+    assert.ok(cost > 0 && Number.isFinite(cost));
+    const curMain = getGearEffectiveStats({ ...sample, level: lv }).mainValue;
+    assert.ok(curMain > prevMain, `Gear main stat must strictly rise at +${lv}`);
+    prevMain = curMain;
+  }
+  assert.equal(getGearEnhanceCost({ ...sample, level: MAX_GEAR_LEVEL }), 0);
+
+  // Reward bundle applies gear drops cleanly
+  const st = makeDefaultState();
+  const dropped = rollGearItem({ stage: 20, rng: () => 0.4 });
+  const { nextState } = applyRewardBundle(st, { gearItems: [dropped] });
+  assert.ok(nextState.gearInventory?.some((g) => g.uid === dropped.uid));
+});
+
+test('v1.5 Infinite Tower: 5-floor rotating Parliamentary Rules & combat modifiers', () => {
+  const seenRuleIds = new Set<string>();
+  for (let block = 0; block < 7; block++) {
+    const floorStart = block * 5 + 1;
+    const ruleA = getTowerFloorRule(floorStart);
+    const ruleB = getTowerFloorRule(floorStart + 4);
+    assert.equal(ruleA.id, ruleB.id, `Floors ${floorStart}..${floorStart + 4} must share same 5-floor rule`);
+    seenRuleIds.add(ruleA.id);
+  }
+  assert.equal(seenRuleIds.size, 7, 'Must cycle across all 7 distinct Parliamentary Rules');
+
+  // Verify specific rules enforce real combat math
+  const conRule = getTowerFloorRule(1); // Conservative boost (1~5F)
+  const conMod = evaluateTowerHeroModifiers(conRule, CHARACTER_MAP.park_jh, 'MELEE');
+  assert.ok(conMod.atkMult > 1.3 && conMod.critDmgAdd >= 30);
+
+  const healRule = getTowerFloorRule(21); // Heal halved (21~25F)
+  assert.equal(healRule.id, 'HEAL_HALVED');
+  const healMod = evaluateTowerHeroModifiers(healRule, CHARACTER_MAP.sejong, 'RANGED');
+  assert.equal(healMod.healMult, 0.5);
+  assert.ok(healMod.finalDmgMult > 1.1);
+
+  const cdrRule = getTowerFloorRule(26); // CDR -25% surge (26~30F)
+  assert.equal(cdrRule.id, 'CDR_SURGE');
+  assert.equal(evaluateTowerHeroModifiers(cdrRule, CHARACTER_MAP.sejong, 'RANGED').cooldownMult, 0.75);
+
+  const meleeRule = getTowerFloorRule(31); // Melee brawl (31~35F)
+  assert.equal(meleeRule.id, 'MELEE_BRAWL');
+  const tankMod = evaluateTowerHeroModifiers(meleeRule, CHARACTER_MAP.yi_ss, 'TANK');
+  const rangedMod = evaluateTowerHeroModifiers(meleeRule, CHARACTER_MAP.sejong, 'RANGED');
+  assert.ok(tankMod.finalDmgMult >= 1.45 && tankMod.dmgTakenMult <= 0.85);
+  assert.equal(rangedMod.finalDmgMult, 1);
+});
+
+test('v1.5 Political Satire Bonds: All 14 bond hero IDs valid & bonus computation accurate', () => {
+  assert.ok(BOND_STORIES.length >= 14, `Expected >=14 bond stories, got ${BOND_STORIES.length}`);
+  for (const bond of BOND_STORIES) {
+    assert.ok(bond.heroIds.length >= 2);
+    assert.equal(bond.skit.length, 4, `Bond ${bond.id} must have 4 comic skit lines`);
+    for (const id of bond.heroIds) {
+      assert.ok(CHARACTER_MAP[id], `Bond ${bond.id} references unknown heroId ${id}`);
+    }
+    for (const line of bond.skit) {
+      assert.ok(CHARACTER_MAP[line.speakerId], `Bond ${bond.id} skit references unknown speaker ${line.speakerId}`);
+    }
+  }
+  const starterOwned: Record<string, OwnedHero> = {
+    rookie_mp: { id: 'rookie_mp', level: 1, stars: 0, copies: 0 },
+    special_fund_clerk: { id: 'special_fund_clerk', level: 1, stars: 0, copies: 0 },
+    chief_spokesperson: { id: 'chief_spokesperson', level: 1, stars: 0, copies: 0 },
+    youtube_pundit: { id: 'youtube_pundit', level: 1, stars: 0, copies: 0 },
+  };
+  assert.equal(isBondUnlocked(BOND_STORIES[0], starterOwned), true);
+  const bOnce = computeBondBonuses(['yeouido_newbie_bootcamp']);
+  const bDup = computeBondBonuses(['yeouido_newbie_bootcamp', 'yeouido_newbie_bootcamp']);
+  assert.deepEqual(bOnce, bDup, 'Duplicate claimed bond IDs must not stack twice');
+  assert.equal(bOnce.atkPct, 10);
+});
+
+test('v1.5 Round 2 P0-1: Dungeon paid extra cap eliminates infinite diamond farming loop', () => {
+  assert.equal(DUNGEON_EXTRA_DAILY_LIMIT.raid, 0, 'Raid dungeon must allow 0 paid diamond extras');
+  assert.equal(DUNGEON_EXTRA_DAILY_LIMIT.gold, 1, 'Gold dungeon extra must be strictly capped at 1/day');
+  assert.equal(DUNGEON_EXTRA_DAILY_LIMIT.exp, 1, 'Exp dungeon extra must be strictly capped at 1/day');
+
+  // Max trait dungeonRewardPct is +30%; clear diamond reward for gold/exp is 3,000 * 1.3 = 3,900
+  const maxGoldReward = computeDungeonClearRewards('gold', 100, 30);
+  const maxExpReward = computeDungeonClearRewards('exp', 100, 30);
+  assert.ok(
+    DUNGEON_EXTRA_DIA_COST.gold > (maxGoldReward.dia || 0),
+    `Gold extra cost (${DUNGEON_EXTRA_DIA_COST.gold}) must exceed max possible dia reward (${maxGoldReward.dia})`
+  );
+  assert.ok(
+    DUNGEON_EXTRA_DIA_COST.exp > (maxExpReward.dia || 0),
+    `Exp extra cost (${DUNGEON_EXTRA_DIA_COST.exp}) must exceed max possible dia reward (${maxExpReward.dia})`
+  );
+
+  // Daily rollover resets dungeonExtraUsed
+  const st = makeDefaultState();
+  st.daily.dungeonExtraUsed = { gold: 1, exp: 1, raid: 0 };
+  const next = rolloverDaily(st, '2026-12-09');
+  assert.deepEqual(next.daily.dungeonExtraUsed, { gold: 0, exp: 0, raid: 0 });
+
+  // UI guards
+  const advSrc = fs.readFileSync(path.resolve('src/components/tabs/AdventureTab.tsx'), 'utf8');
+  assert.ok(!advSrc.includes('<DiaIcon size={13} /> 1K'), 'AdventureTab must not offer 1K infinite dungeon entry');
+  const modalSrc = fs.readFileSync(path.resolve('src/components/ResultModal.tsx'), 'utf8');
+  assert.ok(
+    modalSrc.includes('state.dungeonTickets[kind]'),
+    'ResultModal must gate dungeon retry strictly on remaining free tickets'
+  );
+});
+
+test('v1.5 Round 2 P0-2 & P1-1: Mid-battle formation lock & special-mode stat/range preservation', () => {
+  const bs = fs.readFileSync(path.resolve('src/game/scenes/BattleScene.ts'), 'utf8');
+  assert.ok(
+    /if\s*\(this\.mode\s*===\s*'IDLE_STAGE'\)\s*\{[\s\S]{0,220}this\.rebuildAllies\(\)[\s\S]{0,220}\}\s*else\s*\{[\s\S]{0,260}this\.refreshAllyStatsInPlace\(\)/.test(
+      bs
+    ),
+    'SYNC_STATE_TO_PHASER must only rebuildAllies in IDLE_STAGE and refresh in-place during special modes'
+  );
+  assert.ok(
+    bs.includes("this.mode === 'PVP_ARENA' ? computePvPArenaMaxHp(next)"),
+    'refreshAllyStatsInPlace must preserve PvP Arena MaxHP normalization'
+  );
+  assert.ok(
+    bs.includes('cfg.formationRangeBonus || 0'),
+    'BattleScene must apply formationRangeBonus AFTER getRoleCombatRange clamp'
+  );
+  assert.ok(
+    bs.includes('evaluateTowerHeroModifiers(this.activeTowerRule'),
+    'refreshAllyStatsInPlace must re-apply active Tower 5-floor rule modifiers'
+  );
+
+  const storeSrc = fs.readFileSync(path.resolve('src/state/gameStore.tsx'), 'utf8');
+  assert.ok(
+    storeSrc.includes("if (hudRef.current.mode !== 'IDLE_STAGE')"),
+    'gameStore must block deck & formation edits during non-IDLE special modes'
+  );
+});
+
+test('v1.5 Round 2 P0-3: CP-symmetric PvP Arena HP & PvP exploit guards (no fever/tap-gavel)', () => {
+  assert.ok(PVP_SKILL_DMG_MULT >= 0.35 && PVP_SKILL_DMG_MULT <= 0.65);
+
+  // Two heroes with identical CP (one raw-ATK, one high CritDmg/FinalDmg late-game build) must get identical Arena HP
+  const rawHero = {
+    id: 'sejong',
+    level: 100,
+    stars: 5,
+    atk: 1e9,
+    maxHp: 5e9,
+    defStat: 1e7,
+    critRate: 10,
+    critDmg: 150,
+    aspdMult: 1.0,
+    cooldownMult: 1.0,
+    skillDmgMult: 1.0,
+    finalDmgMult: 1.0,
+    dmgTakenMult: 1.0,
+    activeRole: 'RANGED' as const,
+  };
+  const rawCp = computeHeroCombatPower(rawHero);
+  // Late-game whale hero with much higher critDmg + finalDmgMult + aspdMult, scaled proportionally so total CP matches rawHero
+  const lateGameProbe = {
+    ...rawHero,
+    critRate: 70,
+    critDmg: 650,
+    skillDmgMult: 2.2,
+    finalDmgMult: 3.0,
+    aspdMult: 1.4,
+  };
+  const ratio = rawCp / computeHeroCombatPower(lateGameProbe);
+  const equalCpLateHero = {
+    ...lateGameProbe,
+    atk: lateGameProbe.atk * ratio,
+    maxHp: lateGameProbe.maxHp * ratio,
+    defStat: lateGameProbe.defStat * ratio,
+  };
+  const lateCp = computeHeroCombatPower(equalCpLateHero);
+  assert.ok(Math.abs(lateCp / rawCp - 1) < 0.001, 'Test fixture heroes must have equal CP');
+
+  const hpA = computePvPArenaMaxHp(rawHero);
+  const hpB = computePvPArenaMaxHp(equalCpLateHero);
+  assert.ok(
+    Math.abs(hpA / hpB - 1) < 0.001,
+    `Equal-CP heroes must receive identical PvP Arena HP (${hpA} vs ${hpB})`
+  );
+
+  // BattleScene must disable tap-gavel & fever in PVP_ARENA and apply dmgTakenMult to both PvP teams
+  const bs = fs.readFileSync(path.resolve('src/game/scenes/BattleScene.ts'), 'utf8');
+  assert.ok(
+    bs.includes("if (this.mode === 'PVP_ARENA') return;"),
+    'BattleScene must guard PVP_ARENA against Fever/Tap Gavel exploits'
+  );
+  assert.ok(
+    /if\s*\(target\.isHero\)\s*\{\s*dmg\s*\*=\s*target\.dmgTakenMult;/.test(bs),
+    'BattleScene applyDamage must apply dmgTakenMult symmetrically to all PvP heroes'
+  );
+});
+
+test('v1.5 Round 2 P0-4, P1-2 & P1-4: Gear dismantle/bulk-cost & optimal formation protects Ranged', () => {
+  // Optimal formation: 3 Frontliners (2 TANK + 1 MELEE) + 7 RANGED/SUPPORT -> 0 RANGED in Front (col 2)!
+  const mixedDeck = [
+    'sejong',
+    'kim_gu',
+    'faker_goat',
+    'min_hj',
+    'rookie_mp',
+    'chief_spokesperson',
+    'youtube_pundit',
+    'yi_ss',
+    'bulletproof_leader',
+    'park_jh',
+  ];
+  const getRole = (id: string) => CHARACTER_MAP[id]?.role || 'MELEE';
+  const opt = buildOptimalFormation(mixedDeck, getRole);
+  for (const heroId of mixedDeck) {
+    if (opt[heroId].col === 2) {
+      const role = getRole(heroId);
+      assert.ok(
+        role === 'TANK' || role === 'MELEE',
+        `Frontline (col 2) must not put ${role} (${heroId}) ahead of Tanks/Melee!`
+      );
+    }
+  }
+
+  // Bulk gear enhance exact cost calculation
+  const starter = createStarterGearKit()[0];
+  const c0 = getGearEnhanceCost({ ...starter, level: 0 });
+  const c1 = getGearEnhanceCost({ ...starter, level: 1 });
+  const c2 = getGearEnhanceCost({ ...starter, level: 2 });
+  const bulk3 = getBulkGearEnhanceCost(starter, 3, c0 + c1 + c2 + 100);
+  assert.equal(bulk3.steps, 3);
+  assert.equal(bulk3.cost, c0 + c1 + c2);
+
+  const bulkPartial = getBulkGearEnhanceCost(starter, 3, c0 + c1);
+  assert.equal(bulkPartial.steps, 2);
+  assert.equal(bulkPartial.cost, c0 + c1);
+
+  const bulkBroke = getBulkGearEnhanceCost(starter, 3, 0);
+  assert.equal(bulkBroke.steps, 0);
+  assert.equal(bulkBroke.cost, c0 + c1 + c2, 'Broke bulk preview must still show exact 3-step total cost');
+
+  // Individual & Epic(+0) dismantle yield > 0 and wired in HeroesTab + gameStore
+  assert.ok(getGearDismantleGold({ ...starter, rarity: 'MYTHIC', level: 6 }) > getGearDismantleGold(starter));
+  const heroesSrc = fs.readFileSync(path.resolve('src/components/tabs/HeroesTab.tsx'), 'utf8');
+  assert.ok(heroesSrc.includes("dismantleBulkGear('EPIC_ZERO')"), 'HeroesTab must offer Epic(+0) bulk dismantle');
+  assert.ok(heroesSrc.includes('dismantleGear(uid)'), 'HeroesTab must offer individual gear dismantle');
+});
+
+test('v1.5 Round 2 Visual Guard: Zero invalid Tailwind v3 opacity suffixes (/98,/92,/88,/18) across src/', () => {
+  const invalidOpacityRe =
+    /(bg|border|from|via|to|text|ring|shadow)-[a-z0-9\[\]#-]+\/(?!0\b|5\b|10\b|15\b|20\b|25\b|30\b|35\b|40\b|45\b|50\b|55\b|60\b|65\b|70\b|75\b|80\b|85\b|90\b|95\b|100\b)[0-9]+\b/g;
+  const walk = (dir: string, out: string[] = []): string[] => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(full, out);
+      else if (ent.name.endsWith('.tsx') || ent.name.endsWith('.ts')) out.push(full);
+    }
+    return out;
+  };
+  const offenders: string[] = [];
+  for (const file of walk(path.resolve('src'))) {
+    const src = fs.readFileSync(file, 'utf8');
+    const hits = src.match(invalidOpacityRe);
+    if (hits && hits.length > 0) {
+      offenders.push(`${path.relative(process.cwd(), file)}: ${hits.join(', ')}`);
+    }
+  }
+  assert.deepEqual(offenders, [], `Found invalid Tailwind v3 opacity utilities: ${offenders.join(' | ')}`);
 });
 
 console.log(`\nResult: ${passed} passed, ${failed} failed`);

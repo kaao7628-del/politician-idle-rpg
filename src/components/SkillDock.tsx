@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { haptic } from '../hooks/useHoldRepeat';
 import { useGame } from '../state/gameStore';
-import { AutoIcon, FlameIcon, ShieldIcon, SparkleIcon } from '../ui';
+import { FlameIcon, ShieldIcon, SparkleIcon } from '../ui';
 import { HeroAvatar } from './HeroAvatar';
 
 /**
@@ -71,20 +71,20 @@ export const SkillDock: React.FC = () => {
   return (
     <div className="absolute bottom-1 left-1.5 right-1.5 z-20 flex flex-col gap-1 pointer-events-none">
       {showWbShieldWarn && (
-        <div className="self-center px-2.5 py-0.5 rounded-sm bg-ink-950/92 border border-rr-rare/80 shadow-frame inline-flex items-center gap-1.5">
+        <div className="self-center px-2.5 py-0.5 rounded-sm bg-ink-950/95 border border-rr-rare/80 shadow-frame inline-flex items-center gap-1.5">
           <ShieldIcon size={13} />
           <span className="text-badge text-rr-rare">방어막 가동 — 궁극기 대기</span>
         </div>
       )}
       {showWbBurstCue && (
-        <div className="self-center px-2.5 py-0.5 rounded-sm bg-dan-700/92 border border-gold-300/80 shadow-frame inline-flex items-center gap-1.5">
+        <div className="self-center px-2.5 py-0.5 rounded-sm bg-dan-700/95 border border-gold-300/80 shadow-frame inline-flex items-center gap-1.5">
           <FlameIcon size={13} />
           <span className="text-badge text-gold-100">속보 폭주 — 피해 1.5배 총공격</span>
         </div>
       )}
 
       <div className="ui-frame bg-ink-950/90 backdrop-blur-sm px-1.5 py-1 flex items-center justify-between gap-1.5 pointer-events-auto">
-        {/* Left: 44px Circular AUTO Skill Toggle */}
+        {/* Left: 44px Circular AUTO Skill Toggle (crisp 10.5px readable label) */}
         <button
           type="button"
           onClick={() => {
@@ -96,17 +96,13 @@ export const SkillDock: React.FC = () => {
           className="relative w-11 h-11 shrink-0 grid place-items-center active:scale-95 transition-transform"
         >
           <span
-            className={`relative w-10 h-10 rounded-full flex flex-col items-center justify-center border-2 transition-colors ${
+            className={`relative w-11 h-11 rounded-md flex flex-col items-center justify-center border-2 transition-colors ${
               state.autoSkill
-                ? 'bg-patina-900/95 border-patina-400 text-patina-200 shadow-[0_0_10px_rgba(63,160,138,0.45)]'
+                ? 'bg-patina-900/95 border-patina-400 text-patina-100 shadow-[0_0_10px_rgba(63,160,138,0.45)]'
                 : 'bg-ink-900 border-ink-600 text-tx-lo'
             }`}
           >
-            <SparkleIcon
-              size={11}
-              className={state.autoSkill ? 'text-patina-300' : 'text-tx-lo'}
-            />
-            <span className="text-[8.5px] font-extrabold tracking-tighter leading-[1.02] text-center mt-0.5">
+            <span className="text-[10.5px] font-extrabold tracking-tight leading-[1.1] text-center">
               자동
               <br />
               스킬

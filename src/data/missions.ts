@@ -77,6 +77,21 @@ export const DAILY_ALL_CLEAR_REWARD: RewardBundle = {
   dia: 10000,
 };
 
+export const ATTENDANCE_REWARD_CONFIG = {
+  day1Dia: 5000,
+  day2Dice: 3,
+  day3Ingredients: { soju: 3, pork: 3, kimbap: 3 },
+  day4Dice: 5,
+  day5GoldStageMult: 600,
+  day5Dia: 20000,
+  day6Hanwoo: 2,
+  day6Dice: 5,
+  day7SejongCopies: 1,
+  day7MythicCopies: 3,
+  day7Dice: 10,
+  day7PartyPoints: 2,
+} as const;
+
 export interface AttendanceDayDef {
   day: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   label: string;
@@ -84,19 +99,31 @@ export interface AttendanceDayDef {
 }
 
 export const ATTENDANCE_DAYS: AttendanceDayDef[] = [
-  { day: 1, label: '1일차', previewText: () => '특활비 5,000' },
-  { day: 2, label: '2일차', previewText: () => '주사위 3' },
-  { day: 3, label: '3일차', previewText: () => '소주·삼겹·김밥 각 3' },
-  { day: 4, label: '4일차', previewText: () => '주사위 5' },
-  { day: 5, label: '5일차', previewText: () => '세비 대량 · 특활비 2만' },
-  { day: 6, label: '6일차', previewText: () => '한우 2 · 주사위 5' },
+  { day: 1, label: '1일차', previewText: () => `특활비 ${ATTENDANCE_REWARD_CONFIG.day1Dia.toLocaleString()}` },
+  { day: 2, label: '2일차', previewText: () => `주사위 ${ATTENDANCE_REWARD_CONFIG.day2Dice}` },
+  {
+    day: 3,
+    label: '3일차',
+    previewText: () => `소주·삼겹·김밥 각 ${ATTENDANCE_REWARD_CONFIG.day3Ingredients.soju}`,
+  },
+  { day: 4, label: '4일차', previewText: () => `주사위 ${ATTENDANCE_REWARD_CONFIG.day4Dice}` },
+  {
+    day: 5,
+    label: '5일차',
+    previewText: () => `세비 대량 · 특활비 ${(ATTENDANCE_REWARD_CONFIG.day5Dia / 10000).toFixed(0)}만`,
+  },
+  {
+    day: 6,
+    label: '6일차',
+    previewText: () => `한우 ${ATTENDANCE_REWARD_CONFIG.day6Hanwoo} · 주사위 ${ATTENDANCE_REWARD_CONFIG.day6Dice}`,
+  },
   {
     day: 7,
     label: '7일차',
     previewText: (cycle) =>
       cycle >= 2 && cycle % 2 === 0
-        ? '세종대왕 조각 ×1 · 주사위 10 · 당원P 2'
-        : '무작위 신화 조각 ×3 · 주사위 10 · 당원P 2',
+        ? `세종대왕 조각 ×${ATTENDANCE_REWARD_CONFIG.day7SejongCopies} · 주사위 ${ATTENDANCE_REWARD_CONFIG.day7Dice} · 당원P ${ATTENDANCE_REWARD_CONFIG.day7PartyPoints}`
+        : `무작위 신화 조각 ×${ATTENDANCE_REWARD_CONFIG.day7MythicCopies} · 주사위 ${ATTENDANCE_REWARD_CONFIG.day7Dice} · 당원P ${ATTENDANCE_REWARD_CONFIG.day7PartyPoints}`,
   },
 ];
 

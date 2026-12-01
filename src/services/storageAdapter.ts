@@ -1,17 +1,21 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { CHARACTER_MAP } from '../data/characters';
+import { resolveHeroCombatForm } from '../data/dualFormCombat';
 import { getStageEnemyStats } from '../data/monsters';
 import { localTodayKey, makeEmptyDaily, makeEmptyLifetimeStats } from '../systems/daily';
 import { computeOfflineDishOverlap } from '../systems/dishes';
 import { getDispatchedHeroIds, makeEmptyExpeditions } from '../systems/expedition';
+import { buildOptimalFormation, normalizeFormation } from '../systems/formation';
+import { createStarterGearKit, normalizeGearInventory } from '../systems/gear';
 import { normalizePotential } from '../systems/potential';
+import { PVP_DAILY_TICKETS } from '../systems/pvp';
 import { computeTraitBonuses } from '../systems/traits';
 import { WORLD_BOSS_DAILY_ATTEMPTS } from '../systems/worldBoss';
 import { GameState, OfflineRewardSummary, RankingEntry } from '../types/game';
 
 export { localTodayKey };
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 const SAVE_KEY = 'politician_idle_save_v1';
 const LOCAL_RANKING_KEY = 'politician_idle_mock_ranking_v1';
@@ -274,6 +278,56 @@ export function migrateSave(raw: Partial<GameState>, def: GameState): GameState 
     gold: typeof prevClears?.gold === 'number' ? prevClears.gold : veteranClearStage,
     exp: typeof prevClears?.exp === 'number' ? prevClears.exp : veteranClearStage,
     raid: typeof prevClears?.raid === 'number' ? prevClears.raid : veteranClearStage,
+  };
+
+  // v1.5 Tactical 3x3 Formation, Satire Gear/Toppings, PvP Ticket Cap, Tower Auto-Climb & Bonds
+  const resolveRole = (heroId: string) => {
+    const def = CHARACTER_MAP[heroId];
+    if (!def) return 'MELEE' as const;
+    const variant = s.heroVariants[heroId] || s.satireMode || 'ANTI';
+    return resolveHeroCombatForm(def, variant).role;
+  };
+  s.formation =
+    raw.formation && Object.keys(raw.formation).length > 0
+      ? normalizeFormation(s.deck, raw.formation, resolveRole)
+      : buildOptimalFormation(s.deck, resolveRole);
+
+  if (Array.isArray(raw.gearInventory)) {
+    const cleaned = normalizeGearInventory(raw.gearInventory);
+    // Clear equippedHeroId if hero is no longer owned
+    s.gearInventory = cleaned.map((g) =>
+      g.equippedHeroId && !s.ownedHeroes[g.equippedHeroId]
+        ? { ...g, equippedHeroId: null }
+        : g
+    );
+  } else {
+    s.gearInventory = createStarterGearKit();
+  }
+
+  s.pvpTickets = raw.pvpTickets
+    ? {
+        left: Math.max(0, Math.floor(raw.pvpTickets.left ?? PVP_DAILY_TICKETS)),
+        refillsUsed: Math.max(0, Math.floor(raw.pvpTickets.refillsUsed ?? 0)),
+        lastResetDate: typeof raw.pvpTickets.lastResetDate === 'string' ? raw.pvpTickets.lastResetDate : '',
+      }
+    : {
+        left: PVP_DAILY_TICKETS,
+        refillsUsed: 0,
+        lastResetDate: '',
+      };
+
+  s.towerAutoClimb = Boolean(raw.towerAutoClimb);
+  s.claimedBonds = Array.isArray(raw.claimedBonds)
+    ? Array.from(new Set(raw.claimedBonds.filter((x): x is string => typeof x === 'string')))
+    : [];
+  s.daily = {
+    ...s.daily,
+    dungeonExtraUsed: {
+      gold: Math.max(0, Math.floor(raw.daily?.dungeonExtraUsed?.gold || 0)),
+      exp: Math.max(0, Math.floor(raw.daily?.dungeonExtraUsed?.exp || 0)),
+      raid: Math.max(0, Math.floor(raw.daily?.dungeonExtraUsed?.raid || 0)),
+    },
+    townTaps: typeof raw.daily?.townTaps === 'number' ? Math.max(0, Math.floor(raw.daily.townTaps)) : 0,
   };
 
   s.saveVersion = SAVE_VERSION;

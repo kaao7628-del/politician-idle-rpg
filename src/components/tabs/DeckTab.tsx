@@ -5,7 +5,20 @@ import { KFA_TRIO_IDS, MEME_AVENGERS_IDS, SYNERGIES } from '../../data/synergies
 import { haptic } from '../../hooks/useHoldRepeat';
 import { useGame } from '../../state/gameStore';
 import { getDispatchedHeroIds } from '../../systems/expedition';
-import { CharacterDef, RARITY_META, RARITY_ORDER } from '../../types/game';
+import {
+  FORMATION_COL_ORDER,
+  FORMATION_COLUMNS,
+  getColumnSlotCount,
+  getFormationCellOccupant,
+} from '../../systems/formation';
+import {
+  CharacterDef,
+  FormationCol,
+  FormationCoord,
+  FormationRow,
+  RARITY_META,
+  RARITY_ORDER,
+} from '../../types/game';
 import { Button, SectionHeader } from '../../ui';
 import {
   CheckIcon,
@@ -136,21 +149,40 @@ function getSynergyProgress(
 }
 
 export const DeckTab: React.FC = () => {
-  const { state, bonuses, toggleDeckHero, autoBuildBestDeck, showToast } = useGame();
+  const {
+    state,
+    bonuses,
+    hud,
+    toggleDeckHero,
+    autoBuildBestDeck,
+    moveFormationHero,
+    autoArrangeFormation,
+    showToast,
+  } = useGame();
 
   const [selectedSlotHeroId, setSelectedSlotHeroId] = useState<string | null>(null);
+  const [selectedEmptyCell, setSelectedEmptyCell] = useState<FormationCoord | null>(null);
   const [undoRemovedId, setUndoRemovedId] = useState<string | null>(null);
   const [poolFilter, setPoolFilter] = useState<PoolFilter>('ALL');
   const [selectedSynergyId, setSelectedSynergyId] = useState<string | null>(null);
   const [showAllSynergies, setShowAllSynergies] = useState(false);
 
   const undoTimerRef = useRef<number | null>(null);
+  const formationMap = bonuses.formationMap;
+  const isBattleLocked = hud.mode !== 'IDLE_STAGE';
 
   useEffect(() => {
     return () => {
       if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (isBattleLocked) {
+      setSelectedSlotHeroId(null);
+      setSelectedEmptyCell(null);
+    }
+  }, [isBattleLocked]);
 
   // Clear selection if hero is no longer in deck
   useEffect(() => {
@@ -213,7 +245,16 @@ export const DeckTab: React.FC = () => {
     });
   }, [ownedSorted, poolFilter, state.deck, dispatchedSet]);
 
+  const notifyBattleLocked = () => {
+    haptic.error();
+    showToast('특수 전투 중에는 편성과 진형을 변경할 수 없습니다.');
+  };
+
   const removeHeroWithUndo = (heroId: string) => {
+    if (isBattleLocked) {
+      notifyBattleLocked();
+      return;
+    }
     if (state.deck.length <= 1) {
       haptic.error();
       showToast('최소 1명의 정치인은 출전해야 합니다.');
@@ -226,17 +267,67 @@ export const DeckTab: React.FC = () => {
     undoTimerRef.current = window.setTimeout(() => setUndoRemovedId(null), 3200);
   };
 
-  const handleSlotTap = (heroId: string) => {
+  const handleOccupiedCellTap = (heroId: string, coord: FormationCoord) => {
+    if (isBattleLocked) {
+      notifyBattleLocked();
+      return;
+    }
     haptic.tap();
+    if (!selectedSlotHeroId) {
+      setSelectedEmptyCell(null);
+      setSelectedSlotHeroId(heroId);
+      return;
+    }
     if (selectedSlotHeroId === heroId) {
       removeHeroWithUndo(heroId);
+      return;
+    }
+    const prevName = CHARACTER_MAP[selectedSlotHeroId]
+      ? getHeroDisplayName(CHARACTER_MAP[selectedSlotHeroId])
+      : selectedSlotHeroId;
+    const nextName = CHARACTER_MAP[heroId]
+      ? getHeroDisplayName(CHARACTER_MAP[heroId])
+      : heroId;
+    moveFormationHero(selectedSlotHeroId, coord);
+    setSelectedSlotHeroId(null);
+    setSelectedEmptyCell(null);
+    showToast(`${prevName} ↔ ${nextName} 진형 자리 교체!`);
+  };
+
+  const handleEmptyCellTap = (coord: FormationCoord) => {
+    if (isBattleLocked) {
+      notifyBattleLocked();
+      return;
+    }
+    haptic.tap();
+    if (selectedSlotHeroId) {
+      const heroDef = CHARACTER_MAP[selectedSlotHeroId];
+      const colLabel = FORMATION_COLUMNS[coord.col].label;
+      moveFormationHero(selectedSlotHeroId, coord);
+      setSelectedSlotHeroId(null);
+      setSelectedEmptyCell(null);
+      showToast(
+        `${heroDef ? getHeroDisplayName(heroDef) : selectedSlotHeroId} → ${colLabel} 배치 완료!`
+      );
+      return;
+    }
+    if (
+      selectedEmptyCell &&
+      selectedEmptyCell.col === coord.col &&
+      selectedEmptyCell.row === coord.row
+    ) {
+      setSelectedEmptyCell(null);
     } else {
-      setSelectedSlotHeroId(heroId);
+      setSelectedEmptyCell(coord);
     }
   };
 
   const handleUndoRemove = () => {
     if (!undoRemovedId) return;
+    if (isBattleLocked) {
+      notifyBattleLocked();
+      return;
+    }
     haptic.tap();
     if (!state.deck.includes(undoRemovedId) && !dispatchedSet.has(undoRemovedId)) {
       toggleDeckHero(undoRemovedId);
@@ -246,6 +337,10 @@ export const DeckTab: React.FC = () => {
   };
 
   const handlePoolHeroTap = (hero: CharacterDef) => {
+    if (isBattleLocked) {
+      notifyBattleLocked();
+      return;
+    }
     const isDispatched = dispatchedSet.has(hero.id);
     if (isDispatched) {
       haptic.error();
@@ -259,6 +354,13 @@ export const DeckTab: React.FC = () => {
     }
     haptic.tap();
     toggleDeckHero(hero.id);
+    if (selectedEmptyCell && state.deck.length < 10) {
+      const target = selectedEmptyCell;
+      setSelectedEmptyCell(null);
+      window.setTimeout(() => {
+        moveFormationHero(hero.id, target);
+      }, 0);
+    }
   };
 
   const visibleSynergies = useMemo(() => {
@@ -280,100 +382,232 @@ export const DeckTab: React.FC = () => {
       {/* Header */}
       <div className="shrink-0 px-2.5 pt-2 pb-1.5">
         <SectionHeader
-          title={`10인 군중 편성 (${state.deck.length}/10)`}
-          subtitle={`발동 시너지 ${bonuses.synergies.active.length}개 · 파견 중 ${dispatchedSet.size}명`}
+          title={`3열 전술 진형 (${state.deck.length}/10)`}
+          subtitle={`발동 시너지 ${bonuses.synergies.active.length}개 · 탭하여 전·중·후열 자유 배치`}
           icon={<ShieldIcon size={18} />}
           right={
-            <Button
-              variant="gold"
-              size="sm"
-              hapticTap
-              leftIcon={<SparkleIcon size={14} />}
-              onClick={() => {
-                setSelectedSlotHeroId(null);
-                autoBuildBestDeck();
-              }}
-              className="!min-h-[44px]"
-            >
-              스마트 자동편성
-            </Button>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ink"
+                size="sm"
+                hapticTap
+                disabled={isBattleLocked}
+                onClick={() => {
+                  setSelectedSlotHeroId(null);
+                  setSelectedEmptyCell(null);
+                  autoArrangeFormation();
+                }}
+                className="!min-h-[44px] !px-2"
+              >
+                정렬
+              </Button>
+              <Button
+                variant="gold"
+                size="sm"
+                hapticTap
+                disabled={isBattleLocked}
+                leftIcon={<SparkleIcon size={13} />}
+                onClick={() => {
+                  setSelectedSlotHeroId(null);
+                  setSelectedEmptyCell(null);
+                  autoBuildBestDeck();
+                }}
+                className="!min-h-[44px] !px-2.5"
+              >
+                자동편성
+              </Button>
+            </div>
           }
         />
       </div>
 
       {/* Scrollable Body */}
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden game-scroll px-2.5 pb-3 space-y-2.5">
-        {/* 10-Slot Formation Grid (2x5) */}
-        <div className="ui-frame ui-frame--ornate p-2 space-y-1.5">
-          <div className="grid grid-cols-5 gap-1.5">
-            {Array.from({ length: 10 }).map((_, idx) => {
-              const heroId = state.deck[idx];
-              const def = heroId ? CHARACTER_MAP[heroId] : null;
-              const owned = heroId ? state.ownedHeroes[heroId] : null;
+        {/* Special Battle Formation Lock Banner (P0-2) */}
+        {isBattleLocked && (
+          <div className="ui-frame ui-frame--danger px-2.5 py-2 flex items-center gap-2">
+            <LockIcon size={16} className="shrink-0 text-dan-300" />
+            <div className="min-w-0">
+              <div className="text-cap font-extrabold text-dan-200">
+                특수 전투 진행 중 · 진형/덱 편집 잠금
+              </div>
+              <div className="text-badge text-tx-lo truncate">
+                던전·탑·결투·월드보스 종료 후 자유롭게 편집할 수 있습니다.
+              </div>
+            </div>
+          </div>
+        )}
 
-              if (!def || !owned) {
-                return (
-                  <div
-                    key={idx}
-                    className="ui-slot min-h-[66px] border border-dashed border-gold-700/45 flex flex-col items-center justify-center gap-0.5 text-tx-dim"
-                  >
-                    <span className="text-label font-extrabold leading-none">+</span>
-                    <span className="text-badge num leading-none">{idx + 1}</span>
-                  </div>
-                );
-              }
+        {/* 3-Column Tactical Formation Grid: 후열 3칸 | 중열 4칸 | 전열 3칸 */}
+        <div
+          className={`ui-frame ui-frame--ornate p-2 space-y-2 ${
+            isBattleLocked ? 'opacity-80' : ''
+          }`}
+        >
+          <div className="flex items-center justify-between text-badge text-tx-lo px-0.5">
+            <span>← 아군 후방</span>
+            <span className="text-gold-300 font-bold">
+              {isBattleLocked
+                ? '특수 전투 중 진형 잠금'
+                : selectedSlotDef
+                  ? '이동·교체할 칸을 탭하세요'
+                  : selectedEmptyCell
+                    ? `${FORMATION_COLUMNS[selectedEmptyCell.col].label} 빈칸 선택됨 · 아래 대기 영웅 탭`
+                    : '영웅 탭 → 자리 이동 / 교체 · 실시간 전장 반영'}
+            </span>
+            <span>적 전선 →</span>
+          </div>
 
-              const isSelected = selectedSlotHeroId === heroId;
+          <div className="grid grid-cols-3 gap-1.5 items-stretch">
+            {FORMATION_COL_ORDER.map((col: FormationCol) => {
+              const colInfo = FORMATION_COLUMNS[col];
+              const slotCount = getColumnSlotCount(col);
+              const colTone =
+                col === 2
+                  ? {
+                      frame: 'border-dan-500/55 bg-dan-900/20',
+                      header: 'text-dan-200 bg-dan-900/70 border-dan-500/60',
+                      bonus: 'text-dan-200',
+                    }
+                  : col === 1
+                    ? {
+                        frame: 'border-gold-500/55 bg-gold-900/15',
+                        header: 'text-gold-200 bg-gold-900/60 border-gold-500/60',
+                        bonus: 'text-gold-200',
+                      }
+                    : {
+                        frame: 'border-patina-500/55 bg-patina-900/20',
+                        header: 'text-patina-200 bg-patina-900/70 border-patina-500/60',
+                        bonus: 'text-patina-200',
+                      };
+
+              const colOccupants = Array.from({ length: slotCount }).map((_, r) =>
+                getFormationCellOccupant(formationMap, { col, row: r as FormationRow })
+              );
+              const filledInCol = colOccupants.filter(Boolean).length;
+
               return (
-                <button
-                  key={heroId}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => handleSlotTap(heroId)}
-                  data-rarity={def.rarity}
-                  className={`rarity-frame min-h-[66px] p-1 flex flex-col items-center justify-between relative overflow-hidden transition-transform active:translate-y-[1px] ${
-                    isSelected
-                      ? 'ring-2 ring-gold-200 shadow-[0_0_12px_rgba(233,196,106,0.55)]'
-                      : ''
-                  }`}
+                <div
+                  key={col}
+                  className={`rounded-sm border p-1.5 flex flex-col gap-1.5 ${colTone.frame}`}
                 >
-                  <span className="absolute top-0.5 left-0.5 px-1 rounded-xs bg-ink-950/85 text-badge num leading-none text-tx-hi">
-                    {owned.level}
-                  </span>
-                  {owned.stars > 0 && (
-                    <span
-                      className={`absolute top-0.5 right-0.5 inline-flex items-center text-badge num leading-none ${
-                        owned.stars > 10
-                          ? 'text-sky-300'
-                          : owned.stars > 5
-                            ? 'text-dan-300'
-                            : 'text-gold-300'
-                      }`}
-                    >
-                      <StarIcon
-                        size={9}
-                        crimson={owned.stars > 5 && owned.stars <= 10}
-                        moon={owned.stars > 10}
-                      />
-                      {owned.stars > 10
-                        ? owned.stars - 10
-                        : owned.stars > 5
-                          ? owned.stars - 5
-                          : owned.stars}
-                    </span>
-                  )}
-                  {(owned.breakthrough || 0) > 0 && (
-                    <span className="absolute bottom-[18px] right-0.5 px-1 py-[1px] rounded-xs bg-patina-900/95 border border-patina-400/80 text-[9.5px] font-extrabold num leading-none text-patina-200 z-10">
-                      +{owned.breakthrough}
-                    </span>
-                  )}
+                  {/* Column Tactical Header & Live Role Bonus */}
+                  <div className={`rounded-xs border px-1 py-1 text-center ${colTone.header}`}>
+                    <div className="flex items-center justify-center gap-1 leading-none">
+                      <span className="font-display text-cap font-extrabold">{colInfo.label}</span>
+                      <span className="text-badge num opacity-85">
+                        {filledInCol}/{slotCount}
+                      </span>
+                    </div>
+                    <div className={`text-[10.5px] font-bold leading-tight mt-0.5 ${colTone.bonus}`}>
+                      {colInfo.bonusShort}
+                    </div>
+                  </div>
 
-                  <HeroAvatar heroId={heroId} className="w-10 h-10 mt-2.5" />
+                  {/* Tactical Cells (Vertical Stack Cards so Korean Hero Names Never Clip on 360px) */}
+                  <div className="flex-1 flex flex-col justify-center gap-1.5">
+                    {colOccupants.map((heroId, rIdx) => {
+                      const coord: FormationCoord = { col, row: rIdx as FormationRow };
+                      const def = heroId ? CHARACTER_MAP[heroId] : null;
+                      const owned = heroId ? state.ownedHeroes[heroId] : null;
 
-                  <span className="text-badge font-bold text-tx-hi truncate w-full text-center leading-tight">
-                    {getHeroDisplayName(def)}
-                  </span>
-                </button>
+                      if (!heroId || !def || !owned) {
+                        const isTargetHighlight =
+                          !isBattleLocked &&
+                          (Boolean(selectedSlotHeroId) ||
+                            (selectedEmptyCell?.col === col && selectedEmptyCell?.row === rIdx));
+                        return (
+                          <button
+                            key={`${col}-${rIdx}`}
+                            type="button"
+                            disabled={isBattleLocked}
+                            onClick={() => handleEmptyCellTap(coord)}
+                            aria-label={`${colInfo.label} ${rIdx + 1}번 빈 슬롯`}
+                            className={`ui-slot min-h-[72px] px-1 border border-dashed flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 ${
+                              isTargetHighlight
+                                ? 'border-gold-300 bg-gold-500/20 text-gold-200 shadow-[0_0_10px_rgba(233,196,106,0.35)]'
+                                : 'border-gold-700/45 text-tx-dim'
+                            }`}
+                          >
+                            <span className="text-label font-extrabold leading-none">
+                              {selectedSlotHeroId ? '⇄' : '+'}
+                            </span>
+                            <span className="text-[10.5px] font-bold leading-none">
+                              {selectedSlotHeroId ? '여기로' : `${colInfo.label}${rIdx + 1}`}
+                            </span>
+                          </button>
+                        );
+                      }
+
+                      const isSelected = selectedSlotHeroId === heroId;
+                      const isSwapReady = Boolean(selectedSlotHeroId && !isSelected);
+                      const effRole = resolveHeroCombatForm(
+                        def,
+                        state.heroVariants[heroId] || state.satireMode || 'ANTI'
+                      ).role;
+
+                      return (
+                        <button
+                          key={heroId}
+                          type="button"
+                          disabled={isBattleLocked}
+                          aria-pressed={isSelected}
+                          onClick={() => handleOccupiedCellTap(heroId, coord)}
+                          data-rarity={def.rarity}
+                          className={`rarity-frame min-h-[72px] px-1 pt-1 pb-1.5 flex flex-col items-center justify-between gap-0.5 relative overflow-hidden text-center transition-transform active:translate-y-[1px] ${
+                            isSelected
+                              ? 'ring-2 ring-gold-200 shadow-[0_0_12px_rgba(233,196,106,0.6)]'
+                              : isSwapReady
+                                ? 'ring-1 ring-patina-300/80'
+                                : ''
+                          }`}
+                        >
+                          {/* Top Compact Meta Row: Lv & Role */}
+                          <div className="w-full flex items-center justify-between px-0.5 leading-none">
+                            <span className="text-[10.5px] font-bold num text-tx-md">
+                              Lv.{owned.level}
+                            </span>
+                            <span className="w-4 h-4 rounded-xs bg-ink-950/90 flex items-center justify-center shrink-0">
+                              <RoleIcon role={effRole} size={11} />
+                            </span>
+                          </div>
+
+                          {/* Centered Portrait + Star Pip */}
+                          <div className="relative w-10 h-10 shrink-0 flex items-center justify-center">
+                            <HeroAvatar heroId={heroId} className="w-10 h-10" />
+                            {owned.stars > 0 && (
+                              <span
+                                className={`absolute -bottom-0.5 -right-1 px-1 rounded-xs bg-ink-950/95 border border-ink-700/80 inline-flex items-center gap-0.5 text-[10px] font-extrabold num leading-tight ${
+                                  owned.stars > 10
+                                    ? 'text-sky-300'
+                                    : owned.stars > 5
+                                      ? 'text-dan-300'
+                                      : 'text-gold-300'
+                                }`}
+                              >
+                                <StarIcon
+                                  size={8}
+                                  crimson={owned.stars > 5 && owned.stars <= 10}
+                                  moon={owned.stars > 10}
+                                />
+                                {owned.stars > 10
+                                  ? owned.stars - 10
+                                  : owned.stars > 5
+                                    ? owned.stars - 5
+                                    : owned.stars}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Full-Width Unclipped Korean Name */}
+                          <div className="w-full text-[11px] font-extrabold text-tx-hi leading-tight truncate px-0.5">
+                            {getHeroDisplayName(def)}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               );
             })}
           </div>
@@ -382,7 +616,7 @@ export const DeckTab: React.FC = () => {
           {selectedSlotDef && (
             <div className="ui-slot px-2.5 py-1.5 flex items-center justify-between gap-2">
               <span className="text-cap text-gold-200 truncate">
-                <strong>{getHeroDisplayName(selectedSlotDef)}</strong> 선택됨 · 다시 탭하면 해제
+                <strong>{getHeroDisplayName(selectedSlotDef)}</strong> 선택 · 다른 칸 탭 시 이동/교체
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button

@@ -77,8 +77,8 @@ export const CpDeltaTicker: React.FC = () => {
       <div
         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-sm border shadow-frame backdrop-blur-sm ${
           isPositive
-            ? 'bg-ink-950/92 border-patina-400/80 text-patina-200'
-            : 'bg-ink-950/92 border-dan-400/80 text-dan-300'
+            ? 'bg-ink-950/95 border-patina-400/80 text-patina-200'
+            : 'bg-ink-950/95 border-dan-400/80 text-dan-300'
         }`}
       >
         <BoltIcon size={13} />

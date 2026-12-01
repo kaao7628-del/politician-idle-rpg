@@ -9,6 +9,13 @@ import React, {
 } from 'react';
 import { CHARACTERS, CHARACTER_MAP, getCharacterDialogues } from '../data/characters';
 import {
+  BOND_STORY_MAP,
+  BondStatBonus,
+  computeBondBonuses,
+  isBondUnlocked,
+  TOWN_TAP_DAILY_CAP,
+} from '../data/bonds';
+import {
   CASH_PACKAGE_MAP,
   checkPackageUnlock,
   DAILY_CASH_STIPEND_WON,
@@ -78,8 +85,11 @@ import {
 } from '../systems/daily';
 import {
   computeDungeonClearRewards,
+  DUNGEON_EXTRA_DAILY_LIMIT,
+  DUNGEON_EXTRA_DIA_COST,
   DUNGEON_META,
   DungeonKind,
+  rollDungeonGearDrops,
 } from '../systems/dungeonRewards';
 import {
   canAffordDish,
@@ -99,6 +109,26 @@ import {
   resolveExpeditionClaimReward,
 } from '../systems/expedition';
 import {
+  buildOptimalFormation,
+  getFormationColumnBonus,
+  moveHeroToFormationSlot,
+  normalizeFormation,
+} from '../systems/formation';
+import {
+  computeDeckGearGoldPct,
+  computeHeroGearBonuses,
+  createStarterGearKit,
+  GEAR_CRAFT_FIVE_DIA,
+  GEAR_CRAFT_SINGLE_DIA,
+  getGearDismantleGold,
+  getGearEnhanceCost,
+  getGearItemName,
+  MAX_GEAR_INVENTORY,
+  MAX_GEAR_LEVEL,
+  planAutoEquipGear,
+  rollGearItem,
+} from '../systems/gear';
+import {
   buildAttendanceReward,
   canClaimAttendanceToday,
   canClaimDailyAllClear,
@@ -116,6 +146,14 @@ import {
   rollPotential,
   unlockedLineCount,
 } from '../systems/potential';
+import {
+  computeHeroCombatPower,
+  PVP_DAILY_TICKETS,
+  PVP_LOSS_DIA_REWARD,
+  PVP_REFILL_DAILY_LIMIT,
+  PVP_REFILL_DIA_COST,
+  PVP_REFILL_TICKETS,
+} from '../systems/pvp';
 import {
   applyRewardBundle,
   formatHeroStarText,
@@ -149,7 +187,9 @@ import {
 } from '../systems/worldBoss';
 import {
   CharacterDef,
+  FormationCoord,
   GameState,
+  GearItem,
   HeroPotential,
   HeroVariant,
   OfflineRewardSummary,
@@ -250,6 +290,11 @@ function makeDefaultState(): GameState {
     },
     heroPotentials: {},
     deck: ['rookie_mp', 'special_fund_clerk', 'chief_spokesperson', 'youtube_pundit'],
+    formation: buildOptimalFormation(
+      ['rookie_mp', 'special_fund_clerk', 'chief_spokesperson', 'youtube_pundit'],
+      (id) => CHARACTER_MAP[id]?.role || 'MELEE'
+    ),
+    gearInventory: createStarterGearKit(),
     ownedRelics: {},
     dungeonTickets: {
       gold: 3,
@@ -262,6 +307,13 @@ function makeDefaultState(): GameState {
       exp: 0,
       raid: 0,
     },
+    pvpTickets: {
+      left: PVP_DAILY_TICKETS,
+      refillsUsed: 0,
+      lastResetDate: today,
+    },
+    towerAutoClimb: false,
+    claimedBonds: [],
     partyPointsEarned: 0,
     traits: {},
     traitResetsUsed: 0,
@@ -398,6 +450,9 @@ export interface ComputedBonuses {
   synergies: AggregatedSynergyBonuses;
   traitBonuses: TraitBonuses;
   dishBonuses: DishBonuses;
+  bondBonuses: Required<BondStatBonus>;
+  formationMap: Record<string, FormationCoord>;
+  deckGearGoldPct: number;
   codexAtkPct: number;
   codexHpPct: number;
   relicAtkPct: number;
@@ -469,11 +524,33 @@ export interface GameContextValue {
   claimGuideQuest: () => void;
   claimOfflineReward: () => void;
   challengeBossNow: () => void;
-  enterDungeon: (kind: 'gold' | 'exp' | 'raid') => void;
+  enterDungeon: (kind: 'gold' | 'exp' | 'raid', buyExtra?: boolean) => boolean;
   sweepDungeon: (kind: DungeonKind, count?: 1 | 'ALL') => RewardBundle | null;
   sweepAllDungeons: () => RewardBundle | null;
   enterTower: () => void;
-  startPvP: (rival: RankingEntry) => void;
+  toggleTowerAutoClimb: (force?: boolean) => void;
+  towerAutoClimbPending: boolean;
+  cancelTowerAutoClimbPending: () => void;
+  startPvP: (rival: RankingEntry) => boolean;
+  refillPvpTickets: () => boolean;
+  moveFormationHero: (heroId: string, target: FormationCoord) => void;
+  autoArrangeFormation: () => void;
+  equipGear: (heroId: string, gearUid: string) => boolean;
+  unequipGear: (gearUid: string) => void;
+  autoEquipHeroGear: (heroId: string) => number;
+  enhanceGear: (gearUid: string, times?: 1 | 3) => number;
+  craftGear: (count: 1 | 5) => GearItem[] | null;
+  dismantleGear: (gearUid: string) => number;
+  dismantleBulkGear: (tier: 'RARE' | 'EPIC_ZERO') => { count: number; gold: number };
+  dismantleRareGear: () => { count: number; gold: number };
+  claimBond: (bondId: string) => RewardBundle | null;
+  tapTownHero: (heroId: string) => {
+    ok: boolean;
+    gold: number;
+    exp: number;
+    remaining: number;
+    capped: boolean;
+  };
   abandonBattle: () => void;
   refreshRankings: () => Promise<void>;
   resetSaveData: () => void;
@@ -552,19 +629,32 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [nowMinuteTick, setNowMinuteTick] = useState(0);
   // badgeTick bumps periodically for real-time expedition completion badge updates
   const [badgeTick, setBadgeTick] = useState(0);
+  const [towerAutoClimbPending, setTowerAutoClimbPending] = useState(false);
 
   const toastTimerRef = useRef<number | null>(null);
+  const towerAutoTimerRef = useRef<number | null>(null);
   const lastDungeonKindRef = useRef<'gold' | 'exp' | 'raid'>('gold');
   const stateRef = useRef(state);
   stateRef.current = state;
+  const hudRef = useRef(hud);
+  hudRef.current = hud;
+
+  const cancelTowerAutoClimbPending = useCallback(() => {
+    if (towerAutoTimerRef.current) {
+      window.clearTimeout(towerAutoTimerRef.current);
+      towerAutoTimerRef.current = null;
+    }
+    setTowerAutoClimbPending(false);
+  }, []);
 
   const unlockBanner = unlockQueue.length > 0 ? unlockQueue[0] : null;
   const dismissUnlockBanner = useCallback(() => {
     setUnlockQueue((q) => q.slice(1));
   }, []);
   const dismissResultModal = useCallback(() => {
+    cancelTowerAutoClimbPending();
     setLastResultModal(null);
-  }, []);
+  }, [cancelTowerAutoClimbPending]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -591,6 +681,15 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const synergies = evaluateSynergies(effectiveDeckDefs);
     const traitBonuses = computeTraitBonuses(state.traits);
     const dishBonuses = computeDishBonuses(state.activeBuffs, now);
+    const bondBonuses = computeBondBonuses(state.claimedBonds ?? []);
+    const resolveHeroRole = (heroId: string) => {
+      const def = CHARACTER_MAP[heroId];
+      if (!def) return 'MELEE' as const;
+      const variant: HeroVariant = state.heroVariants[heroId] || state.satireMode || 'ANTI';
+      return resolveHeroCombatForm(def, variant).role;
+    };
+    const formationMap = normalizeFormation(state.deck, state.formation, resolveHeroRole);
+    const deckGearGoldPct = computeDeckGearGoldPct(state.deck, state.gearInventory);
 
     // 정계 인맥 도감 (Collection Codex permanent stats from ALL owned heroes)
     let codexAtkPct = 0;
@@ -656,8 +755,11 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       (state.upgrades.goldGain - 1) * 12 +
       synergies.goldPct +
       relicGoldPct +
+      bondBonuses.goldPct +
+      deckGearGoldPct +
       (state.vipPassActive ? 50 : 0);
-    const rawExpBonusPct = relicExpPct + (state.vipPassActive ? 50 : 0);
+    const rawExpBonusPct =
+      relicExpPct + bondBonuses.expPct + (state.vipPassActive ? 50 : 0);
 
     const autoHuntEconMult = hasAutoHuntPkg ? 1.5 : 1;
     const baseGoldMult =
@@ -670,12 +772,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const totalGoldBonusPct = (baseGoldMult * dishBonuses.goldMult - 1) * 100;
     const totalExpBonusPct = (baseExpMult * dishBonuses.expMult - 1) * 100;
 
-    // Combat multipliers (separate multiplicative buckets: Upgrade * A * T * D * P * Packages)
+    // Combat multipliers (separate multiplicative buckets: Upgrade * A * T * D * P * Gear * Formation * Packages)
     // v1.4.0: Exponential tier jump every 25 levels from Lv.100+ (atk x4.55, hp x1.90) keeps pace past Stage 1,500+
     const upgAtkMult = getUpgradeAtkMultiplier(state.upgrades.atk);
     const upgHpMult = getUpgradeHpMultiplier(state.upgrades.hp);
-    const addAtkPct = codexAtkPct + relicAtkPct + synergies.atkPct;
-    const addHpPct = codexHpPct + relicHpPct + synergies.hpPct;
+    const addAtkPct = codexAtkPct + relicAtkPct + synergies.atkPct + bondBonuses.atkPct;
+    const addHpPct = codexHpPct + relicHpPct + synergies.hpPct + bondBonuses.hpPct;
 
     const globalAtkMult =
       upgAtkMult *
@@ -690,7 +792,6 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const globalDefMult = (1 + synergies.defPct / 100) * (1 + traitBonuses.defPct / 100);
 
     const bossDmgMult = 1 + (traitBonuses.bossDmgPct + (hasDmg20xPkg ? 35 : 0)) / 100;
-    const dmgTakenMult = Math.max(0.1, 1 - traitBonuses.dmgReducePct / 100);
     const pkgFinalMult = (hasDmg12xPkg ? 1.2 : 1) * (hasDmg20xPkg ? 2.0 : 1);
     const pkgAspdPct = hasDmg12xPkg ? 15 : 0;
     const pkgCdrPct = hasAutoHuntPkg ? 10 : 0;
@@ -700,17 +801,36 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const form = resolveHeroCombatForm(def, variant);
       const pot = owned.potential ?? state.heroPotentials[def.id];
       const P = computePotentialBonuses(pot);
+      const G = computeHeroGearBonuses(def.id, state.gearInventory);
+      const formPos = formationMap[def.id];
+      const F = formPos ? getFormationColumnBonus(formPos.col) : null;
+
       // v1.4.0: Hero 10-level breakthrough exponential jump from Lv.60+ (x2.75 per 10 levels)
       const levelMult = getHeroLevelMultiplier(owned.level);
       const starMult = getHeroStarMultiplier(owned.stars) * (1 + (owned.breakthrough || 0) * 0.3);
 
       const atk = Math.floor(
-        form.baseAtk * levelMult * starMult * globalAtkMult * (1 + P.atkPct / 100)
+        form.baseAtk *
+          levelMult *
+          starMult *
+          globalAtkMult *
+          (1 + (P.atkPct + G.atkPct + (F?.atkPct || 0)) / 100)
       );
       const maxHp = Math.floor(
-        form.baseHp * levelMult * starMult * globalHpMult * 2.2 * (1 + P.hpPct / 100)
+        form.baseHp *
+          levelMult *
+          starMult *
+          globalHpMult *
+          2.2 *
+          (1 + (P.hpPct + G.hpPct + (F?.hpPct || 0)) / 100)
       );
-      const defStat = Math.floor(form.baseDef * levelMult * starMult * globalDefMult);
+      const defStat = Math.floor(
+        form.baseDef *
+          levelMult *
+          starMult *
+          globalDefMult *
+          (1 + (G.defPct + (F?.defPct || 0)) / 100)
+      );
 
       const critRate = Math.min(
         95,
@@ -718,34 +838,52 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           (state.upgrades.critRate - 1) * 0.5 +
           synergies.critRatePct +
           relicCritRate +
-          P.critRatePct
+          bondBonuses.critRatePct +
+          P.critRatePct +
+          G.critRatePct +
+          (F?.critRatePct || 0)
       );
       const critDmg =
         160 +
         (state.upgrades.critDmg - 1) * 8 +
         synergies.critDmgPct +
         relicCritDmg +
+        bondBonuses.critDmgPct +
         traitBonuses.critDmgPct +
         dishBonuses.critDmgPct +
-        P.critDmgPct;
+        P.critDmgPct +
+        G.critDmgPct;
       const aspdMult =
         (1 +
           ((state.upgrades.aspd - 1) * 1 +
             synergies.aspdPct +
             relicAspdPct +
+            bondBonuses.aspdPct +
             pkgAspdPct +
-            P.aspdPct) /
+            P.aspdPct +
+            G.aspdPct) /
             100) *
         dishBonuses.aspdMult;
       const skillDmgMult =
-        (1 + (synergies.skillDmgPct + relicSkillDmgPct + P.skillDmgPct) / 100) *
+        (1 +
+          (synergies.skillDmgPct +
+            relicSkillDmgPct +
+            bondBonuses.skillDmgPct +
+            P.skillDmgPct +
+            G.skillDmgPct +
+            (F?.skillDmgPct || 0)) /
+            100) *
         (1 + traitBonuses.skillDmgPct / 100);
       const finalDmgMult =
         (1 + synergies.finalDmgPct / 100) *
-        (1 + P.finalDmgPct / 100) *
+        (1 + (P.finalDmgPct + G.finalDmgPct) / 100) *
         dishBonuses.finalMult *
         pkgFinalMult;
-      const cdrPct = Math.min(55, synergies.cdrPct + pkgCdrPct + P.cdrPct);
+      const cdrPct = Math.min(60, synergies.cdrPct + pkgCdrPct + P.cdrPct + G.cdrPct);
+      const heroDmgTakenMult = Math.max(
+        0.1,
+        1 - (traitBonuses.dmgReducePct + G.dmgReducePct + (F?.dmgReducePct || 0)) / 100
+      );
 
       return {
         def,
@@ -755,6 +893,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         activeAttackRange: form.attackRange,
         activeAttackSpeed: form.attackSpeed,
         formBiasLabel: form.statBiasLabel || undefined,
+        formationCol: formPos?.col,
+        formationRow: formPos?.row,
+        formationRangeBonus: F?.rangeBonus || 0,
         level: owned.level,
         stars: owned.stars,
         atk,
@@ -768,7 +909,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         finalDmgMult,
         evasionPct: synergies.evasionPct,
         bossDmgMult,
-        dmgTakenMult,
+        dmgTakenMult: heroDmgTakenMult,
       };
     };
 
@@ -786,17 +927,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     const combatPower = deckConfigs.reduce(
-      (sum, h) =>
-        sum +
-        Math.floor(
-          h.atk *
-            (1 + (h.critRate / 100) * (h.critDmg / 100)) *
-            h.aspdMult *
-            h.finalDmgMult *
-            3.5 +
-            h.maxHp * 0.28 +
-            h.defStat * 4
-        ),
+      (sum, h) => sum + computeHeroCombatPower(h),
       0
     );
 
@@ -804,6 +935,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       synergies,
       traitBonuses,
       dishBonuses,
+      bondBonuses,
+      formationMap,
+      deckGearGoldPct,
       codexAtkPct,
       codexHpPct,
       relicAtkPct,
@@ -824,6 +958,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [
     state.deck,
+    state.formation,
+    state.gearInventory,
+    state.claimedBonds,
     state.ownedHeroes,
     state.heroPotentials,
     state.ownedRelics,
@@ -1190,11 +1327,58 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const dungeonMult = isDungeon ? 1 + T.dungeonRewardPct / 100 : 1;
         const finalGold = Math.floor(ev.goldReward * dungeonMult);
         const finalExp = Math.floor(ev.expReward * dungeonMult);
-        const finalDia = Math.floor(ev.diaReward * dungeonMult);
+        const finalDia =
+          ev.mode === 'PVP_ARENA' && !ev.victory
+            ? PVP_LOSS_DIA_REWARD
+            : Math.floor(ev.diaReward * dungeonMult);
 
         const towerBonusDice =
           ev.mode === 'TOWER' && ev.victory && ev.stageOrFloor % 5 === 0 ? 3 : 0;
         const towerBonusPartyPts = ev.mode === 'TOWER' && ev.victory ? 1 : 0;
+
+        // Roll satire gear drops for Dungeon / Tower / PvP victories
+        const droppedGear: GearItem[] = [];
+        if (ev.victory) {
+          if (isDungeon) {
+            const kind: DungeonKind =
+              ev.mode === 'DUNGEON_GOLD'
+                ? 'gold'
+                : ev.mode === 'DUNGEON_EXP'
+                  ? 'exp'
+                  : 'raid';
+            droppedGear.push(...rollDungeonGearDrops(kind, Math.max(1, ev.stageOrFloor), 1));
+          } else if (ev.mode === 'TOWER') {
+            droppedGear.push(
+              rollGearItem({
+                stage: Math.max(1, ev.stageOrFloor),
+                minRarity:
+                  ev.stageOrFloor % 10 === 0
+                    ? 'LEGEND'
+                    : ev.stageOrFloor % 5 === 0
+                      ? 'EPIC'
+                      : undefined,
+              })
+            );
+          } else if (ev.mode === 'PVP_ARENA') {
+            droppedGear.push(
+              rollGearItem({
+                stage: Math.max(1, cur.maxStage),
+              })
+            );
+          }
+        }
+
+        const rewardsBundle: RewardBundle = {
+          ...(finalGold > 0 ? { gold: finalGold } : {}),
+          ...(finalExp > 0 ? { exp: finalExp } : {}),
+          ...(finalDia > 0 ? { dia: finalDia } : {}),
+          ...(towerBonusDice > 0 ? { dice: towerBonusDice } : {}),
+          ...(towerBonusPartyPts > 0 ? { partyPoints: towerBonusPartyPts } : {}),
+          ...(droppedGear.length > 0 ? { gearItems: droppedGear } : {}),
+        };
+
+        const nextTowerFloorPreview =
+          ev.mode === 'TOWER' && ev.victory ? cur.towerFloor + 1 : cur.towerFloor;
 
         setState((prev) => {
           const milestones = new Set(prev.unlockedMilestones || []);
@@ -1240,16 +1424,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             nextStats.pvpBattles += 1;
           }
 
+          const { nextState: rewarded } = applyRewardBundle(prev, rewardsBundle);
           const next: GameState = {
-            ...prev,
-            gold: prev.gold + finalGold,
-            exp: prev.exp + finalExp,
-            diamonds: prev.diamonds + finalDia,
-            pollDice: prev.pollDice + towerBonusDice,
-            partyPointsEarned: prev.partyPointsEarned + towerBonusPartyPts,
+            ...rewarded,
             towerFloor: nextTowerFloor,
             dungeonClears: nextDungeonClears,
-            daily: { ...prev.daily, counters: nextCounters },
+            daily: { ...rewarded.daily, counters: nextCounters },
             stats: nextStats,
             unlockedMilestones: Array.from(milestones),
           };
@@ -1270,14 +1450,6 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUnlockQueue((q) => [...q, ...newlyUnlocked]);
         }
 
-        const rewardsBundle: RewardBundle = {
-          ...(finalGold > 0 ? { gold: finalGold } : {}),
-          ...(finalExp > 0 ? { exp: finalExp } : {}),
-          ...(finalDia > 0 ? { dia: finalDia } : {}),
-          ...(towerBonusDice > 0 ? { dice: towerBonusDice } : {}),
-          ...(towerBonusPartyPts > 0 ? { partyPoints: towerBonusPartyPts } : {}),
-        };
-
         const modeTitleMap: Record<string, string> = {
           DUNGEON_GOLD: '세비 금고',
           DUNGEON_EXP: '지지율 유세',
@@ -1291,6 +1463,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           DUNGEON_RAID: 'raid',
         };
 
+        const dungeonKind = isDungeon
+          ? dungeonKindMap[ev.mode] || lastDungeonKindRef.current
+          : undefined;
+        const dungeonTicketsRemaining = dungeonKind ? cur.dungeonTickets[dungeonKind] || 0 : 0;
+        const pvpTicketsLeft = cur.pvpTickets?.left ?? 0;
+
         setLastResultModal({
           mode: ev.mode,
           victory: ev.victory,
@@ -1298,28 +1476,66 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           subtitle:
             ev.mode === 'PVP_ARENA'
               ? ev.victory
-                ? '서열 점수 +35'
-                : '서열 점수 -15'
-              : undefined,
+                ? `서열 점수 +35 · 남은 티켓 ${pvpTicketsLeft}장`
+                : `서열 점수 -15 · 참가 보상 +${PVP_LOSS_DIA_REWARD} · 남은 티켓 ${pvpTicketsLeft}장`
+              : ev.mode === 'TOWER' && ev.victory && cur.towerAutoClimb
+                ? `자동 연속 등반 활성 · ${nextTowerFloorPreview}층 자동 진입 준비`
+                : undefined,
           rewards: rewardsBundle,
-          dungeonKind: isDungeon ? dungeonKindMap[ev.mode] || lastDungeonKindRef.current : undefined,
+          dungeonKind,
           rival: ev.rival,
-          canRetry: ev.mode === 'PVP_ARENA' ? Boolean(ev.rival) : true,
+          canRetry:
+            ev.mode === 'PVP_ARENA'
+              ? Boolean(ev.rival) && pvpTicketsLeft > 0
+              : isDungeon
+                ? dungeonTicketsRemaining > 0
+                : true,
         });
 
+        // Infinite Tower Auto-Climb: smoothly launch next floor after short reward preview!
+        if (ev.mode === 'TOWER') {
+          cancelTowerAutoClimbPending();
+          if (ev.victory && cur.towerAutoClimb) {
+            setTowerAutoClimbPending(true);
+            towerAutoTimerRef.current = window.setTimeout(() => {
+              towerAutoTimerRef.current = null;
+              setTowerAutoClimbPending(false);
+              if (!stateRef.current.towerAutoClimb) return;
+              setLastResultModal(null);
+              EventBus.emit(EVT.START_TOWER, { floor: nextTowerFloorPreview });
+            }, 1050);
+          }
+        }
+
         if (ev.mode === 'PVP_ARENA' && ev.rival) {
+          // Pass post-match arenaScore/wins/losses explicitly instead of stale pre-commit stateRef (P1-4 fix)
+          const updatedSelf: RankingEntry = {
+            ...buildSelfRankingEntry(),
+            arena_score: ev.victory
+              ? cur.arenaScore + 35
+              : Math.max(800, cur.arenaScore - 15),
+            wins: cur.arenaWins + (ev.victory ? 1 : 0),
+            losses: cur.arenaLosses + (ev.victory ? 0 : 1),
+          };
           recordPvPResult(
-            stateRef.current.roomCode,
-            buildSelfRankingEntry(),
+            cur.roomCode,
+            updatedSelf,
             ev.rival,
             ev.victory,
             ev.victory ? 35 : -15
-          ).then(() => refreshRankings());
+          ).then(() => {
+            window.setTimeout(() => {
+              refreshRankings();
+            }, 80);
+          });
         }
       }),
     ];
-    return () => unsubs.forEach((fn) => fn());
-  }, [buildSyncPayload, buildSelfRankingEntry, refreshRankings]);
+    return () => {
+      cancelTowerAutoClimbPending();
+      unsubs.forEach((fn) => fn());
+    };
+  }, [buildSyncPayload, buildSelfRankingEntry, refreshRankings, cancelTowerAutoClimbPending]);
 
   // Initial rankings load once unlocked
   useEffect(() => {
@@ -1508,6 +1724,11 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const toggleDeckHero = useCallback(
     (heroId: string) => {
+      if (hudRef.current.mode !== 'IDLE_STAGE') {
+        vibrate([12, 30, 12]);
+        showToast('특수 전투 종료 후 출전 덱을 변경할 수 있습니다.');
+        return;
+      }
       const cur = stateRef.current;
       if (!cur.ownedHeroes[heroId]) return;
       if (!cur.deck.includes(heroId)) {
@@ -1526,19 +1747,39 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sound.playClick();
       setState((prev) => {
         if (!prev.ownedHeroes[heroId]) return prev;
+        const resolveRole = (id: string) => {
+          const d = CHARACTER_MAP[id];
+          if (!d) return 'MELEE' as const;
+          return resolveHeroCombatForm(d, prev.heroVariants[id] || prev.satireMode || 'ANTI').role;
+        };
         if (prev.deck.includes(heroId)) {
           if (prev.deck.length <= 1) return prev;
-          return { ...prev, deck: prev.deck.filter((id) => id !== heroId) };
+          const nextDeck = prev.deck.filter((id) => id !== heroId);
+          return {
+            ...prev,
+            deck: nextDeck,
+            formation: normalizeFormation(nextDeck, prev.formation, resolveRole),
+          };
         }
         const dispatched = getDispatchedHeroIds(prev.expeditions);
         if (dispatched.has(heroId) || prev.deck.length >= 10) return prev;
-        return { ...prev, deck: [...prev.deck, heroId] };
+        const nextDeck = [...prev.deck, heroId];
+        return {
+          ...prev,
+          deck: nextDeck,
+          formation: normalizeFormation(nextDeck, prev.formation, resolveRole),
+        };
       });
     },
     [showToast]
   );
 
   const autoBuildBestDeck = useCallback(() => {
+    if (hudRef.current.mode !== 'IDLE_STAGE') {
+      vibrate([12, 30, 12]);
+      showToast('특수 전투 종료 후 자동편성을 사용할 수 있습니다.');
+      return;
+    }
     const cur = stateRef.current;
     const b = bonusesRef.current;
     const dispatched = getDispatchedHeroIds(cur.expeditions);
@@ -1557,12 +1798,72 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (result.deck.length === 0) return;
 
     sound.playUpgrade();
-    setState((prev) => ({ ...prev, deck: result.deck }));
+    setState((prev) => {
+      const resolveRole = (id: string) => {
+        const d = CHARACTER_MAP[id];
+        if (!d) return 'MELEE' as const;
+        return resolveHeroCombatForm(d, prev.heroVariants[id] || prev.satireMode || 'ANTI').role;
+      };
+      return {
+        ...prev,
+        deck: result.deck,
+        formation: buildOptimalFormation(result.deck, resolveRole),
+      };
+    });
 
     const rc = result.roleCounts;
     showToast(
       `스마트 자동편성 완료! (시너지 ${result.activeSynergyNames.length}종 · 탱${rc.TANK} 근${rc.MELEE} 원${rc.RANGED} 서${rc.SUPPORT})`
     );
+  }, [showToast]);
+
+  const moveFormationHero = useCallback(
+    (heroId: string, target: FormationCoord) => {
+      if (hudRef.current.mode !== 'IDLE_STAGE') {
+        vibrate([12, 30, 12]);
+        showToast('특수 전투 종료 후 진형을 변경할 수 있습니다.');
+        return;
+      }
+      sound.playClick();
+      setState((prev) => {
+        if (!prev.deck.includes(heroId)) return prev;
+        const resolveRole = (id: string) => {
+          const d = CHARACTER_MAP[id];
+          if (!d) return 'MELEE' as const;
+          return resolveHeroCombatForm(d, prev.heroVariants[id] || prev.satireMode || 'ANTI').role;
+        };
+        const nextForm = moveHeroToFormationSlot(
+          prev.formation,
+          prev.deck,
+          heroId,
+          target,
+          resolveRole
+        );
+        return { ...prev, formation: nextForm };
+      });
+    },
+    [showToast]
+  );
+
+  const autoArrangeFormation = useCallback(() => {
+    if (hudRef.current.mode !== 'IDLE_STAGE') {
+      vibrate([12, 30, 12]);
+      showToast('특수 전투 종료 후 진형을 정렬할 수 있습니다.');
+      return;
+    }
+    sound.playUpgrade();
+    setState((prev) => {
+      const resolveRole = (id: string) => {
+        const d = CHARACTER_MAP[id];
+        if (!d) return 'MELEE' as const;
+        return resolveHeroCombatForm(d, prev.heroVariants[id] || prev.satireMode || 'ANTI').role;
+      };
+      return {
+        ...prev,
+        formation: buildOptimalFormation(prev.deck, resolveRole),
+      };
+    });
+    showToast('전열·중열·후열 진형을 역할군에 맞춰 자동 정렬했습니다.');
   }, [showToast]);
 
   const summonHeroes = useCallback(
@@ -2124,16 +2425,49 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const enterDungeon = useCallback(
-    (kind: 'gold' | 'exp' | 'raid') => {
+    (kind: 'gold' | 'exp' | 'raid', buyExtra = false): boolean => {
       const cur = stateRef.current;
-      if (cur.dungeonTickets[kind] <= 0) {
-        if (cur.diamonds < 1000) {
-          showToast('입장권 소진: 특활비 1,000으로 추가 입장할 수 있습니다.');
-          return;
+      const freeTickets = cur.dungeonTickets[kind] || 0;
+      if (freeTickets <= 0) {
+        const limit = DUNGEON_EXTRA_DAILY_LIMIT[kind];
+        const cost = DUNGEON_EXTRA_DIA_COST[kind];
+        const usedExtra = cur.daily.dungeonExtraUsed?.[kind] || 0;
+        if (!buyExtra || limit <= 0) {
+          vibrate([12, 30, 12]);
+          showToast(
+            limit > 0
+              ? `무료 입장권 소진: 추가 입장(특활비 ${cost.toLocaleString()} · 일 ${limit}회)만 가능합니다.`
+              : '오늘 무료 입장권을 모두 사용했습니다. 자정에 충전됩니다.'
+          );
+          return false;
         }
-        setState((prev) =>
-          prev.diamonds < 1000 ? prev : { ...prev, diamonds: prev.diamonds - 1000 }
-        );
+        if (usedExtra >= limit) {
+          vibrate([12, 30, 12]);
+          showToast(`오늘 추가 입장 한도(${limit}회)를 모두 사용했습니다. 자정에 충전됩니다.`);
+          return false;
+        }
+        if (cur.diamonds < cost) {
+          vibrate([12, 30, 12]);
+          showToast(`특활비 ${cost.toLocaleString()}이 부족합니다.`);
+          return false;
+        }
+        setState((prev) => {
+          const prevUsed = prev.daily.dungeonExtraUsed?.[kind] || 0;
+          if (prevUsed >= limit || prev.diamonds < cost) return prev;
+          return {
+            ...prev,
+            diamonds: prev.diamonds - cost,
+            daily: {
+              ...prev.daily,
+              dungeonExtraUsed: {
+                gold: prev.daily.dungeonExtraUsed?.gold || 0,
+                exp: prev.daily.dungeonExtraUsed?.exp || 0,
+                raid: prev.daily.dungeonExtraUsed?.raid || 0,
+                [kind]: prevUsed + 1,
+              },
+            },
+          };
+        });
       } else {
         setState((prev) => {
           const avail = prev.dungeonTickets[kind] || 0;
@@ -2154,6 +2488,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         raid: 'DUNGEON_RAID',
       } as const;
       EventBus.emit(EVT.START_DUNGEON, { mode: map[kind] });
+      return true;
     },
     [showToast]
   );
@@ -2302,18 +2637,404 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [showToast]);
 
   const enterTower = useCallback(() => {
+    cancelTowerAutoClimbPending();
     sound.playClick();
-    EventBus.emit(EVT.START_TOWER, undefined);
-  }, []);
+    EventBus.emit(EVT.START_TOWER, { floor: stateRef.current.towerFloor });
+  }, [cancelTowerAutoClimbPending]);
 
-  const startPvP = useCallback((rival: RankingEntry) => {
-    sound.playClick();
-    EventBus.emit(EVT.START_PVP, { rival, rivalDeck: rival.deck_snapshot });
-  }, []);
+  const toggleTowerAutoClimb = useCallback(
+    (force?: boolean) => {
+      sound.playClick();
+      const nextVal = force !== undefined ? force : !stateRef.current.towerAutoClimb;
+      if (!nextVal) {
+        cancelTowerAutoClimbPending();
+      }
+      setState((prev) => ({ ...prev, towerAutoClimb: nextVal }));
+      showToast(
+        nextVal
+          ? '무한의 탑 연속 자동 등반 ON (승리 시 다음 층 자동 진입)'
+          : '무한의 탑 연속 자동 등반 OFF'
+      );
+    },
+    [cancelTowerAutoClimbPending, showToast]
+  );
+
+  const startPvP = useCallback(
+    (rival: RankingEntry): boolean => {
+      const cur = stateRef.current;
+      const ticketsLeft = cur.pvpTickets?.left ?? 0;
+      if (ticketsLeft <= 0) {
+        vibrate([12, 30, 12]);
+        showToast(
+          `오늘 결투장 입장권을 모두 사용했습니다. (자정 ${PVP_DAILY_TICKETS}장 충전 · 1회 추가 충전 가능)`
+        );
+        return false;
+      }
+      sound.playClick();
+      setState((prev) => {
+        const prevLeft = prev.pvpTickets?.left ?? 0;
+        if (prevLeft <= 0) return prev;
+        return {
+          ...prev,
+          pvpTickets: {
+            left: prevLeft - 1,
+            refillsUsed: prev.pvpTickets?.refillsUsed ?? 0,
+            lastResetDate: prev.pvpTickets?.lastResetDate || localTodayKey(),
+          },
+        };
+      });
+      EventBus.emit(EVT.START_PVP, { rival, rivalDeck: rival.deck_snapshot });
+      return true;
+    },
+    [showToast]
+  );
+
+  const refillPvpTickets = useCallback((): boolean => {
+    const cur = stateRef.current;
+    const refillsUsed = cur.pvpTickets?.refillsUsed ?? 0;
+    if (refillsUsed >= PVP_REFILL_DAILY_LIMIT) {
+      vibrate([12, 30, 12]);
+      showToast('오늘 결투장 입장권 추가 충전 횟수(1회)를 모두 사용했습니다.');
+      return false;
+    }
+    if (cur.diamonds < PVP_REFILL_DIA_COST) {
+      vibrate([12, 30, 12]);
+      showToast(`특활비 ${PVP_REFILL_DIA_COST.toLocaleString()}이 부족합니다.`);
+      return false;
+    }
+    sound.playCoin();
+    vibrate(15);
+    setState((prev) => {
+      const used = prev.pvpTickets?.refillsUsed ?? 0;
+      if (used >= PVP_REFILL_DAILY_LIMIT || prev.diamonds < PVP_REFILL_DIA_COST) return prev;
+      return {
+        ...prev,
+        diamonds: prev.diamonds - PVP_REFILL_DIA_COST,
+        pvpTickets: {
+          left: (prev.pvpTickets?.left ?? 0) + PVP_REFILL_TICKETS,
+          refillsUsed: used + 1,
+          lastResetDate: prev.pvpTickets?.lastResetDate || localTodayKey(),
+        },
+      };
+    });
+    showToast(`결투장 입장권 +${PVP_REFILL_TICKETS} 충전 완료!`);
+    return true;
+  }, [showToast]);
 
   const abandonBattle = useCallback(() => {
+    cancelTowerAutoClimbPending();
     sound.playClick();
     EventBus.emit(EVT.RETURN_IDLE, undefined);
+  }, [cancelTowerAutoClimbPending]);
+
+  // ==================== v1.5 Satire Gear / Toppings Actions ====================
+  const equipGear = useCallback(
+    (heroId: string, gearUid: string): boolean => {
+      const cur = stateRef.current;
+      if (!cur.ownedHeroes[heroId]) return false;
+      const target = (cur.gearInventory || []).find((g) => g.uid === gearUid);
+      if (!target) return false;
+      sound.playUpgrade();
+      setState((prev) => {
+        const inv = prev.gearInventory || [];
+        const found = inv.find((g) => g.uid === gearUid);
+        if (!found) return prev;
+        const nextInv = inv.map((g) => {
+          if (g.uid === gearUid) {
+            return { ...g, equippedHeroId: heroId };
+          }
+          if (g.equippedHeroId === heroId && g.slot === found.slot) {
+            return { ...g, equippedHeroId: null };
+          }
+          return g;
+        });
+        return { ...prev, gearInventory: nextInv };
+      });
+      showToast(`${getGearItemName(target)} 장착 완료`);
+      return true;
+    },
+    [showToast]
+  );
+
+  const unequipGear = useCallback((gearUid: string) => {
+    sound.playClick();
+    setState((prev) => ({
+      ...prev,
+      gearInventory: (prev.gearInventory || []).map((g) =>
+        g.uid === gearUid ? { ...g, equippedHeroId: null } : g
+      ),
+    }));
+  }, []);
+
+  const autoEquipHeroGear = useCallback(
+    (heroId: string): number => {
+      const cur = stateRef.current;
+      const def = CHARACTER_MAP[heroId];
+      if (!def || !cur.ownedHeroes[heroId]) return 0;
+      const variant: HeroVariant = cur.heroVariants[heroId] || cur.satireMode || 'ANTI';
+      const role = resolveHeroCombatForm(def, variant).role;
+      const picks = planAutoEquipGear(heroId, role, cur.gearInventory || []);
+      if (picks.length === 0) {
+        showToast('장착 가능한 여의도 장착품이 없습니다.');
+        return 0;
+      }
+      const pickUids = new Set(picks.map((p) => p.uid));
+      sound.playSummonFanfare(true, false);
+      vibrate(15);
+      setState((prev) => ({
+        ...prev,
+        gearInventory: (prev.gearInventory || []).map((g) => {
+          if (pickUids.has(g.uid)) return { ...g, equippedHeroId: heroId };
+          if (g.equippedHeroId === heroId) return { ...g, equippedHeroId: null };
+          return g;
+        }),
+      }));
+      showToast(`최적 장착품 ${picks.length}부위 일괄 장착 완료!`);
+      return picks.length;
+    },
+    [showToast]
+  );
+
+  const enhanceGear = useCallback(
+    (gearUid: string, times: 1 | 3 = 1): number => {
+      const cur = stateRef.current;
+      const item = (cur.gearInventory || []).find((g) => g.uid === gearUid);
+      if (!item || item.level >= MAX_GEAR_LEVEL) return 0;
+
+      let simLv = item.level;
+      let totalCost = 0;
+      let ups = 0;
+      for (let i = 0; i < times && simLv < MAX_GEAR_LEVEL; i++) {
+        const c = getGearEnhanceCost({ ...item, level: simLv });
+        if (cur.gold < totalCost + c) break;
+        totalCost += c;
+        simLv += 1;
+        ups += 1;
+      }
+      if (ups <= 0) {
+        vibrate([12, 30, 12]);
+        showToast('장착품 강화 세비가 부족합니다.');
+        return 0;
+      }
+
+      sound.playUpgrade();
+      if (simLv === 6 || simLv === 9 || simLv === 12) {
+        vibrate([20, 30, 40]);
+      } else {
+        vibrate(10);
+      }
+
+      setState((prev) => {
+        const inv = prev.gearInventory || [];
+        const found = inv.find((g) => g.uid === gearUid);
+        if (!found || found.level >= MAX_GEAR_LEVEL) return prev;
+        let lv = found.level;
+        let cost = 0;
+        let count = 0;
+        for (let i = 0; i < times && lv < MAX_GEAR_LEVEL; i++) {
+          const c = getGearEnhanceCost({ ...found, level: lv });
+          if (prev.gold < cost + c) break;
+          cost += c;
+          lv += 1;
+          count += 1;
+        }
+        if (count <= 0) return prev;
+        return {
+          ...prev,
+          gold: prev.gold - cost,
+          gearInventory: inv.map((g) => (g.uid === gearUid ? { ...g, level: lv } : g)),
+        };
+      });
+      return ups;
+    },
+    [showToast]
+  );
+
+  const craftGear = useCallback(
+    (count: 1 | 5): GearItem[] | null => {
+      const cur = stateRef.current;
+      const cost = count === 5 ? GEAR_CRAFT_FIVE_DIA : GEAR_CRAFT_SINGLE_DIA;
+      if (cur.diamonds < cost) {
+        vibrate([12, 30, 12]);
+        showToast(`특활비 ${cost.toLocaleString()}이 부족합니다.`);
+        return null;
+      }
+      if ((cur.gearInventory || []).length + count > MAX_GEAR_INVENTORY) {
+        showToast('장착품 보관함이 가득 찼습니다. 미착용 레어 장비를 분해해 주세요.');
+        return null;
+      }
+
+      const crafted: GearItem[] = [];
+      for (let i = 0; i < count; i++) {
+        crafted.push(
+          rollGearItem({
+            stage: Math.max(1, cur.maxStage),
+            minRarity: count === 5 && i === 0 ? 'EPIC' : undefined,
+          })
+        );
+      }
+
+      const hasHigh = crafted.some((g) => g.rarity === 'LEGEND' || g.rarity === 'MYTHIC');
+      sound.playSummonFanfare(hasHigh, crafted.some((g) => g.rarity === 'MYTHIC'));
+      vibrate(hasHigh ? [25, 35, 50] : 15);
+
+      setState((prev) => {
+        if (prev.diamonds < cost) return prev;
+        const { nextState } = applyRewardBundle(prev, { gearItems: crafted });
+        return {
+          ...nextState,
+          diamonds: nextState.diamonds - cost,
+        };
+      });
+
+      showToast(
+        count === 5
+          ? `여의도 장착품 5종 제작 완료! (${crafted.filter((g) => g.rarity === 'LEGEND' || g.rarity === 'MYTHIC').length > 0 ? '전설+ 대박!' : '에픽+ 보장'})`
+          : `[${getGearItemName(crafted[0])}] 제작 완료!`
+      );
+      return crafted;
+    },
+    [showToast]
+  );
+
+  const dismantleGear = useCallback(
+    (gearUid: string): number => {
+      const cur = stateRef.current;
+      const target = (cur.gearInventory || []).find((g) => g.uid === gearUid);
+      if (!target) return 0;
+      if (target.equippedHeroId) {
+        vibrate([12, 30, 12]);
+        showToast('착용 중인 장착품은 해제 후 분해할 수 있습니다.');
+        return 0;
+      }
+      const goldGain = getGearDismantleGold(target);
+      sound.playCoin();
+      setState((prev) => {
+        const found = (prev.gearInventory || []).find((g) => g.uid === gearUid);
+        if (!found || found.equippedHeroId) return prev;
+        return {
+          ...prev,
+          gold: prev.gold + getGearDismantleGold(found),
+          gearInventory: (prev.gearInventory || []).filter((g) => g.uid !== gearUid),
+        };
+      });
+      showToast(`[${getGearItemName(target)}] 분해 완료 · 세비 +${goldGain.toLocaleString()}`);
+      return goldGain;
+    },
+    [showToast]
+  );
+
+  const dismantleBulkGear = useCallback(
+    (tier: 'RARE' | 'EPIC_ZERO'): { count: number; gold: number } => {
+      const cur = stateRef.current;
+      const targets = (cur.gearInventory || []).filter((g) => {
+        if (g.equippedHeroId) return false;
+        if (tier === 'RARE') return g.rarity === 'RARE';
+        return g.rarity === 'RARE' || (g.rarity === 'EPIC' && (g.level || 0) === 0);
+      });
+      if (targets.length === 0) {
+        showToast(
+          tier === 'RARE'
+            ? '분해 가능한 미착용 레어 장착품이 없습니다.'
+            : '분해 가능한 미착용 레어·에픽(+0) 장착품이 없습니다.'
+        );
+        return { count: 0, gold: 0 };
+      }
+      const goldGain = targets.reduce((sum, g) => sum + getGearDismantleGold(g), 0);
+      const uidSet = new Set(targets.map((g) => g.uid));
+      sound.playCoin();
+      setState((prev) => ({
+        ...prev,
+        gold: prev.gold + goldGain,
+        gearInventory: (prev.gearInventory || []).filter((g) => !uidSet.has(g.uid)),
+      }));
+      showToast(
+        `${tier === 'RARE' ? '미착용 레어' : '미착용 레어·에픽(+0)'} ${targets.length}개 분해 · 세비 +${goldGain.toLocaleString()}`
+      );
+      return { count: targets.length, gold: goldGain };
+    },
+    [showToast]
+  );
+
+  const dismantleRareGear = useCallback(
+    (): { count: number; gold: number } => dismantleBulkGear('RARE'),
+    [dismantleBulkGear]
+  );
+
+  // ==================== v1.5 Bonds & Living Plaza Actions (@town-ui contract) ====================
+  const claimBond = useCallback(
+    (bondId: string): RewardBundle | null => {
+      const cur = stateRef.current;
+      const bond = BOND_STORY_MAP[bondId];
+      if (!bond) return null;
+      if ((cur.claimedBonds || []).includes(bondId)) return null;
+      if (!isBondUnlocked(bond, cur.ownedHeroes)) {
+        showToast('필요한 정치인을 모두 수집하면 인연 스토리가 해금됩니다.');
+        return null;
+      }
+      const reward: RewardBundle = {
+        ...(bond.reward.dia ? { dia: bond.reward.dia } : {}),
+        ...(bond.reward.dice ? { dice: bond.reward.dice } : {}),
+      };
+      setState((prev) => {
+        if ((prev.claimedBonds || []).includes(bondId)) return prev;
+        if (!isBondUnlocked(bond, prev.ownedHeroes)) return prev;
+        const { nextState } = applyRewardBundle(prev, reward);
+        return {
+          ...nextState,
+          claimedBonds: [...(nextState.claimedBonds || []), bondId],
+        };
+      });
+      sound.playSummonFanfare(true, false);
+      vibrate([20, 30, 45]);
+      showToast(`인연 「${bond.title}」 달성! ${formatRewardSummary(reward)}`);
+      return reward;
+    },
+    [showToast]
+  );
+
+  const tapTownHero = useCallback((heroId: string) => {
+    const cur = stateRef.current;
+    const used = cur.daily.townTaps || 0;
+    if (used >= TOWN_TAP_DAILY_CAP) {
+      sound.playClick();
+      return { ok: false, gold: 0, exp: 0, remaining: 0, capped: true };
+    }
+    if (!cur.ownedHeroes[heroId] && !CHARACTER_MAP[heroId]) {
+      return {
+        ok: false,
+        gold: 0,
+        exp: 0,
+        remaining: Math.max(0, TOWN_TAP_DAILY_CAP - used),
+        capped: false,
+      };
+    }
+    const stageStats = getStageEnemyStats(Math.max(1, cur.maxStage));
+    const goldGain = Math.max(50, Math.floor(stageStats.goldReward * 3.5));
+    const expGain = Math.max(30, Math.floor(stageStats.expReward * 3.5));
+    const nextUsed = used + 1;
+    sound.playCoin();
+    vibrate(8);
+    setState((prev) => {
+      const prevUsed = prev.daily.townTaps || 0;
+      if (prevUsed >= TOWN_TAP_DAILY_CAP) return prev;
+      return {
+        ...prev,
+        gold: prev.gold + goldGain,
+        exp: prev.exp + expGain,
+        daily: {
+          ...prev.daily,
+          townTaps: prevUsed + 1,
+        },
+      };
+    });
+    return {
+      ok: true,
+      gold: goldGain,
+      exp: expGain,
+      remaining: Math.max(0, TOWN_TAP_DAILY_CAP - nextUsed),
+      capped: nextUsed >= TOWN_TAP_DAILY_CAP,
+    };
   }, []);
 
   // ==================== v1.0 Potential Actions (§2.1) ====================
@@ -3144,7 +3865,23 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sweepDungeon,
         sweepAllDungeons,
         enterTower,
+        toggleTowerAutoClimb,
+        towerAutoClimbPending,
+        cancelTowerAutoClimbPending,
         startPvP,
+        refillPvpTickets,
+        moveFormationHero,
+        autoArrangeFormation,
+        equipGear,
+        unequipGear,
+        autoEquipHeroGear,
+        enhanceGear,
+        craftGear,
+        dismantleGear,
+        dismantleBulkGear,
+        dismantleRareGear,
+        claimBond,
+        tapTownHero,
         abandonBattle,
         refreshRankings,
         resetSaveData,

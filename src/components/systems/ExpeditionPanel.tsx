@@ -39,6 +39,7 @@ import {
   SectionHeader,
   SparkleIcon,
   StarIcon,
+  TruckIcon,
 } from '../../ui';
 import { formatNum } from '../../utils/format';
 import { HeroPortrait } from '../HeroPortrait';
@@ -371,33 +372,114 @@ export const ExpeditionPanel: React.FC = () => {
                 )}
               </div>
 
-              {/* Progress Bar */}
-              <div className="ui-bar h-2">
-                <div
-                  className={`ui-bar__fill ${
-                    complete
-                      ? 'bg-gradient-to-r from-gold-500 via-gold-200 to-gold-400'
-                      : 'bg-gradient-to-r from-patina-600 to-patina-300'
-                  }`}
-                  style={{ width: `${progressPct}%` }}
-                />
+              {/* Animated Mini Campaign Marching Progress Strip */}
+              <div className="relative rounded-sm bg-ink-950/90 border border-gold-700/40 px-2.5 pt-2 pb-1.5 overflow-hidden">
+                {/* Route Endpoints Label Row */}
+                <div className="flex items-center justify-between text-[11px] font-bold mb-1">
+                  <span className="text-tx-lo">여의도 의사당</span>
+                  <span
+                    className={`inline-flex items-center gap-0.5 ${
+                      complete ? 'text-gold-200' : 'text-patina-200'
+                    }`}
+                  >
+                    <MapPinIcon size={11} />
+                    <span>{region?.name ?? slot.regionId}</span>
+                  </span>
+                </div>
+
+                {/* Marching Caravan Stage */}
+                <div className="relative h-12 flex items-end">
+                  {/* Dashed Highway Track */}
+                  <div
+                    aria-hidden="true"
+                    className={`absolute inset-x-0 bottom-1 h-2.5 rounded-full bg-ink-850 border border-ink-700 overflow-hidden`}
+                  >
+                    {/* Glowing Traveled Fill */}
+                    <div
+                      className={`h-full transition-[width] duration-700 ${
+                        complete
+                          ? 'bg-gradient-to-r from-gold-600 via-gold-300 to-gold-200'
+                          : 'bg-gradient-to-r from-patina-700 to-patina-400'
+                      }`}
+                      style={{ width: `${progressPct}%` }}
+                    />
+                    {/* Animated Road Dashes */}
+                    {!complete && (
+                      <div
+                        className="absolute inset-0 opacity-45 animate-road-slide"
+                        style={{
+                          backgroundImage:
+                            'repeating-linear-gradient(90deg, transparent 0 10px, rgba(255,246,214,0.8) 10px 18px, transparent 18px 32px)',
+                          backgroundSize: '32px 100%',
+                        }}
+                      />
+                    )}
+                  </div>
+
+                  {/* Destination Pin Beacon on the Right */}
+                  <div
+                    aria-hidden="true"
+                    className={`absolute right-0.5 bottom-3 z-10 w-6 h-6 rounded-full flex items-center justify-center border ${
+                      complete
+                        ? 'bg-gold-500/30 border-gold-300 shadow-[0_0_12px_rgba(242,201,76,0.75)] animate-float'
+                        : 'bg-ink-900 border-patina-500/70'
+                    }`}
+                  >
+                    {complete ? <SparkleIcon size={13} /> : <MapPinIcon size={13} />}
+                  </div>
+
+                  {/* Dispatched Hero Portraits Marching Along the Track (Zero-Clip Left..Pin Positioning) */}
+                  <div className="absolute inset-y-0 left-0 right-8 pointer-events-none">
+                    <div
+                      style={{
+                        left: `${complete ? 100 : progressPct}%`,
+                        transform: `translateX(-${complete ? 100 : progressPct}%)`,
+                      }}
+                      className="absolute bottom-2 z-20 flex items-end gap-0.5 transition-[left,transform] duration-700"
+                    >
+                      {slot.heroIds.map((hid, hIdx) => (
+                        <div
+                          key={hid}
+                          className={complete ? 'animate-dine-bob' : 'animate-town-walk'}
+                          style={{ animationDelay: `${hIdx * 130}ms` }}
+                        >
+                          <HeroPortrait
+                            heroId={hid}
+                            variant={getHeroVariant(hid)}
+                            customFaceUrl={skinService.getSkinUrl(hid)}
+                            dataSkinVersion={skinVersion}
+                            showRarityFrame
+                            className="w-8 h-8 shrink-0 p-[1px]"
+                          />
+                        </div>
+                      ))}
+                      <div
+                        className={`ml-0.5 mb-0.5 ${
+                          complete ? '' : 'animate-town-walk'
+                        }`}
+                      >
+                        <TruckIcon size={18} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              {/* Heroes + Rewards + Action */}
+              {/* Rewards + Action */}
               <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex items-center gap-1.5">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     {slot.heroIds.map((hid) => (
-                      <HeroPortrait
-                        key={hid}
-                        heroId={hid}
-                        variant={getHeroVariant(hid)}
-                        customFaceUrl={skinService.getSkinUrl(hid)}
-                        dataSkinVersion={skinVersion}
-                        showRarityFrame
-                        className="w-10 h-10 shrink-0"
-                      />
+                      <span
+                        key={`tag_${hid}`}
+                        className="px-1.5 py-0.5 rounded-xs bg-ink-950/85 border border-ink-700 text-[11px] font-bold text-tx-md leading-none"
+                      >
+                        {CHARACTER_MAP[hid]?.name ?? hid}
+                      </span>
                     ))}
+                    <span className="text-[11px] num text-gold-300 font-bold leading-none">
+                      {progressPct}%
+                    </span>
                   </div>
                   <RewardChips
                     bundle={slot.rewardSnapshot}

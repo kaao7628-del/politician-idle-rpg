@@ -1,5 +1,6 @@
 import { DAILY_CASH_STIPEND_WON } from '../data/cashPackages';
 import { DailyCounters, DailyState, GameState, LifetimeStats } from '../types/game';
+import { PVP_DAILY_TICKETS } from './pvp';
 import { computeTraitBonuses } from './traits';
 import { WORLD_BOSS_DAILY_ATTEMPTS } from './worldBoss';
 
@@ -39,6 +40,8 @@ export function makeEmptyDaily(date: string, cashGrantClaimed = false): DailySta
     cashGrantClaimed,
     specialFundClaimedCount: 0,
     packageDailyPurchases: {},
+    dungeonExtraUsed: { gold: 0, exp: 0, raid: 0 },
+    townTaps: 0,
   };
 }
 
@@ -54,11 +57,12 @@ export function rolloverDaily(
   today: string = localTodayKey()
 ): GameState {
   const needTickets = state.dungeonTickets.lastResetDate !== today;
+  const needPvpTickets = !state.pvpTickets || state.pvpTickets.lastResetDate !== today;
   const needDaily = state.daily.date !== today;
   const needWorldBoss = state.worldBoss.date !== today;
   const needTodayCash = !needDaily && !state.daily.cashGrantClaimed;
 
-  if (!needTickets && !needDaily && !needWorldBoss && !needTodayCash) {
+  if (!needTickets && !needPvpTickets && !needDaily && !needWorldBoss && !needTodayCash) {
     return state;
   }
 
@@ -84,6 +88,13 @@ export function rolloverDaily(
           lastResetDate: today,
         }
       : state.dungeonTickets,
+    pvpTickets: needPvpTickets
+      ? {
+          left: PVP_DAILY_TICKETS,
+          refillsUsed: 0,
+          lastResetDate: today,
+        }
+      : state.pvpTickets,
     daily: needDaily
       ? makeEmptyDaily(today, true)
       : { ...state.daily, cashGrantClaimed: true },

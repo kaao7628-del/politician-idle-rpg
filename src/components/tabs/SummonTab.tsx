@@ -231,8 +231,9 @@ export const SummonTab: React.FC<SummonTabProps> = ({
 
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2 text-cap">
-                <span className="text-gold-200 font-bold truncate">
-                  {tier.unlockHighlight}
+                <span className="inline-flex items-center gap-1 text-gold-200 font-bold truncate">
+                  {prog.level >= MAX_SUMMON_LEVEL && <DiaIcon size={12} className="shrink-0" />}
+                  <span className="truncate">{tier.unlockHighlight}</span>
                 </span>
                 <span className="num text-tx-md shrink-0">
                   {prog.nextReq > 0
@@ -486,8 +487,9 @@ export const SummonTab: React.FC<SummonTabProps> = ({
 
             {state.monthlyPassDaysLeft > 0 && (
               <div className="ui-slot px-2.5 py-1.5 flex items-center justify-between text-cap border border-patina-600/60">
-                <span className="text-patina-200 font-bold">
-                  ✨ 공천 하이패스 월정액 적용 중
+                <span className="inline-flex items-center gap-1 text-patina-200 font-bold">
+                  <SparkleIcon size={12} />
+                  <span>공천 하이패스 월정액 적용 중</span>
                 </span>
                 <span className="num text-gold-300">잔여 {state.monthlyPassDaysLeft}일</span>
               </div>
@@ -627,11 +629,12 @@ export const SummonTab: React.FC<SummonTabProps> = ({
           <div className="ui-frame ui-frame--ornate p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <div className="font-display text-title text-gold-200">
-                  🌙5 초과 조각 정산소
+                <div className="inline-flex items-center gap-1 font-display text-title text-gold-200">
+                  <StarIcon size={15} moon />
+                  <span>달5 초과 조각 정산소</span>
                 </div>
                 <p className="text-cap text-tx-lo mt-0.5">
-                  🌙5 초월 돌파(+30)분은 안전하게 보호되며, 남는 초과 조각만 공천 인장으로 정산됩니다.
+                  달5 초월 돌파(+30)분은 안전하게 보호되며, 남는 초과 조각만 공천 인장으로 정산됩니다.
                 </p>
               </div>
               <div className="ui-slot px-3 py-1.5 border border-patina-500/70 text-right shrink-0">
@@ -650,8 +653,8 @@ export const SummonTab: React.FC<SummonTabProps> = ({
               onClick={() => salvageOverflowShards()}
             >
               {overflowShardSummary.expectedStones > 0
-                ? `🌙5 잉여 조각 ${overflowShardSummary.copyCount}개 일괄 정산 (+${overflowShardSummary.expectedStones.toLocaleString()} 인장)`
-                : '정산 가능한 🌙5 잉여 조각 없음'}
+                ? `달5 잉여 조각 ${overflowShardSummary.copyCount}개 일괄 정산 (+${overflowShardSummary.expectedStones.toLocaleString()} 인장)`
+                : '정산 가능한 달5 잉여 조각 없음'}
             </Button>
           </div>
 

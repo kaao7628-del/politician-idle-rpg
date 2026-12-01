@@ -2,6 +2,8 @@ import {
   BattleMode,
   CharacterDef,
   CharacterSkill,
+  FormationCol,
+  FormationRow,
   HeroVariant,
   PvPDeckSnapshotItem,
   Rarity,
@@ -17,6 +19,9 @@ export interface CombatHeroConfig {
   activeAttackRange: number;
   activeAttackSpeed: number;
   formBiasLabel?: string;
+  formationCol?: FormationCol;
+  formationRow?: FormationRow;
+  formationRangeBonus?: number;
   level: number;
   stars: number;
   atk: number;

@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CHARACTER_MAP } from '../data/characters';
 import { INGREDIENT_META, INGREDIENTS_ORDER } from '../data/dishes';
+import { GEAR_RARITY_META } from '../data/gear';
 import { haptic } from '../hooks/useHoldRepeat';
 import { useGame } from '../state/gameStore';
+import { getGearItemName } from '../systems/gear';
 import { WORLD_BOSS_EXTRA_DAILY_LIMIT } from '../systems/worldBoss';
 import {
   ApprovalExp,
@@ -18,6 +20,7 @@ import {
   SkullBossIcon,
   TitlePlate,
 } from '../ui';
+import { BoltIcon } from '../ui/icons/GameIcons';
 import { formatNum } from '../utils/format';
 import { HeroAvatar } from './HeroAvatar';
 
@@ -88,6 +91,9 @@ export const ResultModal: React.FC = () => {
     dismissResultModal,
     enterDungeon,
     enterTower,
+    toggleTowerAutoClimb,
+    towerAutoClimbPending,
+    cancelTowerAutoClimbPending,
     startPvP,
     enterWorldBoss,
   } = useGame();
@@ -192,6 +198,24 @@ export const ResultModal: React.FC = () => {
         }
       }
     }
+    if (r.gearItems && r.gearItems.length > 0) {
+      const topGear = r.gearItems[0];
+      list.push({
+        key: 'gear_items',
+        label:
+          r.gearItems.length === 1
+            ? `[${GEAR_RARITY_META[topGear.rarity].label}] ${getGearItemName(topGear)}`
+            : `여의도 장착품`,
+        amount: r.gearItems.length,
+        icon: <GavelIcon size={20} />,
+        accentClass:
+          topGear.rarity === 'MYTHIC'
+            ? 'text-rose-300'
+            : topGear.rarity === 'LEGEND'
+              ? 'text-amber-300'
+              : 'text-purple-300',
+      });
+    }
     return list;
   }, [lastResultModal]);
 
@@ -199,6 +223,20 @@ export const ResultModal: React.FC = () => {
 
   const canRetryAction = (() => {
     if (!lastResultModal.canRetry) return false;
+    if (
+      lastResultModal.mode === 'DUNGEON_GOLD' ||
+      lastResultModal.mode === 'DUNGEON_EXP' ||
+      lastResultModal.mode === 'DUNGEON_RAID'
+    ) {
+      const kind =
+        lastResultModal.dungeonKind ||
+        (lastResultModal.mode === 'DUNGEON_GOLD'
+          ? 'gold'
+          : lastResultModal.mode === 'DUNGEON_EXP'
+            ? 'exp'
+            : 'raid');
+      return (state.dungeonTickets[kind] || 0) > 0;
+    }
     if (lastResultModal.mode === 'WORLD_BOSS') {
       return (
         state.worldBoss.attemptsLeft > 0 ||
@@ -206,7 +244,7 @@ export const ResultModal: React.FC = () => {
       );
     }
     if (lastResultModal.mode === 'PVP_ARENA') {
-      return Boolean(lastResultModal.rival);
+      return Boolean(lastResultModal.rival) && (state.pvpTickets?.left ?? 0) > 0;
     }
     return true;
   })();
@@ -387,6 +425,60 @@ export const ResultModal: React.FC = () => {
             <span className="text-cap text-tx-lo">
               스탯 강화·당헌 특성·여의도 회식 버프를 활용해 다시 도전해 보세요.
             </span>
+          </div>
+        )}
+
+        {/* Infinite Tower Auto-Climb Controls */}
+        {lastResultModal.mode === 'TOWER' && (
+          <div className="mt-3 ui-slot px-3 py-2 border border-patina-600/60 flex items-center justify-between gap-2">
+            <div className="text-left min-w-0">
+              <div className="text-cap font-extrabold text-patina-200 inline-flex items-center gap-1">
+                {towerAutoClimbPending ? (
+                  <>
+                    <BoltIcon size={12} />
+                    <span>{state.towerFloor}층 자동 등반 진입 중...</span>
+                  </>
+                ) : (
+                  '무한의 탑 연속 자동 등반'
+                )}
+              </div>
+              <div className="text-badge text-tx-lo truncate">
+                {state.towerAutoClimb
+                  ? '승리 시 패배할 때까지 다음 층을 자동 도전합니다'
+                  : '켜두면 승리 즉시 다음 층으로 연속 도전합니다'}
+              </div>
+            </div>
+            {towerAutoClimbPending ? (
+              <Button
+                variant="red"
+                size="sm"
+                hapticTap
+                onClick={() => {
+                  cancelTowerAutoClimbPending();
+                  toggleTowerAutoClimb(false);
+                }}
+                className="!min-h-[36px] shrink-0"
+              >
+                중지
+              </Button>
+            ) : (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(state.towerAutoClimb)}
+                onClick={() => {
+                  haptic.tap();
+                  toggleTowerAutoClimb();
+                }}
+                className={`min-h-[36px] px-2.5 rounded-xs border text-badge font-extrabold shrink-0 ${
+                  state.towerAutoClimb
+                    ? 'bg-patina-800 border-patina-300 text-patina-100'
+                    : 'bg-ink-950 border-ink-600 text-tx-lo'
+                }`}
+              >
+                {state.towerAutoClimb ? 'ON' : 'OFF'}
+              </button>
+            )}
           </div>
         )}
 

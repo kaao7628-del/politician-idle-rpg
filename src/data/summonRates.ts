@@ -46,7 +46,7 @@ export const SUMMON_LEVELS: SummonLevelTier[] = [
     level: 5,
     requiredPullsToNext: 600,
     rates: { NORMAL: 35, RARE: 39.4, EPIC: 25, LEGEND: 0.6, MYTHIC: 0, TRANSCENDENT: 0 },
-    unlockHighlight: '🌟 전설 23인(홍명보·오은영·원영·대상혁 등) 해금! (0.6%)',
+    unlockHighlight: '전설 23인(홍명보·오은영·원영·대상혁 등) 해금! (0.6%)',
   },
   {
     level: 6,
@@ -64,7 +64,7 @@ export const SUMMON_LEVELS: SummonLevelTier[] = [
     level: 8,
     requiredPullsToNext: 2000,
     rates: { NORMAL: 25, RARE: 38.92, EPIC: 33, LEGEND: 3.0, MYTHIC: 0.08, TRANSCENDENT: 0 },
-    unlockHighlight: '🔥 신화 16인(한동훈·이준석·조국·민희진·대통령) 해금! (0.08%)',
+    unlockHighlight: '신화 16인(한동훈·이준석·조국·민희진·대통령) 해금! (0.08%)',
   },
   {
     level: 9,
@@ -88,7 +88,7 @@ export const SUMMON_LEVELS: SummonLevelTier[] = [
     level: 12,
     requiredPullsToNext: 6500,
     rates: { NORMAL: 18, RARE: 35.48, EPIC: 39, LEGEND: 7.0, MYTHIC: 0.50, TRANSCENDENT: 0.02 },
-    unlockHighlight: '👑 초월 4인방(세종대왕·박정희·노무현·이순신) 해금! (0.02%)',
+    unlockHighlight: '초월 4인방(세종대왕·박정희·노무현·이순신) 해금! (0.02%)',
   },
   {
     level: 13,
@@ -136,7 +136,7 @@ export const SUMMON_LEVELS: SummonLevelTier[] = [
     level: 20,
     requiredPullsToNext: 36800,
     rates: { NORMAL: 13, RARE: 30.0, EPIC: 43.45, LEGEND: 12.0, MYTHIC: 1.35, TRANSCENDENT: 0.20 },
-    unlockHighlight: '⚡ 소환 Lv.20 달성! 초월 0.20% · 신화 1.35%',
+    unlockHighlight: '소환 Lv.20 달성! 초월 0.20% · 신화 1.35%',
   },
   {
     level: 21,
@@ -166,7 +166,7 @@ export const SUMMON_LEVELS: SummonLevelTier[] = [
     level: 25,
     requiredPullsToNext: 84000,
     rates: { NORMAL: 11.0, RARE: 27.05, EPIC: 44, LEGEND: 15.5, MYTHIC: 2.10, TRANSCENDENT: 0.35 },
-    unlockHighlight: '🔥 소환 Lv.25! 초월 0.35% · 신화 2.10%',
+    unlockHighlight: '소환 Lv.25! 초월 0.35% · 신화 2.10%',
   },
   {
     level: 26,
@@ -196,7 +196,7 @@ export const SUMMON_LEVELS: SummonLevelTier[] = [
     level: 30,
     requiredPullsToNext: 0,
     rates: { NORMAL: 10.0, RARE: 25.0, EPIC: 44.0, LEGEND: 18.0, MYTHIC: 2.50, TRANSCENDENT: 0.50 },
-    unlockHighlight: '💎 Lv.30 MAX! 초월 0.50% · 신화 2.50% 최종 제단!',
+    unlockHighlight: 'Lv.30 MAX! 초월 0.50% · 신화 2.50% 최종 제단!',
   },
 ];
 

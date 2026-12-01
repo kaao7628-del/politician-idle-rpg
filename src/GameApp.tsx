@@ -16,7 +16,7 @@ import { DishSheet } from './components/systems/DishSheet';
 import { MissionSheet } from './components/systems/MissionSheet';
 import { AdventureTab } from './components/tabs/AdventureTab';
 import { DeckTab } from './components/tabs/DeckTab';
-import { HeroesTab } from './components/tabs/HeroesTab';
+import { HeroesSubTab, HeroesTab } from './components/tabs/HeroesTab';
 import { SummonSubTab, SummonTab } from './components/tabs/SummonTab';
 import { UpgradeSubTab, UpgradeTab } from './components/tabs/UpgradeTab';
 import { LAST_SEEN_PATCH_KEY, LATEST_PATCH } from './data/patchNotes';
@@ -151,10 +151,10 @@ const PatchHighlightSheet: React.FC<PatchHighlightSheetProps> = ({
 };
 
 const DRAWER_TAB_TITLES: Record<BottomTabId, string> = {
-  GROW: '성장 · 당헌 특성',
-  HEROES: '정치인 · 도감 · 유물',
-  DECK: '10인 출전 덱 · 시너지',
-  ADVENTURE: '모험 · 던전 · 결투장',
+  GROW: '성장 · 여의도 광장 · 당헌',
+  HEROES: '정치인 · 인연 · 장착품 · 유물',
+  DECK: '전열·중열·후열 진형 · 시너지',
+  ADVENTURE: '모험 · 던전 · 무한의 탑 · 결투장',
   SUMMON: '공천 소환 · 상점',
 };
 
@@ -174,6 +174,8 @@ const GameShell: React.FC = () => {
   }, [hud.mode]);
   const [upgradeSubTab, setUpgradeSubTab] = useState<UpgradeSubTab>('UPGRADE');
   const [upgradeNavNonce, setUpgradeNavNonce] = useState(0);
+  const [heroesSubTab, setHeroesSubTab] = useState<HeroesSubTab>('HEROES');
+  const [heroesNavNonce, setHeroesNavNonce] = useState(0);
   const [adventureSubTab, setAdventureSubTab] = useState<AdventureSubTab>('DUNGEON');
   const [adventureNavNonce, setAdventureNavNonce] = useState(0);
   const [summonSubTab, setSummonSubTab] = useState<SummonSubTab>('ALTAR');
@@ -299,9 +301,23 @@ const GameShell: React.FC = () => {
         break;
       }
       case 'HEROES':
-      case 'HERO':
+      case 'HERO': {
         setActiveTab('HEROES');
+        if (sub === 'BONDS' || sub === 'BOND') {
+          setHeroesSubTab('BONDS');
+          setHeroesNavNonce((n) => n + 1);
+        } else if (sub === 'RELICS' || sub === 'RELIC') {
+          setHeroesSubTab('RELICS');
+          setHeroesNavNonce((n) => n + 1);
+        } else if (sub === 'CODEX') {
+          setHeroesSubTab('CODEX');
+          setHeroesNavNonce((n) => n + 1);
+        } else if (sub === 'HEROES') {
+          setHeroesSubTab('HEROES');
+          setHeroesNavNonce((n) => n + 1);
+        }
         break;
+      }
       case 'DECK':
         setActiveTab('DECK');
         break;
@@ -391,15 +407,16 @@ const GameShell: React.FC = () => {
             onOpenShop={() => navigateTo('SUMMON:packages')}
           />
           <SideRailLeft
+            compact={activeTab !== null}
             onOpenMissions={() => setMissionOpen(true)}
             onOpenAttendance={() => setAttendanceOpen(true)}
             onOpenDispatch={() => navigateTo('ADVENTURE:dispatch')}
             onOpenDish={() => setDishOpen(true)}
           />
-          <SideRailRight />
-          <BuffChips onOpenDish={() => setDishOpen(true)} />
+          <SideRailRight compact={activeTab !== null} />
+          <BuffChips compact={activeTab !== null} onOpenDish={() => setDishOpen(true)} />
           <CpDeltaTicker />
-          <BattleOverlays />
+          <BattleOverlays compact={activeTab !== null} />
           <SkillDock />
         </section>
 
@@ -434,7 +451,12 @@ const GameShell: React.FC = () => {
                   initialSubTab={upgradeSubTab}
                 />
               )}
-              {activeTab === 'HEROES' && <HeroesTab />}
+              {activeTab === 'HEROES' && (
+                <HeroesTab
+                  key={`heroes-${heroesNavNonce}`}
+                  initialSubTab={heroesSubTab}
+                />
+              )}
               {activeTab === 'DECK' && <DeckTab />}
               {activeTab === 'ADVENTURE' && (
                 <AdventureTab

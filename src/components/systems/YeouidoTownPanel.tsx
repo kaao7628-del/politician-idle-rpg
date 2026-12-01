@@ -1,0 +1,859 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TOWN_TAP_DAILY_CAP } from '../../data/bonds';
+import { CHARACTER_MAP, getCharacterDialogues } from '../../data/characters';
+import { DISH_RECIPE_MAP } from '../../data/dishes';
+import { EXPEDITION_REGION_MAP } from '../../data/expeditions';
+import { haptic } from '../../hooks/useHoldRepeat';
+import { useGame } from '../../state/gameStore';
+import { pruneExpiredBuffs } from '../../systems/dishes';
+import { getDispatchedHeroIds, isExpeditionComplete } from '../../systems/expedition';
+import { GameState, RARITY_ORDER } from '../../types/game';
+import {
+  CoinIcon,
+  DishIcon,
+  ExpIcon,
+  HeartIcon,
+  MapPinIcon,
+  SparkleIcon,
+  TruckIcon,
+} from '../../ui';
+import { formatNum } from '../../utils/format';
+import { sound } from '../../utils/sound';
+import { HeroAvatar } from '../HeroAvatar';
+
+type TownAwareState = GameState & {
+  daily: GameState['daily'] & {
+    townTaps?: number;
+  };
+};
+
+type TownTapResult = {
+  ok: boolean;
+  gold: number;
+  exp: number;
+  remaining: number;
+  capped: boolean;
+};
+
+type TownAwareCtx = ReturnType<typeof useGame> & {
+  tapTownHero?: (heroId: string) => TownTapResult;
+};
+
+interface PlazaActor {
+  heroId: string;
+  x: number; // % of lower plaza width
+  y: number; // % of lower plaza height (strictly below boulevard)
+  targetX: number;
+  targetY: number;
+  facingLeft: boolean;
+  walking: boolean;
+  pauseMs: number;
+  speed: number; // % per second
+}
+
+interface FloatingParticle {
+  id: number;
+  x: number;
+  y: number;
+  kind: 'HEART' | 'SPARKLE' | 'REWARD';
+  label?: string;
+}
+
+interface ActiveBanter {
+  heroId: string;
+  name: string;
+  line: string;
+  rewardText?: string;
+  key: number;
+}
+
+const DINING_BANTER = [
+  '건배! 여의도 포차 이 맛에 야근 버틴다!',
+  '삼겹살에 한 잔 돌리면 원팀 결속력 200%!',
+  '영수증은 내일 생각하고 오늘은 한 잔!',
+  '회식 버프 받고 스테이지 쭉 밀어버립시다!',
+  '이 집 국물 끝내주네~ 지지율 절로 오른다!',
+];
+
+const PLAZA_EXTRA_BANTER = [
+  '여의도 벚꽃 바람이 참 좋구만! 민심 순찰 중!',
+  '오늘 점심은 국회 구내식당? 아니면 포차?',
+  '9호선 급행 뚫고 출근했더니 전투력 상승!',
+  '카메라 불 켜졌나? 일단 환하게 웃어야지!',
+  '유권자 여러분, 터치 한 번이 큰 힘이 됩니다!',
+];
+
+// Elliptical pairwise separation thresholds (% of plaza container) to guarantee zero hero/nameplate overlap on 360px
+const SEP_X = 22;
+const SEP_Y = 32;
+const WALK_MIN_Y = 49;
+const WALK_MAX_Y = 83;
+
+const PETAL_SEEDS = [
+  { left: '12%', delay: '0s', duration: '6.2s' },
+  { left: '28%', delay: '1.4s', duration: '7.1s' },
+  { left: '46%', delay: '2.8s', duration: '5.9s' },
+  { left: '64%', delay: '0.7s', duration: '6.8s' },
+  { left: '80%', delay: '2.1s', duration: '6.4s' },
+  { left: '91%', delay: '3.6s', duration: '7.3s' },
+];
+
+const SteamWispSvg: React.FC<{ className?: string }> = ({ className = '' }) => (
+  <svg
+    width="20"
+    height="16"
+    viewBox="0 0 20 16"
+    fill="none"
+    aria-hidden="true"
+    className={className}
+  >
+    <path
+      d="M5.5 14C4 11.4 7 9.2 5.5 6.4C4.7 4.9 5.3 3.4 6.4 2.2"
+      stroke="#fff3d6"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      opacity="0.88"
+    />
+    <path
+      d="M10.2 14.5C8.6 11.6 11.8 9.2 10.2 6.1C9.3 4.4 10 2.8 11.1 1.5"
+      stroke="#f7e2a1"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+    />
+    <path
+      d="M14.8 14C13.4 11.5 16.2 9.4 14.8 6.8C14.1 5.4 14.7 4 15.6 2.8"
+      stroke="#fff3d6"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      opacity="0.8"
+    />
+  </svg>
+);
+
+const StreetLampOrb: React.FC<{ side: 'left' | 'right' }> = ({ side }) => (
+  <div
+    aria-hidden="true"
+    className={`pointer-events-none absolute top-[18%] z-[6] flex flex-col items-center ${
+      side === 'left' ? 'left-3' : 'right-3'
+    }`}
+  >
+    <div className="relative w-3.5 h-3.5 rounded-full bg-[#ffe6a3] shadow-[0_0_16px_6px_rgba(255,216,125,0.65)] animate-lantern-glow" />
+    <div className="w-[2.5px] h-7 bg-gradient-to-b from-[#6f5732] to-[#2e2318]" />
+  </div>
+);
+
+function resolvePublicAsset(path: string): string {
+  const base = import.meta.env.BASE_URL || '/';
+  if (path.startsWith('/') && base !== '/') {
+    const cleanBase = base.endsWith('/') ? base : `${base}/`;
+    return `${cleanBase}${path.slice(1)}`;
+  }
+  return path;
+}
+
+function stripRawEmojis(text: string): string {
+  return text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').replace(/\s{2,}/g, ' ').trim();
+}
+
+function hashSeed(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function clampActorToWalkZone(actor: PlazaActor, hasDiningTable: boolean) {
+  const minX = hasDiningTable ? 50 : 12;
+  const maxX = 88;
+  actor.x = Math.max(minX, Math.min(maxX, actor.x));
+  actor.y = Math.max(WALK_MIN_Y, Math.min(WALK_MAX_Y, actor.y));
+}
+
+function pickSpacedTarget(
+  selfIdx: number,
+  actors: PlazaActor[],
+  hasDiningTable: boolean
+): { x: number; y: number } {
+  const minX = hasDiningTable ? 50 : 12;
+  const maxX = 88;
+  let bestX = minX + Math.random() * (maxX - minX);
+  let bestY = WALK_MIN_Y + Math.random() * (WALK_MAX_Y - WALK_MIN_Y);
+  let bestMinDist = -1;
+
+  for (let attempt = 0; attempt < 14; attempt++) {
+    const cx = minX + Math.random() * (maxX - minX);
+    const cy = WALK_MIN_Y + Math.random() * (WALK_MAX_Y - WALK_MIN_Y);
+    let nearest = Number.POSITIVE_INFINITY;
+    for (let j = 0; j < actors.length; j++) {
+      if (j === selfIdx) continue;
+      const o = actors[j];
+      const dCur = Math.hypot((cx - o.x) / SEP_X, (cy - o.y) / SEP_Y);
+      const dTgt = Math.hypot((cx - o.targetX) / SEP_X, (cy - o.targetY) / SEP_Y);
+      nearest = Math.min(nearest, dCur, dTgt);
+    }
+    if (nearest > bestMinDist) {
+      bestMinDist = nearest;
+      bestX = cx;
+      bestY = cy;
+    }
+  }
+  return { x: bestX, y: bestY };
+}
+
+function createInitialActors(heroIds: string[], hasDiningTable: boolean): PlazaActor[] {
+  // Staggered checkerboard/triangle slots guarantee zero sprite or nameplate overlap even on 360px width
+  const openSlots: Array<[number, number]> = [
+    [15, 50],
+    [50, 50],
+    [85, 50],
+    [32, 82],
+    [68, 82],
+  ];
+  const diningSlots: Array<[number, number]> = [
+    [55, 50],
+    [85, 52],
+    [70, 82],
+  ];
+  const slots = hasDiningTable ? diningSlots : openSlots;
+
+  return heroIds.map((heroId, idx) => {
+    const seed = hashSeed(heroId);
+    const [sx, sy] = slots[idx % slots.length];
+    return {
+      heroId,
+      x: sx,
+      y: sy,
+      targetX: sx,
+      targetY: sy,
+      facingLeft: seed % 2 === 0,
+      walking: false,
+      pauseMs: 800 + (seed % 1900),
+      speed: 6.2 + (seed % 4),
+    };
+  });
+}
+
+export const YeouidoTownPanel: React.FC = () => {
+  const ctx = useGame() as TownAwareCtx;
+  const state = ctx.state as TownAwareState;
+
+  const [now, setNow] = useState(() => Date.now());
+  const [localTapCount, setLocalTapCount] = useState(0);
+  const [hopMap, setHopMap] = useState<Record<string, number>>({});
+  const [particles, setParticles] = useState<FloatingParticle[]>([]);
+  const [banter, setBanter] = useState<ActiveBanter | null>(null);
+  const particleIdRef = useRef(1);
+  const banterTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const activeBuffs = useMemo(
+    () => pruneExpiredBuffs(state.activeBuffs, now),
+    [state.activeBuffs, now]
+  );
+  const primaryDish = activeBuffs.length > 0 ? DISH_RECIPE_MAP[activeBuffs[0].recipeId] : null;
+  const isDiningActive = Boolean(primaryDish);
+
+  const activeExpeditions = useMemo(
+    () =>
+      state.expeditions.filter(
+        (slot) => Boolean(slot.regionId) && !isExpeditionComplete(slot, now)
+      ),
+    [state.expeditions, now]
+  );
+
+  // Pick up to 8 owned heroes for the resident roster (bench heroes prioritized first!)
+  const residentHeroIds = useMemo(() => {
+    const deckSet = new Set(state.deck);
+    const dispatchedSet = getDispatchedHeroIds(state.expeditions);
+    const owned = Object.values(state.ownedHeroes).filter((h) => Boolean(CHARACTER_MAP[h.id]));
+
+    const sortByPrestige = (a: (typeof owned)[number], b: (typeof owned)[number]) => {
+      const defA = CHARACTER_MAP[a.id];
+      const defB = CHARACTER_MAP[b.id];
+      const rDiff = RARITY_ORDER.indexOf(defB.rarity) - RARITY_ORDER.indexOf(defA.rarity);
+      if (rDiff !== 0) return rDiff;
+      if (b.stars !== a.stars) return b.stars - a.stars;
+      return b.level - a.level;
+    };
+
+    const bench = owned
+      .filter((h) => !deckSet.has(h.id) && !dispatchedSet.has(h.id))
+      .sort(sortByPrestige);
+    const activeDeck = owned
+      .filter((h) => deckSet.has(h.id))
+      .sort(sortByPrestige);
+
+    return [...bench, ...activeDeck].slice(0, 8).map((h) => h.id);
+  }, [state.ownedHeroes, state.deck, state.expeditions]);
+
+  // Dining active -> 3 heroes seated at Pojangmacha + up to 3 spaciously strolling (= 6 visible, zero crowding)
+  // No dining -> up to 5 spaciously strolling in staggered checkerboard across full promenade
+  const diningHeroIds = useMemo(() => {
+    if (!isDiningActive) return [] as string[];
+    const count = Math.min(3, Math.max(2, residentHeroIds.length >= 4 ? 3 : 2));
+    return residentHeroIds.slice(0, Math.min(count, residentHeroIds.length));
+  }, [isDiningActive, residentHeroIds]);
+
+  const wanderingHeroIds = useMemo(() => {
+    if (isDiningActive) {
+      const diningSet = new Set(diningHeroIds);
+      return residentHeroIds.filter((id) => !diningSet.has(id)).slice(0, 3);
+    }
+    return residentHeroIds.slice(0, 5);
+  }, [isDiningActive, diningHeroIds, residentHeroIds]);
+
+  const visibleCount = diningHeroIds.length + wanderingHeroIds.length;
+  const wanderingKey = wanderingHeroIds.join(',');
+
+  const [actors, setActors] = useState<PlazaActor[]>(() =>
+    createInitialActors(wanderingHeroIds, isDiningActive)
+  );
+  const actorsRef = useRef<PlazaActor[]>(actors);
+
+  useEffect(() => {
+    const next = createInitialActors(wanderingHeroIds, isDiningActive);
+    actorsRef.current = next;
+    setActors(next);
+  }, [wanderingKey, isDiningActive]);
+
+  // Smooth rAF wandering + pairwise separation repulsion solver (zero overlap guaranteed!)
+  useEffect(() => {
+    if (wanderingHeroIds.length === 0) return;
+    let rafId = 0;
+    let lastTs = performance.now();
+    let accumFlush = 0;
+
+    const step = (ts: number) => {
+      const dtMs = Math.min(80, Math.max(0, ts - lastTs));
+      lastTs = ts;
+      const dtSec = dtMs / 1000;
+
+      const list = actorsRef.current;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (!a.walking) {
+          a.pauseMs -= dtMs;
+          if (a.pauseMs <= 0) {
+            const nextPt = pickSpacedTarget(i, list, isDiningActive);
+            a.targetX = nextPt.x;
+            a.targetY = nextPt.y;
+            a.facingLeft = a.targetX < a.x;
+            a.walking = true;
+          }
+        } else {
+          const dx = a.targetX - a.x;
+          const dy = a.targetY - a.y;
+          const dist = Math.hypot(dx, dy);
+          const stepDist = a.speed * dtSec;
+          if (dist <= stepDist || dist < 0.45) {
+            a.x = a.targetX;
+            a.y = a.targetY;
+            a.walking = false;
+            a.pauseMs = 1500 + Math.random() * 2500;
+          } else {
+            a.x += (dx / dist) * stepDist;
+            a.y += (dy / dist) * stepDist;
+            a.facingLeft = dx < 0;
+          }
+        }
+      }
+
+      // Pairwise elliptical separation force so heroes & nameplates NEVER overlap
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < list.length; i++) {
+          for (let j = i + 1; j < list.length; j++) {
+            const a = list[i];
+            const b = list[j];
+            let dx = a.x - b.x;
+            let dy = a.y - b.y;
+            if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) {
+              dx = 0.5;
+              dy = 0.2;
+            }
+            const nx = dx / SEP_X;
+            const ny = dy / SEP_Y;
+            const ellDist = Math.hypot(nx, ny);
+            if (ellDist < 1.0 && ellDist > 0.0001) {
+              const overlap = 1.0 - ellDist;
+              const pushX = (nx / ellDist) * overlap * SEP_X * 0.52;
+              const pushY = (ny / ellDist) * overlap * SEP_Y * 0.52;
+              a.x += pushX;
+              a.y += pushY;
+              b.x -= pushX;
+              b.y -= pushY;
+              clampActorToWalkZone(a, isDiningActive);
+              clampActorToWalkZone(b, isDiningActive);
+            }
+          }
+        }
+      }
+
+      accumFlush += dtMs;
+      if (accumFlush >= 42) {
+        accumFlush = 0;
+        setActors(list.map((a) => ({ ...a })));
+      }
+
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [wanderingKey, isDiningActive, wanderingHeroIds.length]);
+
+  useEffect(() => {
+    return () => {
+      if (banterTimerRef.current) window.clearTimeout(banterTimerRef.current);
+    };
+  }, []);
+
+  const tapsUsed = Math.max(state.daily.townTaps ?? 0, localTapCount);
+  const tapsRemaining = Math.max(0, TOWN_TAP_DAILY_CAP - tapsUsed);
+
+  const pickBanterLine = useCallback(
+    (heroId: string, isDining: boolean) => {
+      const variant = ctx.getHeroVariant(heroId);
+      const entry = getCharacterDialogues(heroId, variant);
+      const pool: string[] = [];
+      if (isDining) {
+        pool.push(...DINING_BANTER);
+      }
+      if (entry.battleLines?.length) {
+        pool.push(...entry.battleLines);
+      }
+      if (entry.summonLine) {
+        pool.push(entry.summonLine);
+      }
+      pool.push(...PLAZA_EXTRA_BANTER);
+      const picked = pool[Math.floor(Math.random() * pool.length)] || '여의도 민심은 이상 무!';
+      return stripRawEmojis(picked) || '여의도 민심은 이상 무!';
+    },
+    [ctx]
+  );
+
+  const spawnTapFeedback = useCallback(
+    (xPct: number, yPct: number, rewardLabel?: string) => {
+      const baseId = particleIdRef.current;
+      particleIdRef.current += 4;
+      const clampedX = Math.max(18, Math.min(82, xPct));
+
+      const batch: FloatingParticle[] = [
+        { id: baseId, x: clampedX - 5, y: Math.max(18, yPct - 10), kind: 'HEART' },
+        { id: baseId + 1, x: clampedX + 5, y: Math.max(18, yPct - 12), kind: 'SPARKLE' },
+      ];
+      if (rewardLabel) {
+        batch.push({
+          id: baseId + 2,
+          x: clampedX,
+          y: Math.max(16, yPct - 16),
+          kind: 'REWARD',
+          label: rewardLabel,
+        });
+      }
+
+      setParticles((prev) => [...prev.slice(-10), ...batch]);
+      window.setTimeout(() => {
+        const ids = new Set(batch.map((p) => p.id));
+        setParticles((prev) => prev.filter((p) => !ids.has(p.id)));
+      }, 980);
+    },
+    []
+  );
+
+  const handleTapHero = useCallback(
+    (heroId: string, xPct: number, yPct: number, isDining: boolean) => {
+      const def = CHARACTER_MAP[heroId];
+      if (!def) return;
+
+      haptic.tap();
+
+      const hopStamp = Date.now();
+      setHopMap((prev) => ({ ...prev, [heroId]: hopStamp }));
+      window.setTimeout(() => {
+        setHopMap((prev) => {
+          if (prev[heroId] !== hopStamp) return prev;
+          const next = { ...prev };
+          delete next[heroId];
+          return next;
+        });
+      }, 520);
+
+      const actorObj = actorsRef.current.find((a) => a.heroId === heroId);
+      if (actorObj) {
+        actorObj.walking = false;
+        actorObj.pauseMs = Math.max(actorObj.pauseMs, 2000);
+      }
+
+      let rewardLabel: string | undefined;
+      if (typeof ctx.tapTownHero === 'function') {
+        const res = ctx.tapTownHero(heroId);
+        if (res.ok && !res.capped) {
+          sound.playCoin();
+          rewardLabel = `+${formatNum(res.gold)} 세비 · +${formatNum(res.exp)} 지지율`;
+        } else {
+          sound.playClick();
+          rewardLabel = '민심 +1';
+        }
+      } else if (tapsRemaining > 0) {
+        sound.playCoin();
+        const gold = Math.round(120 * Math.pow(1.06, Math.min(state.maxStage, 120)));
+        const exp = Math.round(35 * Math.pow(1.05, Math.min(state.maxStage, 120)));
+        ctx.grantRewards({ gold, exp });
+        setLocalTapCount((c) => c + 1);
+        rewardLabel = `+${formatNum(gold)} 세비 · +${formatNum(exp)} 지지율`;
+      } else {
+        sound.playClick();
+        rewardLabel = '민심 소통 완료!';
+      }
+
+      spawnTapFeedback(xPct, yPct, rewardLabel);
+
+      const line = pickBanterLine(heroId, isDining);
+      setBanter({
+        heroId,
+        name: def.name,
+        line,
+        rewardText: rewardLabel,
+        key: Date.now(),
+      });
+
+      if (banterTimerRef.current) window.clearTimeout(banterTimerRef.current);
+      banterTimerRef.current = window.setTimeout(() => setBanter(null), 3500);
+    },
+    [ctx, pickBanterLine, spawnTapFeedback, state.maxStage, tapsRemaining]
+  );
+
+  const handleCheerFromDock = (heroId: string) => {
+    const diningIdx = diningHeroIds.indexOf(heroId);
+    if (diningIdx >= 0) {
+      handleTapHero(heroId, 16 + diningIdx * 8, 66, true);
+      return;
+    }
+    const actor = actorsRef.current.find((a) => a.heroId === heroId);
+    handleTapHero(heroId, actor?.x ?? 52, actor?.y ?? 62, false);
+  };
+
+  const firstExpedition = activeExpeditions[0] ?? null;
+  const firstExpRegion = firstExpedition?.regionId
+    ? EXPEDITION_REGION_MAP[firstExpedition.regionId]
+    : null;
+
+  return (
+    <div className="h-full flex flex-col overflow-hidden px-2.5 pt-1.5 pb-1.5 gap-1.5">
+      {/* Compact Plaza Header Bar (>=11px typography throughout) */}
+      <div className="shrink-0 flex items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="w-2 h-2 rounded-full bg-patina-400 shadow-[0_0_8px_#56b8a1] shrink-0" />
+          <span className="font-display text-label text-gold-200 truncate">
+            여의도 의사당 광장
+          </span>
+          {primaryDish && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-gold-500/20 border border-gold-500/55 text-[11px] font-extrabold text-gold-200 leading-none shrink-0">
+              <DishIcon size={11} /> 포차
+            </span>
+          )}
+          {activeExpeditions.length > 0 && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-patina-800/80 border border-patina-500/60 text-[11px] font-extrabold text-patina-200 leading-none shrink-0">
+              <MapPinIcon size={11} /> 유세 {activeExpeditions.length}
+            </span>
+          )}
+        </div>
+
+        <div className="ui-slot px-2 py-0.5 flex items-center gap-1 shrink-0 border border-gold-700/45">
+          <HeartIcon size={12} />
+          <span className="text-[11px] font-bold text-tx-md leading-none">민심</span>
+          <span
+            className={`text-[11px] num leading-none ${
+              tapsRemaining > 0 ? 'text-gold-200' : 'text-tx-lo'
+            }`}
+          >
+            {Math.min(tapsUsed, TOWN_TAP_DAILY_CAP)}/{TOWN_TAP_DAILY_CAP}
+          </span>
+        </div>
+      </div>
+
+      {/* Main 2D Interactive Yeouido Sunset Cherry-Blossom Plaza Diorama */}
+      <div
+        id="yeouido-town-diorama"
+        className="relative flex-1 min-h-[158px] ui-frame ui-frame--ornate overflow-hidden select-none"
+      >
+        {/* ZONE 1 (0%..36%): Twilight Yeouido National Assembly Dome Sky + Sunset Glow */}
+        <div
+          className="absolute inset-x-0 top-0 h-[38%]"
+          style={{
+            backgroundImage: `linear-gradient(180deg, rgba(28,18,32,0.18) 0%, rgba(74,44,46,0.34) 64%, rgba(75,56,56,0.92) 100%), url(${resolvePublicAsset('/assets/bg/bg_yeouido.jpg')})`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center 30%',
+          }}
+        />
+
+        {/* Soft Golden-Hour & Cherry Blossom Horizon Atmospheric Glow */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[44%]"
+          style={{
+            background: isDiningActive
+              ? 'radial-gradient(65% 85% at 22% 95%, rgba(255,186,92,0.42), transparent 72%), radial-gradient(85% 65% at 76% 85%, rgba(255,182,193,0.2), transparent 70%)'
+              : 'radial-gradient(80% 75% at 50% 95%, rgba(255,204,136,0.34), transparent 72%), radial-gradient(60% 60% at 85% 40%, rgba(255,182,193,0.22), transparent 70%)',
+          }}
+        />
+
+        {/* Warm Yeouido Promenade Streetlamps (Left & Right) */}
+        <StreetLampOrb side="left" />
+        <StreetLampOrb side="right" />
+
+        {/* Drifting Yeouido Cherry Blossom Petals */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[15] overflow-hidden">
+          {PETAL_SEEDS.map((petal, idx) => (
+            <span
+              key={`petal_${idx}`}
+              style={{
+                left: petal.left,
+                top: '-6px',
+                animationDelay: petal.delay,
+                animationDuration: petal.duration,
+              }}
+              className="absolute w-2 h-1.5 rounded-full bg-[#ffd4e2]/85 shadow-[0_0_4px_rgba(255,200,220,0.75)] animate-petal-drift"
+            />
+          ))}
+        </div>
+
+        {/* ZONE 2 (34%..48%): Dedicated Boulevard Strip (Strictly above Hero Heads!) */}
+        <div className="absolute inset-x-0 top-[34%] h-[14%] z-[12] bg-gradient-to-b from-[#332732]/85 via-[#2a222c]/90 to-[#3c2d31]/90 border-y border-gold-400/35 flex items-center overflow-hidden pointer-events-none">
+          {/* Subtle Road Dashed Centerline */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1.5px] opacity-30"
+            style={{
+              backgroundImage:
+                'repeating-linear-gradient(90deg, #f7e2a1 0 12px, transparent 12px 24px)',
+            }}
+          />
+
+          {firstExpedition ? (
+            <div className="animate-truck-cruise inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-ink-950/95 border border-gold-300/80 shadow-md">
+              <TruckIcon size={15} />
+              <span className="text-[11px] font-extrabold text-gold-100 whitespace-nowrap leading-none">
+                {firstExpRegion?.name ?? '지역구'} 유세 출동!
+              </span>
+              {firstExpedition.heroIds[0] && (
+                <HeroAvatar
+                  heroId={firstExpedition.heroIds[0]}
+                  className="w-4 h-4 shrink-0"
+                />
+              )}
+            </div>
+          ) : (
+            <div className="w-full flex justify-end px-2.5">
+              <span className="px-2 py-0.5 rounded-full bg-[#241a20]/85 border border-gold-400/45 text-[11px] font-bold text-gold-100 leading-none">
+                광장 산책 {visibleCount}명 · 터치 소통
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* ZONE 3 (48%..100%): Warm Sunset Cherry-Blossom Stone Promenade (Interactive Floor) */}
+        <div className="plaza-tile-floor absolute inset-x-0 top-[48%] bottom-0">
+          {/* Cozy Pojangmacha Dining Corner (Active when 여의도 회식 Buff is Running!) */}
+          {isDiningActive && primaryDish && (
+            <div
+              className="absolute left-1.5 bottom-1.5 w-[39%] max-w-[144px] rounded-sm border border-gold-300/80 bg-[#1e1312]/95 shadow-[0_6px_18px_rgba(0,0,0,0.68)] overflow-visible z-20"
+              aria-label="여의도 포장마차 회식 테이블"
+            >
+              {/* Classic Red/Cream Striped Pojangmacha Awning */}
+              <div className="pojangmacha-awning h-2 rounded-t-[3px]" />
+
+              <div className="px-1.5 pt-0.5 pb-1 space-y-0.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-extrabold text-gold-200 leading-tight truncate">
+                    여의도 포차
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-patina-200 leading-tight shrink-0">
+                    <DishIcon size={11} /> 건배
+                  </span>
+                </div>
+
+                {/* Seated Dining Heroes Clinking Glasses */}
+                <div className="relative flex items-end justify-center gap-0.5 pt-1">
+                  <SteamWispSvg className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 animate-steam-rise" />
+
+                  {diningHeroIds.map((hid, idx) => {
+                    const hopKey = hopMap[hid] ?? 0;
+                    const isHopping = hopKey > 0;
+                    return (
+                      <button
+                        key={hid}
+                        type="button"
+                        aria-label={`${CHARACTER_MAP[hid]?.name ?? hid} 회식 건배`}
+                        onClick={() => handleTapHero(hid, 16 + idx * 9, 64, true)}
+                        className="relative w-9 h-9 flex items-end justify-center cursor-pointer active:scale-95 focus:outline-none"
+                      >
+                        <div
+                          key={isHopping ? hopKey : 'dine'}
+                          className={isHopping ? 'animate-town-hop' : 'animate-dine-bob'}
+                          style={{ animationDelay: `${idx * 180}ms` }}
+                        >
+                          <HeroAvatar heroId={hid} className="w-9 h-9" />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Wooden Table Surface + Active Dish Label (>=11px) */}
+                <div className="rounded-xs bg-gradient-to-r from-[#5a3518] via-[#7b4a21] to-[#5a3518] border border-gold-500/65 px-1 py-0.5 text-center">
+                  <span className="text-[11px] font-extrabold text-gold-100 leading-none block truncate">
+                    {primaryDish.name}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Wandering Interactive Heroes (Pairwise-Separated, Strictly Below Boulevard) */}
+          {actors.map((actor) => {
+            const def = CHARACTER_MAP[actor.heroId];
+            if (!def) return null;
+            const hopKey = hopMap[actor.heroId] ?? 0;
+            const isHopping = hopKey > 0;
+            const zIndex = 10 + Math.round(actor.y);
+
+            return (
+              <button
+                key={actor.heroId}
+                type="button"
+                aria-label={`${def.name} 터치하여 민심 소통`}
+                onClick={() => handleTapHero(actor.heroId, actor.x, actor.y, false)}
+                style={{
+                  left: `${actor.x}%`,
+                  top: `${actor.y}%`,
+                  zIndex,
+                  transform: 'translate(-50%, -74%)',
+                }}
+                className="absolute min-w-[48px] min-h-[52px] flex flex-col items-center justify-end cursor-pointer focus:outline-none group"
+              >
+                {/* Hero Sprite with Smooth Walk Bob or Tap Hop */}
+                <div
+                  key={isHopping ? hopKey : 'walk'}
+                  className={
+                    isHopping
+                      ? 'animate-town-hop'
+                      : actor.walking
+                        ? 'animate-town-walk'
+                        : 'animate-town-idle'
+                  }
+                >
+                  <div
+                    style={{
+                      transform: actor.facingLeft ? 'scaleX(-1)' : 'scaleX(1)',
+                      transition: 'transform 140ms ease-out',
+                    }}
+                  >
+                    <HeroAvatar heroId={actor.heroId} className="w-10 h-10" />
+                  </div>
+                </div>
+
+                {/* Warm Ground Contact Shadow */}
+                <span
+                  aria-hidden="true"
+                  className="-mt-1 w-7 h-1.5 rounded-full bg-black/55 blur-[1.5px] pointer-events-none"
+                />
+
+                {/* Crisp Readable Nameplate (>=11px) */}
+                <span className="mt-0.5 px-1.5 py-[1px] rounded-full bg-[#1a131c]/90 border border-gold-500/55 text-[11px] font-bold text-tx-hi whitespace-nowrap leading-tight shadow-sm group-hover:border-gold-200">
+                  {def.name}
+                </span>
+              </button>
+            );
+          })}
+
+          {/* Tap Floating Particles (Hearts, Sparkles & 민심 Bonus) */}
+          {particles.map((pt) => (
+            <div
+              key={pt.id}
+              aria-hidden="true"
+              style={{ left: `${pt.x}%`, top: `${pt.y}%` }}
+              className="pointer-events-none absolute z-[95] animate-town-particle"
+            >
+              {pt.kind === 'HEART' && <HeartIcon size={16} />}
+              {pt.kind === 'SPARKLE' && <SparkleIcon size={16} />}
+              {pt.kind === 'REWARD' && pt.label && (
+                <span className="px-2 py-0.5 rounded-full bg-ink-950/95 border border-gold-300 text-[11px] font-extrabold text-gold-100 whitespace-nowrap shadow-lg">
+                  {pt.label}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Top-Centered Non-Clipping Comic Speech Banner (Always inside Sky Zone, NEVER covers heroes!) */}
+        {banter && (
+          <div
+            key={banter.key}
+            className="pointer-events-none absolute inset-x-2 top-1.5 z-[100] animate-speech-pop"
+          >
+            <div className="flex items-center gap-2 rounded-md bg-[#faf3e0] text-[#1d160b] border-2 border-[#c9a227] px-2 py-1 shadow-[0_6px_18px_rgba(0,0,0,0.68)]">
+              <HeroAvatar
+                heroId={banter.heroId}
+                showRarityFrame
+                className="w-8 h-8 shrink-0 p-[1px]"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[11px] font-extrabold text-[#8b2117] leading-none truncate">
+                    {banter.name}
+                  </span>
+                  {banter.rewardText && (
+                    <span className="text-[11px] font-extrabold text-[#1d5c50] leading-none shrink-0">
+                      {banter.rewardText}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11.5px] font-bold leading-tight line-clamp-2 break-keep mt-0.5">
+                  “{banter.line}”
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom One-Thumb Quick Resident Cheer Dock (Zero Clipping on 360x740, >=11px!) */}
+      <div className="shrink-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        {residentHeroIds.map((hid) => {
+          const def = CHARACTER_MAP[hid];
+          if (!def) return null;
+          const isSelected = banter?.heroId === hid;
+          return (
+            <button
+              key={`dock_${hid}`}
+              type="button"
+              onClick={() => handleCheerFromDock(hid)}
+              className={`shrink-0 flex items-center gap-1 pl-1 pr-2 py-0.5 rounded-sm border transition-colors min-h-[34px] ${
+                isSelected
+                  ? 'bg-gold-500/20 border-gold-300 text-gold-100'
+                  : 'bg-ink-900/90 border-gold-700/35 text-tx-md active:bg-ink-800'
+              }`}
+            >
+              <HeroAvatar heroId={hid} showRarityFrame className="w-6 h-6 p-[1px]" />
+              <span className="text-[11px] font-bold whitespace-nowrap">{def.name}</span>
+            </button>
+          );
+        })}
+        {tapsRemaining > 0 && (
+          <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-bold text-gold-300/90 whitespace-nowrap">
+            <CoinIcon size={12} />
+            <ExpIcon size={12} />
+            <span>터치 보너스!</span>
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};

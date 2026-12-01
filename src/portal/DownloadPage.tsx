@@ -148,7 +148,7 @@ export const DownloadPage: React.FC = () => {
     }
     try {
       await navigator.share({
-        title: `정치인 키우기: 여의도 무한대전 v${LATEST_PATCH?.version || '1.1.0'}`,
+        title: `정치인 키우기: 여의도 무한대전 v${LATEST_PATCH?.version || '1.5.0'}`,
         text: `${CHARACTERS.length}인 정치인 수집 · 10인 군중 난투 방치형 RPG! 링크로 바로 플레이하세요.`,
         url: playInviteUrl,
       });
@@ -218,7 +218,7 @@ export const DownloadPage: React.FC = () => {
                   정치인 키우기
                 </h1>
                 <span className="text-badge px-2 py-0.5 rounded-xs bg-patina-900 text-patina-200 border border-patina-500/60">
-                  {apkMeta ? `v${apkMeta.version}` : `v${LATEST_PATCH?.version || '1.1.0'}`}
+                  {apkMeta ? `v${apkMeta.version}` : `v${LATEST_PATCH?.version || '1.5.0'}`}
                 </span>
               </div>
               <p className="mt-1 text-body text-tx-md">

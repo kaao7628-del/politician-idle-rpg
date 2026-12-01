@@ -85,6 +85,20 @@ import {
   UPGRADE_TIER_STEP,
 } from '../src/systems/rewards';
 import { evaluateTowerHeroModifiers, getTowerFloorRule } from '../src/systems/tower';
+import {
+  countClaimableSeasonPassRewards,
+  getSeasonPassTier,
+  makeDefaultSeasonPass,
+  SEASON_PASS_MAX_TIER,
+  SEASON_PASS_TIERS,
+  SEASON_XP_PER_TIER,
+} from '../src/systems/seasonPass';
+import { evaluatePartyCoop, makeDefaultPartyCoop } from '../src/systems/partyRaid';
+import {
+  getWeeklyPickupBanner,
+  PICKUP_PITY_MAX,
+  resolvePickupPityHero,
+} from '../src/systems/weeklyEvents';
 import { formatMult, formatNum } from '../src/utils/format';
 import { sound } from '../src/utils/sound';
 import { CharacterDef, GameState, GearItem, HeroVariant, OwnedHero, RankingEntry } from '../src/types/game';
@@ -753,11 +767,11 @@ test('P2: rolloverDaily grants ₩150,000 once per day, resets tickets & pays mo
   assert.equal(sameDay.cashWon, 10_000);
   assert.equal(sameDay.dungeonTickets.gold, 0);
 
-  // Next-day rollover grants +₩150,000, resets tickets to 3+, pays monthly pass (+6,000 dia / +5 dice)
+  // Next-day rollover grants +₩150,000, resets tickets to 3+, pays monthly pass (+1,500 dia / +3 dice in v1.7.0)
   const nextDay = rolloverDaily(base, '2026-12-02');
   assert.equal(nextDay.cashWon, 10_000 + DAILY_CASH_STIPEND_WON);
-  assert.equal(nextDay.diamonds, base.diamonds + 6_000);
-  assert.equal(nextDay.pollDice, base.pollDice + 5);
+  assert.equal(nextDay.diamonds, base.diamonds + 1_500);
+  assert.equal(nextDay.pollDice, base.pollDice + 3);
   assert.equal(nextDay.monthlyPassDaysLeft, 4);
   assert.equal(nextDay.dungeonTickets.gold, 3);
   assert.equal(nextDay.dungeonTickets.exp, 3);
@@ -851,7 +865,7 @@ test('Regression: BattleScene critical invariants & docs/patchNotes accuracy', (
 test('v1.5 PvP: Daily ticket cap, fair win reward & real uncapped 4T rival scaling', () => {
   assert.equal(PVP_DAILY_TICKETS, 5);
   assert.equal(PVP_REFILL_DAILY_LIMIT, 1);
-  assert.equal(PVP_WIN_DIA_REWARD, 2500, 'PvP win reward must be fair 2,500 dia (no infinite 10,000 loop)');
+  assert.equal(PVP_WIN_DIA_REWARD, 600, 'PvP win reward must be rebalanced 600 dia for 30-day pacing');
 
   const bs = fs.readFileSync(path.resolve('src/game/scenes/BattleScene.ts'), 'utf8');
   assert.ok(!bs.includes('Math.min(2.6,'), 'BattleScene must NOT cap PvP rival powerScale at 2.6!');
@@ -1268,6 +1282,97 @@ test('v1.5 Round 2 Visual Guard: Zero invalid Tailwind v3 opacity suffixes (/98,
     }
   }
   assert.deepEqual(offenders, [], `Found invalid Tailwind v3 opacity utilities: ${offenders.join(' | ')}`);
+});
+
+// ---------------------------------------------------------------------------
+// 7. v1.7.0 30-Day Economy Pacing, Weekly Pickup, Season Pass & Friend Co-op
+// ---------------------------------------------------------------------------
+test('v1.7 Economy Guard: 30-day anti-inflation diamond pacing & daily pouch cap', () => {
+  const pouch = CASH_PACKAGE_MAP.pkg_dia_pouch;
+  assert.equal(pouch.limitType, 'DAILY', 'Dia pouch must be capped daily (no unlimited ₩150k dump)');
+  assert.equal(pouch.maxPurchases, 1);
+
+  const gDia = computeDungeonBaseRewards('gold', 20, 0, 0).diaReward * 3;
+  const eDia = computeDungeonBaseRewards('exp', 20, 0, 0).diaReward * 3;
+  const rDia = computeDungeonBaseRewards('raid', 20, 0, 0).diaReward * 3;
+  const pvpDia = PVP_WIN_DIA_REWARD * PVP_DAILY_TICKETS;
+  const steadyDailyDia = gDia + eDia + rDia + pvpDia + (pouch.grantDia || 0) + 3500 + 1500;
+  // Target 15k~28k dia/day (~170~300 pulls/day -> Mythic Day 5~7, Transcendent Day 18~24!)
+  assert.ok(
+    steadyDailyDia >= 15000 && steadyDailyDia <= 28000,
+    `Steady daily dia (${steadyDailyDia}) must sit inside 30-day target window [15,000..28,000]`
+  );
+});
+
+test('v1.7 Weekly Pickup Banner, Agenda Buff & 150-Pull Pity Ceiling Guard', () => {
+  const b1 = getWeeklyPickupBanner(new Date('2026-12-01T12:00:00Z'));
+  const b2 = getWeeklyPickupBanner(new Date('2026-12-01T23:00:00Z'));
+  const bNext = getWeeklyPickupBanner(new Date('2026-12-08T12:00:00Z'));
+
+  assert.equal(b1.weekKey, b2.weekKey, 'Same week must produce identical deterministic banner');
+  assert.notEqual(b1.weekKey, bNext.weekKey, 'Next Monday must rotate weekly banner');
+  assert.equal(b1.mythicIds.length, 2);
+  assert.equal(b1.legendIds.length, 3);
+  assert.ok(CHARACTER_MAP[b1.transcendentId]?.rarity === 'TRANSCENDENT');
+  assert.equal(PICKUP_PITY_MAX, 150);
+
+  // Pity must respect Summon Level ceilings (Lv.1~7 Legend, Lv.8~11 Mythic, Lv.12+ Transcendent)
+  assert.equal(resolvePickupPityHero(5, b1).rarity, 'LEGEND');
+  assert.equal(resolvePickupPityHero(8, b1).rarity, 'MYTHIC');
+  assert.equal(resolvePickupPityHero(12, b1).rarity, 'TRANSCENDENT');
+});
+
+test('v1.7 30-Day Monthly Season Pass & Friend-Room Weekly Co-op Raid', () => {
+  assert.equal(SEASON_PASS_TIERS.length, SEASON_PASS_MAX_TIER);
+  assert.equal(SEASON_PASS_MAX_TIER, 30);
+  const sp = makeDefaultSeasonPass(new Date('2026-12-01T12:00:00Z'));
+  sp.xp = SEASON_XP_PER_TIER * 5 + 50;
+  assert.equal(getSeasonPassTier(sp.xp), 5);
+  assert.equal(countClaimableSeasonPassRewards(sp), 5);
+  sp.goldenUnlocked = true;
+  assert.equal(countClaimableSeasonPassRewards(sp), 10);
+
+  const coopState = makeDefaultPartyCoop(new Date('2026-12-01T12:00:00Z'));
+  const fakeFriends: RankingEntry[] = [
+    {
+      player_id: 'f1',
+      nickname: '민수',
+      room_code: 'yeouido777',
+      max_stage: 35,
+      tower_floor: 15,
+      combat_power: 250000,
+      arena_score: 1120,
+      wins: 5,
+      losses: 1,
+      world_boss_best: 3_000_000,
+      deck_snapshot: [],
+      updated_at: '2026-12-01T12:00:00Z',
+    },
+    {
+      player_id: 'f2',
+      nickname: '지영',
+      room_code: 'yeouido777',
+      max_stage: 22,
+      tower_floor: 10,
+      combat_power: 180000,
+      arena_score: 1050,
+      wins: 3,
+      losses: 2,
+      world_boss_best: 2_500_000,
+      deck_snapshot: [],
+      updated_at: '2026-12-01T12:00:00Z',
+    },
+  ];
+  const coop = evaluatePartyCoop(
+    fakeFriends,
+    { nickname: '나', maxStage: 10, combatPower: 50000, wbBest: 0 },
+    coopState,
+    new Date('2026-12-01T12:00:00Z')
+  );
+  assert.equal(coop.combinedStages, 57);
+  assert.equal(coop.combinedWbDamage, 5_500_000);
+  assert.equal(coop.mvpStageName, '민수');
+  assert.equal(coop.claimableCount, 2, 'Combined St.57 & 5.5M WB should unlock Tiers 1 & 2');
 });
 
 console.log(`\nResult: ${passed} passed, ${failed} failed`);

@@ -322,16 +322,43 @@ async function runSuite() {
       record('Bonds Codex Layout (390x844)', 'clean render, 0 overflow');
     }
 
-    // Touch Test 4: 편성 (3x3 Formation), 영웅 (Gear & Relics), 모험 (Dungeons & Tower), 소환·상점
+    // Touch Test 4: 편성 (3x3 Formation), 영웅 (Gear & Relics), 모험 (Dungeons & Party Co-op), 소환·상점 (Weekly Pickup)
     for (const tabLabel of ['편성', '영웅', '모험', '소환·상점']) {
       await page.locator(`nav[aria-label="주요 메뉴"] button:has-text("${tabLabel}")`).tap();
-      await page.waitForTimeout(280);
+      await page.waitForTimeout(320);
       await checkLayoutIntegrity(page, 390, 844, `Tab ${tabLabel} 390x844`);
     }
-    record('All 5 Bottom Tabs Touch & BoundingBox (390x844)', '0 overlaps, 0 clipping, 0 broken images');
+    // Verify Weekly Pickup Banner & 150-pull pity rendered inside 소환·상점
+    assert(
+      await page.locator('text=150회 천장 확정').first().isVisible(),
+      'Weekly Pickup 150-pull pity bar not visible in SummonTab'
+    );
+    // Open 30-Day Monthly Season Pass from SideRailLeft & verify clean mount + close
+    const passBtn = page.locator('button[aria-label="30일 국회 시즌 패스"]').first();
+    assert(await passBtn.isVisible(), 'Season Pass button not visible on SideRailLeft');
+    await passBtn.tap();
+    await page.waitForTimeout(350);
+    assert(
+      await page.locator('text=현재').first().isVisible(),
+      'Season Pass sheet did not render tier progress'
+    );
+    await dismissBlockingPopups(page);
+    record(
+      'All 5 Tabs, Weekly Pickup & 30-Day Season Pass (390x844)',
+      '0 overlaps, 0 clipping, 0 broken images'
+    );
 
-    // Touch Test 5: Enter Infinite Tower at 10x speed and verify clear!
+    // Touch Test 5: Enter Infinite Tower at 10x speed and verify clear + Friend Party Co-op view!
     await page.locator('nav[aria-label="주요 메뉴"] button:has-text("모험")').tap();
+    await page.waitForTimeout(250);
+    await page.locator('button[role="tab"]:has-text("결투·랭킹")').tap();
+    await page.waitForTimeout(300);
+    assert(
+      await page.locator('text=주간 협동 총공세').first().isVisible(),
+      'Friend-Room Weekly Co-op Party Raid panel not visible'
+    );
+    await checkLayoutIntegrity(page, 390, 844, 'Friend Party Co-op 390x844');
+    await page.locator('button[role="tab"]:has-text("던전·탑")').tap();
     await page.waitForTimeout(250);
     const beforeTower = (await page.evaluate(() => window.__GAME_STATE__)).towerFloor;
     const towerBtn = page.locator('button:has-text("층 도전")').first();

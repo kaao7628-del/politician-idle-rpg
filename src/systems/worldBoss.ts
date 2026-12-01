@@ -3,7 +3,7 @@ import { rollGearItem } from './gear';
 
 export const WORLD_BOSS_UNLOCK_STAGE = 20;
 export const WORLD_BOSS_DAILY_ATTEMPTS = 2;
-export const WORLD_BOSS_EXTRA_DIA_COST = 10000;
+export const WORLD_BOSS_EXTRA_DIA_COST = 4000;
 export const WORLD_BOSS_EXTRA_DAILY_LIMIT = 1;
 export const WORLD_BOSS_DURATION_SEC = 60;
 export const WORLD_BOSS_MAX_TIER = 25;
@@ -75,7 +75,7 @@ export function computeWorldBossRewards(
   }
 
   const gold = tier >= 1 ? Math.floor(G * 25 * tier) : 0;
-  const dia = tier >= 1 ? 2000 * tier : 0;
+  const dia = tier >= 1 ? 250 * tier : 0;
   const dice = (tier >= 1 ? 1 + Math.ceil(tier / 2) : 0) + recordBonusDice;
 
   const gearCount = tier >= 14 ? 3 : tier >= 7 ? 2 : tier >= 1 ? 1 : 0;

@@ -111,7 +111,7 @@ export const TOWN_DECOS: TownDecoDef[] = [
     id: 'cherry_tree',
     name: '윤중로 벚꽃 가로수',
     desc: '여의도 봄바람에 사기가 오릅니다.',
-    costDia: 1200,
+    costDia: 600,
     bonusLabel: '전원 공격력 +6%',
     statType: 'ATK_PCT',
     statValue: 6,
@@ -123,7 +123,7 @@ export const TOWN_DECOS: TownDecoDef[] = [
     id: 'gavel_statue',
     name: '황금 의사봉 동상',
     desc: '본회의장 강행 통과의 위엄을 상징합니다.',
-    costDia: 2000,
+    costDia: 1000,
     bonusLabel: '치명 피해 +12%',
     statType: 'CRIT_DMG',
     statValue: 12,
@@ -135,7 +135,7 @@ export const TOWN_DECOS: TownDecoDef[] = [
     id: 'fountain',
     name: '국회 민심 분수대',
     desc: '시원한 물줄기가 의원들의 맷집을 키워줍니다.',
-    costDia: 1800,
+    costDia: 900,
     bonusLabel: '전원 체력 +8%',
     statType: 'HP_PCT',
     statValue: 8,
@@ -147,7 +147,7 @@ export const TOWN_DECOS: TownDecoDef[] = [
     id: 'poll_board',
     name: '실시간 지지율 전광판',
     desc: '여론 추이를 실시간으로 중계합니다.',
-    costDia: 2400,
+    costDia: 1200,
     bonusLabel: '세비 획득 +10%',
     statType: 'GOLD_PCT',
     statValue: 10,
@@ -159,7 +159,7 @@ export const TOWN_DECOS: TownDecoDef[] = [
     id: 'coffee_truck',
     name: '팬클럽 응원 커피트럭',
     desc: '아아 한 잔에 유세 텐션이 폭발합니다.',
-    costDia: 2200,
+    costDia: 1100,
     bonusLabel: '지지율(EXP) +10%',
     statType: 'EXP_PCT',
     statValue: 10,
@@ -171,7 +171,7 @@ export const TOWN_DECOS: TownDecoDef[] = [
     id: 'red_carpet',
     name: '여의도 레드카펫',
     desc: '포토라인 버프로 광장 모든 건물이 쾌속 가동됩니다.',
-    costDia: 3200,
+    costDia: 1600,
     bonusLabel: '광장 생산속도 +25%',
     statType: 'TOWN_SPEED_PCT',
     statValue: 25,
@@ -355,7 +355,7 @@ export function computeBuildingPendingHarvest(
       if (dice > 0) parts.push(`주사위 +${dice}`);
     } else if (buildingId === 'hq') {
       const gold = Math.max(250, Math.floor(220 * effectiveMin * lvScale * stageScale));
-      const dia = Math.max(40, Math.min(3500, Math.floor(18 * effectiveMin * (1 + (st.level - 1) * 0.2))));
+      const dia = Math.max(25, Math.min(900, Math.floor(6 * effectiveMin * (1 + (st.level - 1) * 0.2))));
       reward.gold = gold;
       reward.dia = dia;
       parts.push(`특활비 +${dia.toLocaleString()}`);

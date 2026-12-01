@@ -19,7 +19,12 @@ import {
 } from '../../data/summonRates';
 import { haptic } from '../../hooks/useHoldRepeat';
 import { useGame } from '../../state/gameStore';
+import {
+  getWeeklyPickupBanner,
+  PICKUP_PITY_MAX,
+} from '../../systems/weeklyEvents';
 import { RARITY_META, RARITY_ORDER, SummonPullResult } from '../../types/game';
+import { HeroAvatar } from '../HeroAvatar';
 import { Button, TitlePlate } from '../../ui';
 import {
   AutoIcon,
@@ -73,6 +78,13 @@ export const SummonTab: React.FC<SummonTabProps> = ({
   const [subTab, setSubTab] = useState<SummonSubTab>(initialSubTab);
   const [showRates, setShowRates] = useState(false);
   const [autoAfterResult, setAutoAfterResult] = useState(false);
+  const [useWeeklyPickup, setUseWeeklyPickup] = useState(true);
+
+  const weeklyBanner = useMemo(() => getWeeklyPickupBanner(), []);
+  const pickupPity = state.pickupPity || 0;
+  const pickupPityPct = Math.min(100, (pickupPity / PICKUP_PITY_MAX) * 100);
+  const pickupPityTierLabel =
+    state.summonLevel >= 12 ? '초월' : state.summonLevel >= 8 ? '신화' : '전설';
 
   useEffect(() => {
     setSubTab(initialSubTab);
@@ -110,7 +122,7 @@ export const SummonTab: React.FC<SummonTabProps> = ({
 
   const handleHeroPull = (count: 10 | 30, forceAuto?: boolean) => {
     const loop = forceAuto ?? (count === 30 && autoAfterResult);
-    const res = summonHeroes(count);
+    const res = summonHeroes(count, useWeeklyPickup);
     if (res) onShowResults(res, 'HERO', loop);
   };
 
@@ -192,10 +204,91 @@ export const SummonTab: React.FC<SummonTabProps> = ({
         </button>
       </div>
 
-      {/* ==================== SUB-TAB 1: 공천 소환 제단 (Lv.1 ~ Lv.15) ==================== */}
+      {/* ==================== SUB-TAB 1: 공천 소환 제단 (Lv.1 ~ Lv.30) ==================== */}
       {subTab === 'ALTAR' && (
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden game-scroll px-2.5 py-2 space-y-2.5">
-          {/* 1. Bespoke Lacquer + Gold Summon Altar (Lv.1 ~ Lv.15) */}
+          {/* 0. Weekly Rotating Pickup Banner + Parliamentary Agenda Buff (v1.7.0) */}
+          <div className="ui-frame border-gold-400/80 bg-gradient-to-br from-[#231907] via-ink-950 to-[#141a2b] p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="px-1.5 py-[1px] rounded-xs bg-dan-600 text-paper-100 text-[10px] font-extrabold leading-none shrink-0">
+                    주간 픽업 D-{weeklyBanner.daysLeft}
+                  </span>
+                  <span className="font-display text-label text-gold-100 truncate">
+                    {weeklyBanner.agenda.title}
+                  </span>
+                </div>
+                <p className="text-[11px] text-patina-200 font-bold truncate mt-0.5">
+                  주간 버프 적용 중: {weeklyBanner.agenda.subtitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={useWeeklyPickup}
+                onClick={() => {
+                  haptic.tap();
+                  setUseWeeklyPickup((v) => !v);
+                }}
+                className={`shrink-0 min-h-[30px] px-2 rounded-xs border text-[10.5px] font-extrabold whitespace-nowrap transition-colors ${
+                  useWeeklyPickup
+                    ? 'bg-gold-500/25 border-gold-300 text-gold-100'
+                    : 'bg-ink-900 border-ink-600 text-tx-lo'
+                }`}
+              >
+                {useWeeklyPickup ? '픽업 적용 ON' : '일반 소환'}
+              </button>
+            </div>
+
+            {/* Featured Weekly Heroes Strip (1 Transcendent + 2 Mythic + 3 Legend) */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              {[
+                weeklyBanner.transcendentId,
+                ...weeklyBanner.mythicIds,
+                ...weeklyBanner.legendIds,
+              ].map((hid) => {
+                const def = CHARACTER_MAP[hid];
+                if (!def) return null;
+                return (
+                  <div
+                    key={hid}
+                    className="shrink-0 flex items-center gap-1 rounded-xs bg-ink-950/90 border border-gold-700/55 pl-1 pr-1.5 py-0.5"
+                  >
+                    <HeroAvatar heroId={hid} showRarityFrame className="w-7 h-7 p-[1px]" />
+                    <div className="leading-tight">
+                      <div className={`text-[9.5px] font-extrabold ${RARITY_META[def.rarity].textColor}`}>
+                        {RARITY_META[def.rarity].short} UP
+                      </div>
+                      <div className="text-[10.5px] font-bold text-tx-hi whitespace-nowrap">
+                        {def.name}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* 150-Pull Weekly Pity Bar */}
+            <div className="space-y-0.5">
+              <div className="flex items-center justify-between text-[10.5px]">
+                <span className="text-gold-200 font-bold">
+                  150회 천장 확정: 주간 픽업 [{pickupPityTierLabel}] 1인
+                </span>
+                <span className="num text-tx-hi font-extrabold">
+                  {pickupPity} / {PICKUP_PITY_MAX}
+                </span>
+              </div>
+              <div className="ui-bar h-1.5">
+                <div
+                  className="ui-bar__fill bg-gradient-to-r from-dan-500 via-gold-400 to-gold-200"
+                  style={{ width: `${pickupPityPct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 1. Bespoke Lacquer + Gold Summon Altar (Lv.1 ~ Lv.30) */}
           <div
             className="ui-frame ui-frame--ornate p-3 overflow-hidden space-y-2.5"
             style={{

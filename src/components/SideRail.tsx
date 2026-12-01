@@ -3,9 +3,11 @@ import { DISH_UNLOCK_STAGE } from '../data/dishes';
 import { haptic } from '../hooks/useHoldRepeat';
 import { useGame } from '../state/gameStore';
 import { getFtueUnlocks } from '../systems/ftue';
+import { countClaimableSeasonPassRewards, normalizeSeasonPass } from '../systems/seasonPass';
 import {
   AutoIcon,
   CalendarIcon,
+  CrownIcon,
   DishIcon,
   IconButton,
   MapPinIcon,
@@ -19,6 +21,7 @@ export interface SideRailLeftProps {
   onOpenAttendance: () => void;
   onOpenDispatch: () => void;
   onOpenDish: () => void;
+  onOpenSeasonPass?: () => void;
 }
 
 /**
@@ -32,15 +35,26 @@ export const SideRailLeft: React.FC<SideRailLeftProps> = ({
   onOpenAttendance,
   onOpenDispatch,
   onOpenDish,
+  onOpenSeasonPass,
 }) => {
   const { state, badges } = useGame();
   const ftueUnlocks = getFtueUnlocks(state);
   if (!ftueUnlocks.leftRailUnlocked) return null;
   const hasActiveBuff = state.activeBuffs.some((b) => b.endsAt > Date.now());
   const dishUnlocked = state.maxStage >= DISH_UNLOCK_STAGE;
+  const passClaimable = countClaimableSeasonPassRewards(normalizeSeasonPass(state.seasonPass));
 
   if (compact) {
     const items = [
+      {
+        key: 'pass',
+        label: '패스',
+        aria: '30일 국회 시즌 패스',
+        icon: <CrownIcon size={12} />,
+        badge: passClaimable > 0 ? passClaimable : null,
+        highlight: passClaimable > 0 ? 'gold' : 'default',
+        onClick: onOpenSeasonPass || onOpenMissions,
+      },
       {
         key: 'missions',
         label: '임무',
@@ -83,7 +97,7 @@ export const SideRailLeft: React.FC<SideRailLeftProps> = ({
       <aside
         aria-label="일일 시스템 빠른 메뉴"
         style={{ top: 'calc(var(--hud-h, 88px) + 5px)' }}
-        className="absolute left-1.5 z-30 flex items-center gap-[3px] pointer-events-auto"
+        className="absolute left-1 z-30 flex items-center gap-[2px] pointer-events-auto"
       >
         {items.map((item) => (
           <button
@@ -94,7 +108,7 @@ export const SideRailLeft: React.FC<SideRailLeftProps> = ({
               haptic.tap();
               item.onClick();
             }}
-            className={`relative h-7 px-1.5 rounded-xs border inline-flex items-center gap-0.5 text-[10.5px] font-extrabold whitespace-nowrap shadow-frame active:scale-95 transition-transform ${
+            className={`relative h-7 px-1 rounded-xs border inline-flex items-center gap-0.5 text-[10px] font-extrabold whitespace-nowrap shadow-frame active:scale-95 transition-transform ${
               item.highlight === 'gold'
                 ? 'bg-gold-900/95 border-gold-400 text-gold-100'
                 : item.highlight === 'patina'
@@ -124,6 +138,14 @@ export const SideRailLeft: React.FC<SideRailLeftProps> = ({
       style={{ top: 'calc(var(--hud-h, 88px) + 6px)' }}
       className="absolute left-1 z-20 flex flex-col gap-1 pointer-events-auto"
     >
+      <IconButton
+        icon={<CrownIcon size={17} />}
+        ariaLabel="30일 국회 시즌 패스"
+        label="패스"
+        tone={passClaimable > 0 ? 'gold' : 'default'}
+        badge={passClaimable > 0 ? passClaimable : null}
+        onClick={onOpenSeasonPass || onOpenMissions}
+      />
       <IconButton
         icon={<ScrollIcon size={17} />}
         ariaLabel="일일 미션 및 업적"

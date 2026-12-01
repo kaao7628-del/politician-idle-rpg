@@ -312,6 +312,19 @@ export interface TownState {
   placedDecos: TownDecoId[];
 }
 
+export interface SeasonPassState {
+  seasonKey: string; // YYYY-MM
+  xp: number;
+  goldenUnlocked: boolean;
+  claimedFree: number[];
+  claimedGolden: number[];
+}
+
+export interface PartyCoopState {
+  weekKey: string; // YYYY-Www
+  claimedTiers: number[];
+}
+
 export interface RewardBundle {
   gold?: number;
   exp?: number;
@@ -608,6 +621,9 @@ export interface GameState {
   equippedTitle: string | null;
   unlockedMilestones?: string[];
   town?: TownState;
+  pickupPity?: number;
+  seasonPass?: SeasonPassState;
+  partyCoop?: PartyCoopState;
   ftueSkipped?: boolean;
   ftueCompleted?: boolean;
   questStep: number;

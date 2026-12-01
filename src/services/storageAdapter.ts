@@ -8,7 +8,9 @@ import { getDispatchedHeroIds, makeEmptyExpeditions } from '../systems/expeditio
 import { buildOptimalFormation, normalizeFormation } from '../systems/formation';
 import { createStarterGearKit, normalizeGearInventory } from '../systems/gear';
 import { normalizePotential } from '../systems/potential';
+import { normalizePartyCoop } from '../systems/partyRaid';
 import { PVP_DAILY_TICKETS } from '../systems/pvp';
+import { normalizeSeasonPass } from '../systems/seasonPass';
 import { normalizeTownState } from '../systems/town';
 import { computeTraitBonuses } from '../systems/traits';
 import { WORLD_BOSS_DAILY_ATTEMPTS } from '../systems/worldBoss';
@@ -342,6 +344,11 @@ export function migrateSave(raw: Partial<GameState>, def: GameState): GameState 
   }
   s.ftueSkipped = Boolean(raw.ftueSkipped);
   s.ftueCompleted = Boolean(raw.ftueCompleted || s.maxStage >= 5);
+
+  // v1.7 30-Day Monthly Season Pass, Weekly Pickup Pity & Friend Party Co-op Raid
+  s.pickupPity = typeof raw.pickupPity === 'number' ? Math.max(0, Math.floor(raw.pickupPity)) : 0;
+  s.seasonPass = normalizeSeasonPass(raw.seasonPass);
+  s.partyCoop = normalizePartyCoop(raw.partyCoop);
 
   s.saveVersion = SAVE_VERSION;
   return s;

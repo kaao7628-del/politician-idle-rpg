@@ -10,6 +10,10 @@ import {
   DungeonKind,
 } from '../../systems/dungeonRewards';
 import {
+  evaluatePartyCoop,
+  normalizePartyCoop,
+} from '../../systems/partyRaid';
+import {
   PVP_DAILY_TICKETS,
   PVP_REFILL_DAILY_LIMIT,
   PVP_REFILL_DIA_COST,
@@ -70,9 +74,21 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
     toggleTowerAutoClimb,
     startPvP,
     refillPvpTickets,
+    claimPartyCoopMilestone,
     abandonBattle,
     refreshRankings,
   } = useGame();
+
+  const partyCoop = evaluatePartyCoop(
+    rankings,
+    {
+      nickname: state.nickname,
+      maxStage: state.maxStage,
+      combatPower: bonuses.combatPower,
+      wbBest: state.worldBoss.bestDamage,
+    },
+    normalizePartyCoop(state.partyCoop)
+  );
 
   const [subTab, setSubTab] = useState<AdventureSubTab>(initialSubTab);
   const [refreshing, setRefreshing] = useState(false);
@@ -276,7 +292,7 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
 
                 <div className="flex flex-wrap items-center gap-2 text-badge num text-tx-hi">
                   <span className="inline-flex items-center gap-1">
-                    <DiaIcon size={12} /> +8,000
+                    <DiaIcon size={12} /> +{state.towerFloor % 5 === 0 ? '2,500' : '1,200'}
                   </span>
                   <span className="inline-flex items-center gap-1 text-gold-200">
                     <PartyPointIcon size={12} /> +1
@@ -588,6 +604,71 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
                   '충전 완료'
                 )}
               </Button>
+            </div>
+          </div>
+
+          {/* Friend-Room Weekly Co-op Party Raid Milestones (v1.7.0) */}
+          <div className="ui-frame border-patina-500/70 bg-gradient-to-br from-[#0e2022] via-ink-950 to-[#1a1510] p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <CrownIcon size={14} />
+                  <span className="font-display text-label text-patina-200 truncate">
+                    친구 방({state.roomCode}) 주간 협동 총공세
+                  </span>
+                  <span className="px-1.5 py-[1px] rounded-xs bg-patina-800/90 border border-patina-400/60 text-[10px] font-extrabold text-patina-100 shrink-0">
+                    D-{partyCoop.daysLeft}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-tx-md mt-0.5 num">
+                  <span>인원 {partyCoop.memberCount}명</span>
+                  <span>합산 St.{partyCoop.combinedStages.toLocaleString()}</span>
+                  <span>합산 보스 {formatNum(partyCoop.combinedWbDamage)}</span>
+                </div>
+              </div>
+              <div className="text-right shrink-0 text-[10px] text-gold-200 leading-tight">
+                <div>스테이지 MVP</div>
+                <div className="font-extrabold truncate max-w-[82px]">{partyCoop.mvpStageName}</div>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              {partyCoop.tiers.map(({ def, unlocked, claimed, stagePct }) => (
+                <div
+                  key={def.tier}
+                  className={`rounded-xs border px-2 py-1.5 flex items-center justify-between gap-2 ${
+                    claimed
+                      ? 'bg-ink-950/60 border-ink-800 opacity-70'
+                      : unlocked
+                        ? 'bg-gold-500/15 border-gold-400/75'
+                        : 'bg-ink-950/85 border-ink-700'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1 text-[11px]">
+                      <span className="font-extrabold text-tx-hi truncate">{def.title}</span>
+                      <span className="num text-[10px] text-patina-200 shrink-0">
+                        St.{partyCoop.combinedStages}/{def.targetCombinedStages} ({stagePct}%)
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] text-gold-200 truncate mt-0.5">
+                      보상: {def.rewardLabel}
+                    </div>
+                  </div>
+                  <Button
+                    variant={unlocked && !claimed ? 'gold' : 'ink'}
+                    size="sm"
+                    disabled={!unlocked || claimed}
+                    onClick={() => {
+                      haptic.celebrate();
+                      claimPartyCoopMilestone(def.tier);
+                    }}
+                    className="!min-h-[30px] !px-2.5 text-[11px] shrink-0"
+                  >
+                    {claimed ? '완료' : unlocked ? '수령' : '진행중'}
+                  </Button>
+                </div>
+              ))}
             </div>
           </div>
 

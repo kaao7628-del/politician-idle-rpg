@@ -13,9 +13,9 @@ import { getHeroLevelMultiplier, getHeroStarMultiplier } from './rewards';
 export const PVP_DAILY_TICKETS = 5;
 export const PVP_REFILL_DAILY_LIMIT = 1;
 export const PVP_REFILL_TICKETS = 3;
-export const PVP_REFILL_DIA_COST = 3000;
-export const PVP_WIN_DIA_REWARD = 2500;
-export const PVP_LOSS_DIA_REWARD = 500;
+export const PVP_REFILL_DIA_COST = 1800;
+export const PVP_WIN_DIA_REWARD = 600;
+export const PVP_LOSS_DIA_REWARD = 150;
 export const PVP_WIN_GOLD_MULT = 40;
 /**
  * Symmetric arena damage pacing factor so equal-CP 10v10 battles last ~14-26s with dramatic ultimates

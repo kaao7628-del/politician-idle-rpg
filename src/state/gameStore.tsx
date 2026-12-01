@@ -184,6 +184,26 @@ import {
   TOWN_DECO_MAP,
   TownAccountBonuses,
 } from '../systems/town';
+import {
+  evaluatePartyCoop,
+  makeDefaultPartyCoop,
+  normalizePartyCoop,
+  PARTY_COOP_MILESTONES,
+} from '../systems/partyRaid';
+import {
+  getSeasonPassTier,
+  makeDefaultSeasonPass,
+  normalizeSeasonPass,
+  SEASON_PASS_GOLDEN_PRICE_WON,
+  SEASON_PASS_TIERS,
+} from '../systems/seasonPass';
+import {
+  getWeeklyPickupBanner,
+  PICKUP_PITY_MAX,
+  pickHeroForPickupBanner,
+  resolvePickupPityHero,
+  WeeklyAgendaBuff,
+} from '../systems/weeklyEvents';
 import { getFtueUnlockNoticeForStage } from '../systems/ftue';
 import {
   canLevelTrait,
@@ -264,7 +284,7 @@ function makeDefaultState(): GameState {
     roomCode: ACCESS_CODE,
     accessGranted: false,
     gold: 1500,
-    diamonds: 3000,
+    diamonds: 1500,
     exp: 600,
     cashWon: DAILY_CASH_STIPEND_WON,
     soulStones: 0,
@@ -352,6 +372,9 @@ function makeDefaultState(): GameState {
     equippedTitle: null,
     unlockedMilestones: [],
     town: makeDefaultTownState(),
+    pickupPity: 0,
+    seasonPass: makeDefaultSeasonPass(),
+    partyCoop: makeDefaultPartyCoop(),
     ftueSkipped: false,
     ftueCompleted: false,
     questStep: 0,
@@ -373,70 +396,70 @@ export const GUIDE_QUESTS: GuideQuest[] = [
     title: '언변력 Lv.10 달성하기',
     target: 10,
     progress: (s) => s.upgrades.atk,
-    rewardDia: 3000,
+    rewardDia: 800,
     rewardGold: 3000,
   },
   {
     title: '정치인 소환 30회 달성하기',
     target: 30,
     progress: (s) => s.totalSummons,
-    rewardDia: 4000,
+    rewardDia: 1000,
     rewardGold: 5000,
   },
   {
     title: '출전 덱 8명 이상 편성하기',
     target: 8,
     progress: (s) => s.deck.length,
-    rewardDia: 5000,
+    rewardDia: 1200,
     rewardGold: 8000,
   },
   {
     title: '스테이지 3 돌파하기',
     target: 3,
     progress: (s) => s.maxStage,
-    rewardDia: 6000,
+    rewardDia: 1200,
     rewardGold: 15000,
   },
   {
     title: '일일 추경 보급 1회 받기',
     target: 1,
     progress: (s) => s.specialFundClicks,
-    rewardDia: 5000,
+    rewardDia: 1000,
     rewardGold: 20000,
   },
   {
     title: '소환 레벨 Lv.8(신화 해금) 도달',
     target: 8,
     progress: (s) => s.summonLevel,
-    rewardDia: 20000,
+    rewardDia: 3500,
     rewardGold: 50000,
   },
   {
     title: '소환 레벨 Lv.12(초월 4인방 해금) 도달',
     target: 12,
     progress: (s) => s.summonLevel,
-    rewardDia: 35000,
+    rewardDia: 6000,
     rewardGold: 100000,
   },
   {
     title: '본회의장 무한의 탑 5층 도달',
     target: 5,
     progress: (s) => s.towerFloor,
-    rewardDia: 30000,
+    rewardDia: 3000,
     rewardGold: 150000,
   },
   {
     title: '스테이지 15 돌파하기',
     target: 15,
     progress: (s) => s.maxStage,
-    rewardDia: 45000,
+    rewardDia: 4000,
     rewardGold: 300000,
   },
   {
     title: '잠재력 리롤 1회 실시',
     target: 1,
     progress: (s) => s.stats.rerolls,
-    rewardDia: 20000,
+    rewardDia: 2500,
     rewardGold: 200000,
     rewardDice: 3,
   },
@@ -444,7 +467,7 @@ export const GUIDE_QUESTS: GuideQuest[] = [
     title: '당헌 특성 1포인트 투자',
     target: 1,
     progress: (s) => traitSpent(s.traits),
-    rewardDia: 20000,
+    rewardDia: 2500,
     rewardGold: 250000,
     rewardDice: 3,
   },
@@ -452,7 +475,7 @@ export const GUIDE_QUESTS: GuideQuest[] = [
     title: '여의도 회식 1회 열기',
     target: 1,
     progress: (s) => s.stats.dishes,
-    rewardDia: 30000,
+    rewardDia: 3000,
     rewardGold: 400000,
     rewardDice: 5,
   },
@@ -460,7 +483,7 @@ export const GUIDE_QUESTS: GuideQuest[] = [
     title: '월드보스 1회 도전하기',
     target: 1,
     progress: (s) => s.stats.worldBoss,
-    rewardDia: 40000,
+    rewardDia: 4500,
     rewardGold: 600000,
     rewardDice: 5,
   },
@@ -472,6 +495,7 @@ export interface ComputedBonuses {
   dishBonuses: DishBonuses;
   bondBonuses: Required<BondStatBonus>;
   townBonuses: TownAccountBonuses;
+  weeklyAgenda: WeeklyAgendaBuff;
   formationMap: Record<string, FormationCoord>;
   deckGearGoldPct: number;
   codexAtkPct: number;
@@ -524,7 +548,7 @@ export interface GameContextValue {
   ascendAllHeroes: () => number;
   toggleDeckHero: (heroId: string) => void;
   autoBuildBestDeck: () => void;
-  summonHeroes: (count: 10 | 30) => SummonPullResult[] | null;
+  summonHeroes: (count: 10 | 30, useWeeklyPickup?: boolean) => SummonPullResult[] | null;
   summonRelics: (count: 10) => SummonPullResult[] | null;
   claimSpecialActivityFund: () => void;
   toggleVipPass: () => void;
@@ -578,6 +602,10 @@ export interface GameContextValue {
   assignTownWorker: (buildingId: TownBuildingId, heroId: string | null) => void;
   buyTownDeco: (decoId: TownDecoId) => boolean;
   togglePlaceTownDeco: (decoId: TownDecoId) => void;
+  unlockGoldenSeasonPass: () => boolean;
+  claimSeasonPassTier: (tier: number, track: 'FREE' | 'GOLDEN') => RewardBundle | null;
+  claimAllSeasonPass: () => RewardBundle | null;
+  claimPartyCoopMilestone: (tier: number) => RewardBundle | null;
   skipFtue: () => void;
   abandonBattle: () => void;
   refreshRankings: () => Promise<void>;
@@ -719,6 +747,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const formationMap = normalizeFormation(state.deck, state.formation, resolveHeroRole);
     const deckGearGoldPct = computeDeckGearGoldPct(state.deck, state.gearInventory);
     const townBonuses = computeTownBonuses(state.town);
+    const weeklyAgenda = getWeeklyPickupBanner().agenda;
 
     // 정계 인맥 도감 (Collection Codex permanent stats from ALL owned heroes)
     let codexAtkPct = 0;
@@ -786,10 +815,15 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       relicGoldPct +
       bondBonuses.goldPct +
       townBonuses.goldPct +
+      weeklyAgenda.goldPct +
       deckGearGoldPct +
       (state.vipPassActive ? 50 : 0);
     const rawExpBonusPct =
-      relicExpPct + bondBonuses.expPct + townBonuses.expPct + (state.vipPassActive ? 50 : 0);
+      relicExpPct +
+      bondBonuses.expPct +
+      townBonuses.expPct +
+      weeklyAgenda.expPct +
+      (state.vipPassActive ? 50 : 0);
 
     const autoHuntEconMult = hasAutoHuntPkg ? 1.5 : 1;
     const baseGoldMult =
@@ -806,8 +840,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // v1.4.0: Exponential tier jump every 25 levels from Lv.100+ (atk x4.55, hp x1.90) keeps pace past Stage 1,500+
     const upgAtkMult = getUpgradeAtkMultiplier(state.upgrades.atk);
     const upgHpMult = getUpgradeHpMultiplier(state.upgrades.hp);
-    const addAtkPct = codexAtkPct + relicAtkPct + synergies.atkPct + bondBonuses.atkPct + townBonuses.atkPct;
-    const addHpPct = codexHpPct + relicHpPct + synergies.hpPct + bondBonuses.hpPct + townBonuses.hpPct;
+    const addAtkPct =
+      codexAtkPct + relicAtkPct + synergies.atkPct + bondBonuses.atkPct + townBonuses.atkPct + weeklyAgenda.atkPct;
+    const addHpPct =
+      codexHpPct + relicHpPct + synergies.hpPct + bondBonuses.hpPct + townBonuses.hpPct + weeklyAgenda.hpPct;
 
     const globalAtkMult =
       upgAtkMult *
@@ -880,6 +916,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         relicCritDmg +
         bondBonuses.critDmgPct +
         townBonuses.critDmgPct +
+        weeklyAgenda.critDmgPct +
         traitBonuses.critDmgPct +
         dishBonuses.critDmgPct +
         P.critDmgPct +
@@ -900,6 +937,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           (synergies.skillDmgPct +
             relicSkillDmgPct +
             bondBonuses.skillDmgPct +
+            weeklyAgenda.skillDmgPct +
             P.skillDmgPct +
             G.skillDmgPct +
             (F?.skillDmgPct || 0)) /
@@ -968,6 +1006,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       dishBonuses,
       bondBonuses,
       townBonuses,
+      weeklyAgenda,
       formationMap,
       deckGearGoldPct,
       codexAtkPct,
@@ -1251,7 +1290,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 id: `ftue_${ftueNotice.stage}`,
                 title: ftueNotice.title,
                 subtitle: ftueNotice.subtitle,
-                rewardText: ftueNotice.stage === 5 ? '특활비 +3,000 · 주사위 +3' : undefined,
+                rewardText: ftueNotice.stage === 5 ? '특활비 +1,500 · 주사위 +3' : undefined,
               });
             }
 
@@ -1299,12 +1338,14 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
 
           const ftueFinishDia =
-            !prev.ftueSkipped && prevMax < 5 && nextMax >= 5 ? 3000 : 0;
+            !prev.ftueSkipped && prevMax < 5 && nextMax >= 5 ? 1500 : 0;
           const stageClearDia =
-            600 +
-            Math.min(4400, clearedStage * 100) +
-            (nextMax > prevMax ? 900 + Math.min(2600, clearedStage * 80) : 0) +
+            120 +
+            Math.min(380, clearedStage * 12) +
+            (nextMax > prevMax ? 200 + Math.min(600, clearedStage * 20) : 0) +
             ftueFinishDia;
+          const prevSp = normalizeSeasonPass(prev.seasonPass);
+          const spXpGain = nextMax > prevMax ? 25 : 10;
 
           return {
             ...prev,
@@ -1316,6 +1357,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             partyPointsEarned: prev.partyPointsEarned + bonusPartyPoints,
             ingredients: nextIngredients,
             unlockedMilestones: Array.from(milestones),
+            seasonPass: { ...prevSp, xp: prevSp.xp + spXpGain },
           };
         });
 
@@ -1930,14 +1972,15 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [showToast]);
 
   const summonHeroes = useCallback(
-    (count: 10 | 30): SummonPullResult[] | null => {
+    (count: 10 | 30, useWeeklyPickup = false): SummonPullResult[] | null => {
       const cost = count === 10 ? 1000 : 2700;
       const cur = stateRef.current;
       if (cur.diamonds < cost) {
-        showToast('특활비가 부족합니다. 긴급 추경으로 보충하세요.');
+        showToast('특활비가 부족합니다. 일일 던전이나 추경으로 보충하세요.');
         return null;
       }
 
+      const weeklyBanner = useWeeklyPickup ? getWeeklyPickupBanner() : null;
       const results: SummonPullResult[] = [];
       const byRarity = new Map<string, typeof CHARACTERS>();
       for (const c of CHARACTERS) {
@@ -1950,16 +1993,29 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nextOwned = { ...cur.ownedHeroes };
       const nextDeck = [...cur.deck];
       let tempTotal = cur.totalSummons;
+      let tempPity = cur.pickupPity || 0;
 
       for (let i = 0; i < count; i++) {
         const { level: curLv } = calculateSummonLevel(tempTotal);
-        let rarity = rollRarity(curLv);
-        let pool = byRarity.get(rarity);
-        if (!pool || pool.length === 0) {
-          pool = CHARACTERS;
-          rarity = 'NORMAL';
+        let picked: CharacterDef;
+        if (weeklyBanner) {
+          tempPity += 1;
+          if (tempPity >= PICKUP_PITY_MAX) {
+            tempPity = 0;
+            picked = resolvePickupPityHero(curLv, weeklyBanner);
+          } else {
+            const rarity = rollRarity(curLv);
+            picked = pickHeroForPickupBanner(rarity, weeklyBanner);
+          }
+        } else {
+          let rarity = rollRarity(curLv);
+          let pool = byRarity.get(rarity);
+          if (!pool || pool.length === 0) {
+            pool = CHARACTERS;
+            rarity = 'NORMAL';
+          }
+          picked = pool[Math.floor(Math.random() * pool.length)];
         }
-        const picked = pool[Math.floor(Math.random() * pool.length)];
         const existed = Boolean(nextOwned[picked.id]);
         if (!existed) {
           nextOwned[picked.id] = { id: picked.id, level: 1, stars: 0, copies: 0 };
@@ -2007,26 +2063,31 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      setState((prev) => ({
-        ...prev,
-        diamonds: prev.diamonds - cost,
-        totalSummons: tempTotal,
-        summonLevel: prog.level,
-        summonExp: prog.currentExp,
-        ownedHeroes: nextOwned,
-        deck: nextDeck,
-        daily: {
-          ...prev.daily,
-          counters: {
-            ...prev.daily.counters,
-            summons: prev.daily.counters.summons + count,
+      setState((prev) => {
+        const sp = normalizeSeasonPass(prev.seasonPass);
+        return {
+          ...prev,
+          diamonds: prev.diamonds - cost,
+          totalSummons: tempTotal,
+          pickupPity: useWeeklyPickup ? tempPity : prev.pickupPity || 0,
+          summonLevel: prog.level,
+          summonExp: prog.currentExp,
+          ownedHeroes: nextOwned,
+          deck: nextDeck,
+          seasonPass: { ...sp, xp: sp.xp + (count === 30 ? 35 : 15) },
+          daily: {
+            ...prev.daily,
+            counters: {
+              ...prev.daily.counters,
+              summons: prev.daily.counters.summons + count,
+            },
           },
-        },
-        stats: {
-          ...prev.stats,
-          summons: prev.stats.summons + count,
-        },
-      }));
+          stats: {
+            ...prev.stats,
+            summons: prev.stats.summons + count,
+          },
+        };
+      });
 
       return results;
     },
@@ -3336,6 +3397,162 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     showToast('튜토리얼을 건너뛰고 모든 메뉴를 즉시 개방했습니다.');
   }, [showToast]);
 
+  // ==================== v1.7 30-Day Monthly Season Pass & Friend Party Co-op Actions ====================
+  const unlockGoldenSeasonPass = useCallback((): boolean => {
+    const cur = stateRef.current;
+    const sp = normalizeSeasonPass(cur.seasonPass);
+    if (sp.goldenUnlocked) {
+      showToast('이미 이번 달 골든 본회의 패스를 보유 중입니다.');
+      return false;
+    }
+    if ((cur.cashWon || 0) < SEASON_PASS_GOLDEN_PRICE_WON) {
+      showToast(`후원금 캐시가 부족합니다. (필요: ₩${SEASON_PASS_GOLDEN_PRICE_WON.toLocaleString()})`);
+      return false;
+    }
+    setState((prev) => {
+      const nextSp = normalizeSeasonPass(prev.seasonPass);
+      if (nextSp.goldenUnlocked || (prev.cashWon || 0) < SEASON_PASS_GOLDEN_PRICE_WON) return prev;
+      return {
+        ...prev,
+        cashWon: (prev.cashWon || 0) - SEASON_PASS_GOLDEN_PRICE_WON,
+        seasonPass: { ...nextSp, goldenUnlocked: true, xp: nextSp.xp + 200 },
+      };
+    });
+    sound.playSummonFanfare(true, true);
+    voice.playUnlock();
+    vibrate([25, 35, 50]);
+    showToast('골든 본회의 시즌 패스 해금! (+1티어 보너스 XP 지급)');
+    return true;
+  }, [showToast]);
+
+  const claimSeasonPassTier = useCallback(
+    (tier: number, track: 'FREE' | 'GOLDEN'): RewardBundle | null => {
+      const cur = stateRef.current;
+      const sp = normalizeSeasonPass(cur.seasonPass);
+      const unlockedTier = getSeasonPassTier(sp.xp);
+      if (tier < 1 || tier > unlockedTier) return null;
+      if (track === 'GOLDEN' && !sp.goldenUnlocked) {
+        showToast('골든 본회의 패스를 먼저 해금하세요.');
+        return null;
+      }
+      const already =
+        track === 'FREE' ? sp.claimedFree.includes(tier) : sp.claimedGolden.includes(tier);
+      if (already) return null;
+
+      const def = SEASON_PASS_TIERS[tier - 1];
+      if (!def) return null;
+      const reward =
+        track === 'FREE' ? def.buildFreeReward(cur.maxStage) : def.buildGoldenReward(cur.maxStage);
+
+      setState((prev) => {
+        const curSp = normalizeSeasonPass(prev.seasonPass);
+        const list = track === 'FREE' ? curSp.claimedFree : curSp.claimedGolden;
+        if (list.includes(tier)) return prev;
+        const { nextState } = applyRewardBundle(prev, reward);
+        return {
+          ...nextState,
+          seasonPass: {
+            ...curSp,
+            claimedFree: track === 'FREE' ? [...curSp.claimedFree, tier] : curSp.claimedFree,
+            claimedGolden: track === 'GOLDEN' ? [...curSp.claimedGolden, tier] : curSp.claimedGolden,
+          },
+        };
+      });
+
+      sound.playSummonFanfare(Boolean(def.isMilestone), tier === 30);
+      vibrate(def.isMilestone ? [20, 30, 45] : 12);
+      showToast(`시즌 패스 ${tier}티어(${track === 'FREE' ? '일반' : '골든'}) 수령: ${formatRewardSummary(reward)}`);
+      return reward;
+    },
+    [showToast]
+  );
+
+  const claimAllSeasonPass = useCallback((): RewardBundle | null => {
+    const cur = stateRef.current;
+    const sp = normalizeSeasonPass(cur.seasonPass);
+    const unlockedTier = getSeasonPassTier(sp.xp);
+    const bundles: RewardBundle[] = [];
+    const addFree: number[] = [];
+    const addGolden: number[] = [];
+
+    for (let t = 1; t <= unlockedTier; t++) {
+      const def = SEASON_PASS_TIERS[t - 1];
+      if (!def) continue;
+      if (!sp.claimedFree.includes(t)) {
+        bundles.push(def.buildFreeReward(cur.maxStage));
+        addFree.push(t);
+      }
+      if (sp.goldenUnlocked && !sp.claimedGolden.includes(t)) {
+        bundles.push(def.buildGoldenReward(cur.maxStage));
+        addGolden.push(t);
+      }
+    }
+    if (bundles.length === 0) {
+      showToast('수령할 수 있는 시즌 패스 보상이 없습니다.');
+      return null;
+    }
+    const merged = mergeRewardBundles(bundles);
+    setState((prev) => {
+      const curSp = normalizeSeasonPass(prev.seasonPass);
+      const { nextState } = applyRewardBundle(prev, merged);
+      return {
+        ...nextState,
+        seasonPass: {
+          ...curSp,
+          claimedFree: Array.from(new Set([...curSp.claimedFree, ...addFree])),
+          claimedGolden: Array.from(new Set([...curSp.claimedGolden, ...addGolden])),
+        },
+      };
+    });
+    sound.playSummonFanfare(true, addFree.includes(30) || addGolden.includes(30));
+    voice.playHarvest();
+    vibrate([20, 30, 45]);
+    showToast(`시즌 패스 ${bundles.length}개 일괄 수령: ${formatRewardSummary(merged)}`);
+    return merged;
+  }, [showToast]);
+
+  const claimPartyCoopMilestone = useCallback(
+    (tier: number): RewardBundle | null => {
+      const cur = stateRef.current;
+      const coop = normalizePartyCoop(cur.partyCoop);
+      const evalRes = evaluatePartyCoop(
+        rankings,
+        {
+          nickname: cur.nickname,
+          maxStage: cur.maxStage,
+          combatPower: bonusesRef.current.combatPower,
+          wbBest: cur.worldBoss.bestDamage,
+        },
+        coop
+      );
+      const entry = evalRes.tiers.find((t) => t.def.tier === tier);
+      if (!entry || !entry.unlocked || entry.claimed) return null;
+
+      const def = PARTY_COOP_MILESTONES.find((m) => m.tier === tier);
+      if (!def) return null;
+      const reward = def.buildReward(cur.maxStage);
+
+      setState((prev) => {
+        const c = normalizePartyCoop(prev.partyCoop);
+        if (c.claimedTiers.includes(tier)) return prev;
+        const sp = normalizeSeasonPass(prev.seasonPass);
+        const { nextState } = applyRewardBundle(prev, reward);
+        return {
+          ...nextState,
+          partyCoop: { ...c, claimedTiers: [...c.claimedTiers, tier] },
+          seasonPass: { ...sp, xp: sp.xp + 60 },
+        };
+      });
+
+      sound.playSummonFanfare(true, tier >= 4);
+      voice.playVictory();
+      vibrate([20, 30, 50]);
+      showToast(`친구 정당 협동 ${tier}단계 보상 수령! ${formatRewardSummary(reward)}`);
+      return reward;
+    },
+    [rankings, showToast]
+  );
+
   // ==================== v1.0 Potential Actions (§2.1) ====================
   const rerollPotential = useCallback(
     (heroId: string) => {
@@ -4226,6 +4443,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         assignTownWorker,
         buyTownDeco,
         togglePlaceTownDeco,
+        unlockGoldenSeasonPass,
+        claimSeasonPassTier,
+        claimAllSeasonPass,
+        claimPartyCoopMilestone,
         skipFtue,
         abandonBattle,
         refreshRankings,

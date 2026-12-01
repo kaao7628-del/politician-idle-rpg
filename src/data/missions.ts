@@ -17,7 +17,7 @@ export const DAILY_MISSIONS: DailyMissionDef[] = [
     target: 300,
     navTarget: 'BATTLE',
     progress: (s) => s.daily.counters.kills,
-    reward: () => ({ dia: 3000, dice: 1 }),
+    reward: () => ({ dia: 1000, dice: 1 }),
   },
   {
     id: 'd_upgrade',
@@ -74,16 +74,16 @@ export const DAILY_MISSIONS: DailyMissionDef[] = [
 export const DAILY_ALL_CLEAR_REWARD: RewardBundle = {
   dice: 3,
   ingredients: { hanwoo: 1 },
-  dia: 10000,
+  dia: 2500,
 };
 
 export const ATTENDANCE_REWARD_CONFIG = {
-  day1Dia: 5000,
+  day1Dia: 2000,
   day2Dice: 3,
   day3Ingredients: { soju: 3, pork: 3, kimbap: 3 },
   day4Dice: 5,
   day5GoldStageMult: 600,
-  day5Dia: 20000,
+  day5Dia: 6000,
   day6Hanwoo: 2,
   day6Dice: 5,
   day7SejongCopies: 1,
@@ -110,7 +110,7 @@ export const ATTENDANCE_DAYS: AttendanceDayDef[] = [
   {
     day: 5,
     label: '5일차',
-    previewText: () => `세비 대량 · 특활비 ${(ATTENDANCE_REWARD_CONFIG.day5Dia / 10000).toFixed(0)}만`,
+    previewText: () => `세비 대량 · 특활비 ${ATTENDANCE_REWARD_CONFIG.day5Dia.toLocaleString()}`,
   },
   {
     day: 6,
@@ -156,7 +156,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     desc: '최고 스테이지 돌파',
     targets: [10, 25, 50, 100, 200],
     progress: (s) => s.maxStage,
-    reward: (step) => ({ partyPoints: 3, dia: 20000 * step }),
+    reward: (step) => ({ partyPoints: 3, dia: 3000 * step }),
     titleGrant: { step: 5, title: '여의도 터줏대감' },
   },
   {

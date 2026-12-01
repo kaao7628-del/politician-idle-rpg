@@ -70,6 +70,9 @@ const DishSheet = React.lazy(() =>
 const MissionSheet = React.lazy(() =>
   import('./components/systems/MissionSheet').then((m) => ({ default: m.MissionSheet }))
 );
+const SeasonPassSheet = React.lazy(() =>
+  import('./components/systems/SeasonPassSheet').then((m) => ({ default: m.SeasonPassSheet }))
+);
 
 const DrawerLoader: React.FC = () => (
   <div className="h-full grid place-items-center text-cap text-tx-lo animate-pulse">
@@ -221,6 +224,7 @@ const GameShell: React.FC = () => {
   const [dishOpen, setDishOpen] = useState(false);
   const [missionOpen, setMissionOpen] = useState(false);
   const [attendanceOpen, setAttendanceOpen] = useState(false);
+  const [seasonPassOpen, setSeasonPassOpen] = useState(false);
   const [patchSheetOpen, setPatchSheetOpen] = useState(false);
 
   const [summonModalData, setSummonModalData] = useState<{
@@ -454,6 +458,7 @@ const GameShell: React.FC = () => {
           />
           <SideRailLeft
             compact={activeTab !== null}
+            onOpenSeasonPass={() => setSeasonPassOpen(true)}
             onOpenMissions={() => setMissionOpen(true)}
             onOpenAttendance={() => setAttendanceOpen(true)}
             onOpenDispatch={() => navigateTo('ADVENTURE:dispatch')}
@@ -549,6 +554,12 @@ const GameShell: React.FC = () => {
             <AttendanceSheet
               open={attendanceOpen}
               onClose={() => setAttendanceOpen(false)}
+            />
+          )}
+          {seasonPassOpen && (
+            <SeasonPassSheet
+              open={seasonPassOpen}
+              onClose={() => setSeasonPassOpen(false)}
             />
           )}
           {settingsOpen && (

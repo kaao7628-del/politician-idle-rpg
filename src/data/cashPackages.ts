@@ -7,7 +7,7 @@ export const DAILY_CASH_STIPEND_WON = 150_000;
 export const DAILY_SPECIAL_FUND_LIMIT = 3;
 
 export function getDailySpecialFundAmount(maxStage: number): number {
-  return 3_000 + Math.max(0, maxStage - 1) * 450;
+  return 600 + Math.min(900, Math.max(0, maxStage - 1) * 30);
 }
 
 /** 1~5 노란별 -> 6~10 붉은별 -> 11~15 달(🌙) 등급 각성 */
@@ -77,11 +77,11 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     priceWon: 19_000,
     limitType: 'PERMANENT',
     maxPurchases: 1,
-    grantDia: 5_000,
+    grantDia: 1_500,
     perks: [
       '전투 3배속 영구 해금 & 자동 FEVER 발동',
       '세비 · 지지율 획득량 영구 +50%',
-      '구매 즉시 특활비 +5,000 지급',
+      '구매 즉시 특활비 +1,500 지급',
     ],
   },
   {
@@ -93,12 +93,12 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     priceWon: 29_000,
     limitType: 'PERMANENT',
     maxPurchases: 1,
-    grantDia: 8_000,
+    grantDia: 2_000,
     perks: [
       '오프라인 방치 최대 시간 +12시간 (최대 24시간)',
       '전투 및 방치 세비 · 지지율 획득 ×1.5배 증폭',
       '아군 전원 궁극기 쿨타임 영구 -10%',
-      '구매 즉시 특활비 +8,000 지급',
+      '구매 즉시 특활비 +2,000 지급',
     ],
   },
   {
@@ -111,11 +111,11 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     limitType: 'PERMANENT',
     maxPurchases: 1,
     unlockReq: { minMaxStage: 5 },
-    grantDia: 12_000,
+    grantDia: 3_000,
     perks: [
       '아군 전원 최종 피해량 영구 ×1.2배 (+20%)',
       '아군 전원 공격 속도 영구 +15%',
-      '구매 즉시 특활비 +12,000 지급',
+      '구매 즉시 특활비 +3,000 지급',
     ],
   },
   {
@@ -128,11 +128,11 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     limitType: 'PERMANENT',
     maxPurchases: 1,
     unlockReq: { minMaxStage: 20 },
-    grantDia: 28_000,
+    grantDia: 6_000,
     perks: [
       '아군 전원 최종 피해량 영구 ×2.0배 (+100%)',
       '보스 · 월드보스 대상 추가 피해 +35%',
-      '구매 즉시 특활비 +28,000 지급',
+      '구매 즉시 특활비 +6,000 지급',
     ],
   },
   {
@@ -143,11 +143,11 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     tone: 'gold',
     priceWon: 33_000,
     limitType: 'MONTHLY',
-    grantDia: 10_000,
-    grantDice: 12,
+    grantDia: 2_500,
+    grantDice: 6,
     perks: [
-      '구매 즉시 특활비 +10,000 · 주사위 +12 지급',
-      '30일간 매일 접속 시 특활비 +6,000 · 주사위 +5 자동 지급',
+      '구매 즉시 특활비 +2,500 · 주사위 +6 지급',
+      '30일간 매일 접속 시 특활비 +1,500 · 주사위 +3 자동 지급',
     ],
   },
   {
@@ -156,52 +156,53 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     subtitle: '소환 Lv.8 & 스테이지 15 해금 · 신화 16인 확정 영입',
     badgeText: '계정 3회',
     tone: 'gold',
-    priceWon: 129_000,
+    priceWon: 180_000,
     limitType: 'ACCOUNT',
     maxPurchases: 3,
     unlockReq: { minSummonLevel: 8, minMaxStage: 15 },
-    grantDia: 25_000,
-    grantDice: 25,
+    grantDia: 5_000,
+    grantDice: 10,
     grantIngredients: { hanwoo: 2 },
     guaranteedRarity: 'MYTHIC',
     perks: [
       '신화 등급 정치인 1명 즉시 확정 영입 (소환 Lv.8 천장 준수)',
-      '특활비 +25,000 · 여론조사 주사위 +25',
+      '특활비 +5,000 · 여론조사 주사위 +10',
       '특등급 한우 회식 재료 +2개',
     ],
   },
   {
     id: 'pkg_transcendent_emperor',
     name: '여의도 초월 황제 트럭 패키지',
-    subtitle: '3일 후원금 적금 목표! 소환 Lv.12 & 스테이지 35 해금 · 초월 4인방 확정',
+    subtitle: '6일 후원금 적금 목표! 소환 Lv.12 & 스테이지 35 해금 · 초월 4인방 확정',
     badgeText: '일일 1회',
     tone: 'danger',
-    priceWon: 450_000,
+    priceWon: 900_000,
     limitType: 'DAILY',
     maxPurchases: 1,
     unlockReq: { minSummonLevel: 12, minMaxStage: 35 },
-    grantDia: 60_000,
-    grantDice: 60,
+    grantDia: 12_000,
+    grantDice: 20,
     grantPartyPoints: 3,
     grantIngredients: { hanwoo: 3 },
     guaranteedRarity: 'TRANSCENDENT',
     perks: [
       '초월 등급(세종·박정희·노무현·이순신) 1명 확정 강림!',
-      '특활비 +60,000 · 여론조사 주사위 +60',
+      '특활비 +12,000 · 여론조사 주사위 +20',
       '당헌 포인트 +3 · 특등급 한우 +3개',
     ],
   },
   {
     id: 'pkg_dia_pouch',
-    name: '긴급 특활비 충전 서류가방',
-    subtitle: '남은 일일 후원금(₩150,000)으로 언제든 즉시 교환',
-    badgeText: '상시 구매',
+    name: '일일 특활비 충전 서류가방',
+    subtitle: '일일 후원금으로 매일 1회 알뜰 교환 (인플레 방지 1일 1회 제한)',
+    badgeText: '일일 1회',
     tone: 'gold',
     priceWon: 30_000,
-    limitType: 'UNLIMITED',
-    grantDia: 12_000,
-    grantDice: 8,
-    perks: ['특활비 +12,000 · 여론조사 주사위 +8 즉시 지급'],
+    limitType: 'DAILY',
+    maxPurchases: 1,
+    grantDia: 2_500,
+    grantDice: 4,
+    perks: ['특활비 +2,500 · 여론조사 주사위 +4 즉시 지급 (일일 1회)'],
   },
 ];
 

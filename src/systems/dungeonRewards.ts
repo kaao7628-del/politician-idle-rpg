@@ -16,8 +16,8 @@ export const DUNGEON_EXTRA_DAILY_LIMIT: Record<DungeonKind, number> = {
 };
 
 export const DUNGEON_EXTRA_DIA_COST: Record<DungeonKind, number> = {
-  gold: 5000,
-  exp: 5000,
+  gold: 1500,
+  exp: 1500,
   raid: 0,
 };
 
@@ -69,20 +69,20 @@ export function computeDungeonBaseRewards(
     return {
       goldReward: Math.floor(base.goldReward * 95 * (1 + goldBonusPct / 100)),
       expReward: 0,
-      diaReward: 3000,
+      diaReward: 600,
     };
   }
   if (kind === 'exp') {
     return {
       goldReward: 0,
       expReward: Math.floor(base.expReward * 110 * (1 + expBonusPct / 100)),
-      diaReward: 3000,
+      diaReward: 600,
     };
   }
   return {
     goldReward: Math.floor(base.goldReward * 65),
     expReward: Math.floor(base.expReward * 65),
-    diaReward: 12000,
+    diaReward: 2400,
   };
 }
 

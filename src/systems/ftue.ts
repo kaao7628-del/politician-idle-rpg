@@ -167,7 +167,7 @@ export function getFtueUnlockNoticeForStage(prevMax: number, nextMax: number): F
     return {
       stage: 5,
       title: '모험 전면 해금 · 입문 완료!',
-      subtitle: '일일 던전·무한의 탑·10v10 결투장 개방! 완료 보너스 특활비 +3,000 지급!',
+      subtitle: '일일 던전·무한의 탑·10v10 결투장 개방! 완료 보너스 특활비 +1,500 지급!',
     };
   }
   return null;

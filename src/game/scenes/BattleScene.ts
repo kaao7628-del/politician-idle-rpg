@@ -2248,7 +2248,7 @@ export class BattleScene extends Phaser.Scene {
       } else if (this.mode === 'TOWER') {
         goldReward = Math.floor(base.goldReward * 50);
         expReward = Math.floor(base.expReward * 50);
-        diaReward = 8000;
+        diaReward = this.syncState.towerFloor % 5 === 0 ? 2500 : 1200;
       } else if (this.mode === 'PVP_ARENA') {
         goldReward = Math.floor(base.goldReward * PVP_WIN_GOLD_MULT);
         diaReward = PVP_WIN_DIA_REWARD;

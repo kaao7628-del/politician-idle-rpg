@@ -1,0 +1,335 @@
+/**
+ * Mobile Web Game Automated 10x-Speedhack QA Suite (Playwright, 390x844 & 360x740, hasTouch: true)
+ * Usage: npm run test:qa (builds or previews dist/ on temp port 4176, ALWAYS tears down server!)
+ */
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+const PORT = 4176;
+const BASE_URL = `http://127.0.0.1:${PORT}`;
+
+function loadPlaywright() {
+  const candidates = [
+    path.join(ROOT, 'package.json'),
+    'D:/박기범/TelegramAgent/package.json',
+  ];
+  for (const pkg of candidates) {
+    if (!fs.existsSync(pkg)) continue;
+    const req = createRequire(pkg);
+    for (const mod of ['playwright', 'playwright-core']) {
+      try {
+        return req(mod);
+      } catch {
+        // try next
+      }
+    }
+  }
+  throw new Error('Playwright not found. Install playwright or playwright-core.');
+}
+
+async function waitForServer(url, timeoutMs = 15000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      // retry
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`Preview server at ${url} did not start within ${timeoutMs}ms`);
+}
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(`QA ASSERT FAILED: ${msg}`);
+}
+
+async function checkLayoutIntegrity(page, viewportW, viewportH, label) {
+  const report = await page.evaluate(
+    ({ vw, vh }) => {
+      const overflowX = document.documentElement.scrollWidth > vw + 1;
+      const brokenImgs = [...document.querySelectorAll('img')]
+        .filter((img) => img.offsetParent !== null && (!img.complete || img.naturalWidth === 0))
+        .map((img) => img.getAttribute('src'));
+
+      // Check key HUD / SideRail / BottomNav bounding boxes
+      const nav = document.querySelector('nav[aria-label="주요 메뉴"]');
+      const leftRail = document.querySelector('aside[aria-label="일일 시스템 빠른 메뉴"]');
+      const rightRail = document.querySelector('aside[aria-label="보스 전투 제어"]');
+
+      const rectOf = (el) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, w: r.width, h: r.height };
+      };
+
+      const lr = rectOf(leftRail);
+      const rr = rectOf(rightRail);
+      let railOverlap = false;
+      if (lr && rr && lr.w > 0 && rr.w > 0) {
+        const xOverlap = lr.right > rr.x + 1 && rr.right > lr.x + 1;
+        const yOverlap = lr.bottom > rr.y + 1 && rr.bottom > lr.y + 1;
+        railOverlap = xOverlap && yOverlap;
+      }
+
+      const clippedButtons = [];
+      for (const container of [nav, leftRail, rightRail].filter(Boolean)) {
+        for (const btn of container.querySelectorAll('button')) {
+          const r = btn.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          if (r.x < -2 || r.right > vw + 2 || r.y < -2 || r.bottom > vh + 2) {
+            clippedButtons.push({
+              text: (btn.textContent || btn.getAttribute('aria-label') || '').trim().slice(0, 20),
+              rect: { x: Math.round(r.x), right: Math.round(r.right), bottom: Math.round(r.bottom) },
+            });
+          }
+        }
+      }
+
+      return { overflowX, brokenImgs, railOverlap, clippedButtons };
+    },
+    { vw: viewportW, vh: viewportH }
+  );
+
+  assert(!report.overflowX, `[${label}] Horizontal overflow detected at ${viewportW}x${viewportH}`);
+  assert(
+    report.brokenImgs.length === 0,
+    `[${label}] Broken images: ${report.brokenImgs.join(', ')}`
+  );
+  assert(!report.railOverlap, `[${label}] SideRailLeft & SideRailRight overlap at ${viewportW}x${viewportH}`);
+  assert(
+    report.clippedButtons.length === 0,
+    `[${label}] Clipped buttons: ${JSON.stringify(report.clippedButtons)}`
+  );
+}
+
+async function dismissBlockingPopups(page) {
+  for (let i = 0; i < 4; i++) {
+    const closeBtn = page
+      .locator(
+        'button:has-text("확인"), button:has-text("수령하기"), button:has-text("닫기"), button[aria-label="닫기"]'
+      )
+      .first();
+    if (await closeBtn.isVisible().catch(() => false)) {
+      await closeBtn.tap().catch(() => closeBtn.click());
+      await page.waitForTimeout(220);
+    } else {
+      break;
+    }
+  }
+}
+
+async function runSuite() {
+  const t0 = Date.now();
+  const pw = loadPlaywright();
+
+  assert(
+    fs.existsSync(path.join(ROOT, 'dist', 'index.html')),
+    'dist/index.html missing — run `npm run build` before `npm run test:qa`'
+  );
+
+  const viteBin = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
+  const server = spawn(process.execPath, [viteBin, 'preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
+    cwd: ROOT,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+
+  let browser;
+  const results = [];
+  const record = (name, detail) => {
+    results.push({ name, detail });
+    console.log(`  PASS  ${name} (${detail})`);
+  };
+
+  try {
+    await waitForServer(BASE_URL);
+
+    // Launch headless Chromium/Chrome cleanly
+    const launchOpts = {
+      headless: true,
+      args: [
+        '--use-gl=angle',
+        '--use-angle=swiftshader',
+        '--enable-unsafe-swiftshader',
+        '--no-sandbox',
+      ],
+    };
+    try {
+      browser = await pw.chromium.launch({ ...launchOpts, channel: 'chrome' });
+    } catch {
+      browser = await pw.chromium.launch(launchOpts);
+    }
+
+    // ==================== 1. PRIMARY MOBILE QA (390x844, hasTouch: true, ?qa=1 10x speed) ====================
+    const ctx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 2,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await ctx.newPage();
+
+    const consoleErrors = [];
+    const pageErrors = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => pageErrors.push(String(err)));
+
+    // Open game directly with ?qa=1 (10x speedhack) + invite code auto-unlock
+    await page.goto(`${BASE_URL}/?qa=1&code=yeouido777`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => Boolean(window.__GAME_STATE__?.qaSpeedActive), {
+      timeout: 15000,
+    });
+    await dismissBlockingPopups(page);
+
+    const startState = await page.evaluate(() => window.__GAME_STATE__);
+    assert(startState.qaSpeedActive === true, 'QA 10x speed mode did not activate');
+    assert(startState.cashWon === 150000, `Expected daily cashWon 150000, got ${startState.cashWon}`);
+    record('Boot & ?qa=1 Telemetry', `stage=${startState.stage}, cashWon=${startState.cashWon}, cp=${startState.combatPower}`);
+
+    // Wait for 10x speedhack to clear 3+ stages automatically!
+    await page.waitForFunction(
+      () => (window.__GAME_STATE__?.maxStage || 1) >= 4,
+      { timeout: 22000 }
+    );
+    const afterStages = await page.evaluate(() => window.__GAME_STATE__);
+    assert(afterStages.maxStage >= 4, `Expected maxStage >= 4, got ${afterStages.maxStage}`);
+    assert(afterStages.gold > startState.gold, 'Gold did not increase across 3+ cleared stages');
+    assert(afterStages.exp > startState.exp, 'EXP did not increase across 3+ cleared stages');
+    assert(afterStages.diamonds > startState.diamonds, 'Diamonds did not increase across stage clears');
+    assert(!afterStages.gameOver, 'Allies unexpectedly wiped on early stages');
+    record(
+      '10x Speedhack 3+ Stage Auto-Clear',
+      `St.1 -> St.${afterStages.maxStage} | gold=${afterStages.gold} exp=${afterStages.exp} dia=${afterStages.diamonds}`
+    );
+
+    await checkLayoutIntegrity(page, 390, 844, 'Battle Panoramic 390x844');
+
+    // Touch Test 1: 성장 › 강화 (spend gold -> ATK level & CP increase)
+    await page.locator('nav[aria-label="주요 메뉴"] button:has-text("성장")').tap();
+    await page.waitForTimeout(300);
+    await checkLayoutIntegrity(page, 390, 844, 'Upgrade Drawer 390x844');
+
+    const beforeUpg = await page.evaluate(() => window.__GAME_STATE__);
+    const atkCardBtn = page.locator('button[aria-label*="언변력"][aria-label*="강화"]').first();
+    await atkCardBtn.tap();
+    await page.waitForTimeout(250);
+    const afterUpg = await page.evaluate(() => window.__GAME_STATE__);
+    assert(
+      afterUpg.upgradesAtk > beforeUpg.upgradesAtk,
+      `ATK upgrade did not increment level (${beforeUpg.upgradesAtk} -> ${afterUpg.upgradesAtk}, gold=${beforeUpg.gold})`
+    );
+    assert(
+      afterUpg.combatPower > beforeUpg.combatPower,
+      `CP did not increase after ATK upgrade (${beforeUpg.combatPower} -> ${afterUpg.combatPower})`
+    );
+    record(
+      'Touch Upgrade & Currency Spend',
+      `atkLv ${beforeUpg.upgradesAtk}->${afterUpg.upgradesAtk}, cp ${beforeUpg.combatPower}->${afterUpg.combatPower}`
+    );
+
+    // Touch Test 2: 성장 › 광장 (tap wandering resident in Yeouido Plaza -> townTaps increments)
+    await page.locator('button[role="tab"]:has-text("광장")').tap();
+    await page.waitForTimeout(350);
+    await checkLayoutIntegrity(page, 390, 844, 'Yeouido Plaza 390x844');
+    const plazaHeroBtn = page.locator('button[aria-label*="터치하여 민심 소통"]').first();
+    assert(await plazaHeroBtn.isVisible(), 'Yeouido Plaza interactive hero button not visible');
+    const beforeTaps = (await page.evaluate(() => window.__GAME_STATE__)).townTaps;
+    await plazaHeroBtn.tap();
+    await page.waitForTimeout(250);
+    const afterTaps = (await page.evaluate(() => window.__GAME_STATE__)).townTaps;
+    assert(afterTaps > beforeTaps, `Plaza hero tap did not increment townTaps (${beforeTaps}->${afterTaps})`);
+    record('Yeouido Plaza Interactive Tap', `townTaps ${beforeTaps}->${afterTaps}`);
+
+    // Touch Test 3: 성장 › 인연 (layout + claim if starter bond unlocked)
+    await page.locator('button[role="tab"]:has-text("인연")').tap();
+    await page.waitForTimeout(300);
+    await checkLayoutIntegrity(page, 390, 844, 'Bonds Codex 390x844');
+    const claimBondBtn = page.locator('button:has-text("보상 수령")').first();
+    if (await claimBondBtn.isVisible().catch(() => false)) {
+      const beforeBond = await page.evaluate(() => window.__GAME_STATE__);
+      await claimBondBtn.tap();
+      await page.waitForTimeout(250);
+      const afterBond = await page.evaluate(() => window.__GAME_STATE__);
+      assert(afterBond.claimedBonds > beforeBond.claimedBonds, 'Bond claim did not register');
+      assert(afterBond.diamonds > beforeBond.diamonds, 'Bond claim did not grant diamonds');
+      record('Bond Story Claim', `claimedBonds ${beforeBond.claimedBonds}->${afterBond.claimedBonds}`);
+    } else {
+      record('Bonds Codex Layout (390x844)', 'clean render, 0 overflow');
+    }
+
+    // Touch Test 4: 편성 (3x3 Formation), 영웅 (Gear & Relics), 모험 (Dungeons & Tower), 소환·상점
+    for (const tabLabel of ['편성', '영웅', '모험', '소환·상점']) {
+      await page.locator(`nav[aria-label="주요 메뉴"] button:has-text("${tabLabel}")`).tap();
+      await page.waitForTimeout(280);
+      await checkLayoutIntegrity(page, 390, 844, `Tab ${tabLabel} 390x844`);
+    }
+    record('All 5 Bottom Tabs Touch & BoundingBox (390x844)', '0 overlaps, 0 clipping, 0 broken images');
+
+    // Touch Test 5: Enter Infinite Tower at 10x speed and verify clear!
+    await page.locator('nav[aria-label="주요 메뉴"] button:has-text("모험")').tap();
+    await page.waitForTimeout(250);
+    const beforeTower = (await page.evaluate(() => window.__GAME_STATE__)).towerFloor;
+    const towerBtn = page.locator('button:has-text("층 도전")').first();
+    await towerBtn.tap();
+    await page.waitForFunction(
+      (prevFloor) => (window.__GAME_STATE__?.towerFloor || 1) > prevFloor,
+      beforeTower,
+      { timeout: 15000 }
+    );
+    const afterTower = (await page.evaluate(() => window.__GAME_STATE__)).towerFloor;
+    record('10x Speed Infinite Tower Clear', `towerFloor ${beforeTower}->${afterTower}`);
+    await dismissBlockingPopups(page);
+
+    assert(consoleErrors.length === 0, `Console errors (390x844): ${consoleErrors.join(' | ')}`);
+    assert(pageErrors.length === 0, `Page errors (390x844): ${pageErrors.join(' | ')}`);
+    await ctx.close();
+
+    // ==================== 2. COMPACT ANDROID CHECK (360x740, hasTouch: true) ====================
+    const ctx360 = await browser.newContext({
+      viewport: { width: 360, height: 740 },
+      deviceScaleFactor: 2,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page360 = await ctx360.newPage();
+    const errs360 = [];
+    page360.on('console', (m) => {
+      if (m.type() === 'error') errs360.push(m.text());
+    });
+    page360.on('pageerror', (e) => errs360.push(String(e)));
+
+    await page360.goto(`${BASE_URL}/?qa=1&code=yeouido777`, { waitUntil: 'domcontentloaded' });
+    await page360.waitForFunction(() => Boolean(window.__GAME_STATE__?.qaSpeedActive), {
+      timeout: 15000,
+    });
+    await dismissBlockingPopups(page360);
+    await checkLayoutIntegrity(page360, 360, 740, 'Panoramic 360x740');
+
+    await page360.locator('nav[aria-label="주요 메뉴"] button:has-text("편성")').tap();
+    await page360.waitForTimeout(300);
+    await checkLayoutIntegrity(page360, 360, 740, 'Compact SideRail + Deck 360x740');
+    assert(errs360.length === 0, `Errors at 360x740: ${errs360.join(' | ')}`);
+    record('Compact Android Viewport (360x740)', '0 overlaps, 0 clipping, 0 console/page errors');
+    await ctx360.close();
+
+    const elapsedSec = ((Date.now() - t0) / 1000).toFixed(2);
+    console.log(`\n=== Mobile Playwright 10x QA PASSED (${results.length}/${results.length}) in ${elapsedSec}s ===`);
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    server.kill('SIGKILL');
+  }
+}
+
+runSuite().catch((err) => {
+  console.error('\nQA SUITE FAILED:', err);
+  process.exit(1);
+});

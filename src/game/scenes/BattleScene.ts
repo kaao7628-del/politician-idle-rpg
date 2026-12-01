@@ -33,6 +33,7 @@ import {
 } from '../../utils/sdRenderer';
 import { resolvePublicAsset } from '../../router';
 import { formatNum } from '../../utils/format';
+import { isQaMode, publishQaGameState, QA_SPEED_MULTIPLIER } from '../../utils/qaMode';
 import { sound } from '../../utils/sound';
 import {
   BattleMode,
@@ -718,7 +719,7 @@ export class BattleScene extends Phaser.Scene {
     sound.playSummonFanfare(true, true);
     this.cameras.main.shake(320, 0.012);
     this.cameras.main.flash(260, 255, 224, 110);
-    this.showCenterBanner('🔥 FEVER! 여의도 광폭화 발동!', '#fde047');
+    this.showCenterBanner('FEVER! 여의도 광폭화 발동!', '#fde047');
 
     // Burst golden rings on all allies!
     this.getAliveUnits('ALLY').forEach((a) => {
@@ -1866,7 +1867,7 @@ export class BattleScene extends Phaser.Scene {
     });
 
     this.cancelPendingModeReset();
-    this.modeResetTimer = this.time.delayedCall(1400, () => {
+    this.modeResetTimer = this.time.delayedCall(isQaMode() ? 180 : 1400, () => {
       this.modeResetTimer = null;
       this.mode = 'IDLE_STAGE';
       this.activeRival = null;
@@ -1879,16 +1880,20 @@ export class BattleScene extends Phaser.Scene {
   update(_time: number, deltaMs: number) {
     if (!this.texturesReady || !this.syncState) return;
 
-    // Micro hitstop for crunchy commercial game weight!
-    if (this.hitstopMs > 0) {
+    const qaActive = isQaMode();
+
+    // Micro hitstop for crunchy commercial game weight (bypassed in ?qa=1 10x speedhack mode)
+    if (!qaActive && this.hitstopMs > 0) {
       this.hitstopMs -= deltaMs;
       return;
     }
 
-    const speed = this.syncState.gameSpeed || 1;
+    const speed = qaActive ? QA_SPEED_MULTIPLIER : this.syncState.gameSpeed || 1;
     const feverTimeBoost = this.feverActiveSec > 0 ? 1.35 : 1.0;
-    const dt = Math.min(0.05, (deltaMs / 1000) * speed * feverTimeBoost);
-    const rawDt = Math.min(0.05, deltaMs / 1000);
+    const maxStepDt = qaActive ? 0.095 : 0.05;
+    const subSteps = qaActive ? 4 : 1;
+    const dt = Math.min(maxStepDt, ((deltaMs / 1000) * speed * feverTimeBoost) / subSteps);
+    const rawDt = Math.min(0.05, (deltaMs / 1000) * (qaActive ? 4 : 1));
 
     if (this.tapStrikeCooldown > 0) this.tapStrikeCooldown -= rawDt;
     if (this.cutInCooldown > 0) this.cutInCooldown -= rawDt;
@@ -1943,15 +1948,22 @@ export class BattleScene extends Phaser.Scene {
       }
     }
 
+    for (let step = 0; step < subSteps; step++) {
+      const stepAllies = this.getAliveUnits('ALLY');
+      const stepEnemies = this.getAliveUnits('ENEMY');
+      for (const u of this.units) {
+        if (u.dead) continue;
+        this.updateUnit(
+          u,
+          dt,
+          u.team === 'ALLY' ? stepEnemies : stepAllies,
+          u.team === 'ALLY' ? stepAllies : stepEnemies
+        );
+      }
+      this.units = this.units.filter((u) => !u.dead);
+    }
     const allies = this.getAliveUnits('ALLY');
     const enemies = this.getAliveUnits('ENEMY');
-
-    for (const u of this.units) {
-      if (u.dead) continue;
-      this.updateUnit(u, dt, u.team === 'ALLY' ? enemies : allies, u.team === 'ALLY' ? allies : enemies);
-    }
-
-    this.units = this.units.filter((u) => !u.dead);
 
     // 2.5D depth sorting by Y position
     for (const u of this.units) {
@@ -2180,7 +2192,7 @@ export class BattleScene extends Phaser.Scene {
           this.showCenterBanner(`🎉 스테이지 ${clearedStage} 돌파!`, '#fde047');
           EventBus.emit(EVT.STAGE_CLEARED, { clearedStage });
           this.cancelPendingModeReset();
-          this.modeResetTimer = this.time.delayedCall(900, () => {
+          this.modeResetTimer = this.time.delayedCall(isQaMode() ? 140 : 900, () => {
             this.modeResetTimer = null;
             this.isBossActive = false;
             this.waveKills = 0;
@@ -2241,12 +2253,12 @@ export class BattleScene extends Phaser.Scene {
         diaReward = PVP_WIN_DIA_REWARD;
       }
       this.showCenterBanner(
-        this.mode === 'PVP_ARENA' ? '🏆 결투장 승리! 원내대표 등극!' : '✨ 공략 대성공!',
+        this.mode === 'PVP_ARENA' ? '결투장 승리! 원내대표 등극!' : '공략 대성공!',
         '#4ade80'
       );
     } else {
       this.showCenterBanner(
-        this.mode === 'PVP_ARENA' ? '💀 결투장 패배... 재도전하라!' : '⏱️ 공략 실패! 강화 후 재도전',
+        this.mode === 'PVP_ARENA' ? '결투장 패배... 재도전하라!' : '공략 실패! 강화 후 재도전',
         '#f87171'
       );
     }
@@ -2266,7 +2278,7 @@ export class BattleScene extends Phaser.Scene {
     });
 
     this.cancelPendingModeReset();
-    this.modeResetTimer = this.time.delayedCall(1400, () => {
+    this.modeResetTimer = this.time.delayedCall(isQaMode() ? 180 : 1400, () => {
       this.modeResetTimer = null;
       this.mode = 'IDLE_STAGE';
       this.activeRival = null;
@@ -3290,6 +3302,14 @@ export class BattleScene extends Phaser.Scene {
 
     this.flashUnitOnHit(target);
 
+    // Tactile micro-knockback + impact squash-stretch on direct/gavel hits
+    if (!target.dead && !target.isWorldBoss && target.team === 'ENEMY') {
+      const knockPx = target.isBoss ? 2.5 : isCrit ? 6.5 : 4.0;
+      const arena = this.getArenaBounds();
+      target.container.x = Phaser.Math.Clamp(target.container.x + knockPx, arena.minX, arena.maxX);
+      target.sprite.setScale(target.baseScale * 1.15, target.baseScale * 0.85);
+    }
+
     if (
       target.team === 'ALLY' &&
       target.isHero &&
@@ -3394,6 +3414,21 @@ export class BattleScene extends Phaser.Scene {
 
     this.flashUnitOnHit(target);
 
+    // Tactile directional micro-knockback + impact squash-stretch on struck foes (clamped inside arena!)
+    if (!target.dead && !target.isWorldBoss && target.team === 'ENEMY') {
+      const knockDir = target.container.x >= attacker.container.x ? 1 : -1;
+      const knockPx = target.isBoss ? (isSkill ? 3.5 : 1.5) : isCrit ? 7.5 : 4.0;
+      const arena = this.getArenaBounds();
+      target.container.x = Phaser.Math.Clamp(
+        target.container.x + knockDir * knockPx,
+        arena.minX,
+        arena.maxX
+      );
+      if (isCrit || isSkill) {
+        target.sprite.setScale(target.baseScale * 1.15, target.baseScale * 0.85);
+      }
+    }
+
     if (
       target.team === 'ALLY' &&
       target.isHero &&
@@ -3426,10 +3461,10 @@ export class BattleScene extends Phaser.Scene {
       }
       sound.playHit(isCrit);
       if (isCrit && (isSkill || Math.random() < 0.35)) {
-        this.cameras.main.shake(85, 0.0045);
+        this.cameras.main.shake(90, 0.005);
       }
       if (isCrit && isSkill && target.isBoss) {
-        this.hitstopMs = 26; // Crunchy commercial micro-hitstop!
+        this.hitstopMs = 50; // Crisp 50ms commercial impact hitstop!
       }
     }
 
@@ -3544,7 +3579,7 @@ export class BattleScene extends Phaser.Scene {
       if (u.diaValue) {
         this.pendingRewardDia += u.diaValue;
         sound.playSummonFanfare(true, false);
-        this.showCenterBanner(`💰 특활비 트럭 잭팟! 💎+${u.diaValue.toLocaleString()}!`, '#fde047');
+        this.showCenterBanner(`특활비 트럭 잭팟! +${u.diaValue.toLocaleString()} 특활비`, '#fde047');
       }
 
       this.spawnCoinFountain(u.container.x, u.container.y, u.isBoss || u.isTruck ? 12 : 4);
@@ -3552,6 +3587,7 @@ export class BattleScene extends Phaser.Scene {
       if (u.isBoss) {
         this.hitstopMs = 55;
         this.cameras.main.shake(300, 0.012);
+        this.spawnRingVfx(u.container.x, u.container.y, 0xfde047);
       }
 
       if (this.mode === 'IDLE_STAGE' && !this.isBossActive && !u.isTruck) {
@@ -3842,6 +3878,27 @@ export class BattleScene extends Phaser.Scene {
       };
     });
 
+    const allyNonClones = allies.filter((a) => !a.isClone);
+    const enemyNonClones = enemies.filter((e) => !e.isClone);
+    const allyTotalHp = allyNonClones.reduce((s, a) => s + Math.max(0, a.hp), 0);
+    const allyTotalMax = Math.max(1, allyNonClones.reduce((s, a) => s + a.maxHp, 0));
+
+    if (isQaMode()) {
+      publishQaGameState({
+        battleMode: this.mode,
+        waveKills: this.waveKills,
+        waveRequired: this.waveRequired,
+        bossActive: this.isBossActive,
+        bossHpPct: bossHpPct ?? 0,
+        allyAlive: allyNonClones.length,
+        enemyAlive: enemyNonClones.length,
+        allyHpPct: Math.round((allyTotalHp / allyTotalMax) * 100),
+        combo: this.comboCount,
+        feverPct: Math.round(this.feverPct),
+        gameOver: allyNonClones.length === 0 && this.syncState.heroes.length > 0,
+      });
+    }
+
     EventBus.emit<BattleHudUpdate>(EVT.HUD_UPDATE, {
       mode: this.mode,
       stageNumber: this.mode === 'TOWER' ? this.activeTowerFloor : this.syncState.stage,
@@ -3852,8 +3909,8 @@ export class BattleScene extends Phaser.Scene {
       bossHpPct,
       timerSec: this.isBossActive ? Math.max(0, Math.ceil(this.modeTimerSec)) : undefined,
       rivalName: this.activeRival?.nickname,
-      allyAlive: allies.filter((a) => !a.isClone).length,
-      enemyAlive: enemies.filter((e) => !e.isClone).length,
+      allyAlive: allyNonClones.length,
+      enemyAlive: enemyNonClones.length,
       comboCount: this.comboCount,
       feverPct: this.feverPct,
       feverActiveSec: this.feverActiveSec,

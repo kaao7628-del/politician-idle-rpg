@@ -202,6 +202,7 @@ import {
   SummonPullResult,
   UnlockBannerNotice,
 } from '../types/game';
+import { isQaMode, publishQaGameState } from '../utils/qaMode';
 import { sound } from '../utils/sound';
 
 export {
@@ -3811,6 +3812,45 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const bumpSkinVersion = useCallback(() => {
     setSkinVersion((v) => v + 1);
   }, []);
+
+  useEffect(() => {
+    if (!isQaMode()) return;
+    publishQaGameState({
+      stage: state.stage,
+      maxStage: state.maxStage,
+      towerFloor: state.towerFloor,
+      gold: Math.floor(state.gold),
+      exp: Math.floor(state.exp),
+      diamonds: Math.floor(state.diamonds),
+      cashWon: Math.floor(state.cashWon),
+      combatPower: Math.floor(bonuses.combatPower),
+      deckCount: state.deck.length,
+      ownedHeroCount: Object.keys(state.ownedHeroes).length,
+      gearCount: (state.gearInventory || []).length,
+      claimedBonds: (state.claimedBonds || []).length,
+      townTaps: state.daily.townTaps || 0,
+      pvpTickets: state.pvpTickets?.left ?? 0,
+      upgradesAtk: state.upgrades.atk,
+      summonLevel: state.summonLevel,
+    });
+  }, [
+    state.stage,
+    state.maxStage,
+    state.towerFloor,
+    state.gold,
+    state.exp,
+    state.diamonds,
+    state.cashWon,
+    bonuses.combatPower,
+    state.deck.length,
+    state.ownedHeroes,
+    state.gearInventory,
+    state.claimedBonds,
+    state.daily.townTaps,
+    state.pvpTickets,
+    state.upgrades.atk,
+    state.summonLevel,
+  ]);
 
   return (
     <GameContext.Provider

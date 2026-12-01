@@ -1,0 +1,62 @@
+# SPEC.md — 정치인 키우기: 여의도 무한대전 (v1.5.1)
+
+> **Single Source of Truth** — 이후 모든 작업·밸런스 조정·QA 시 전체 코드를 스캔하기 전에 이 문서만 먼저 참조합니다.
+
+---
+
+## 1. 기술 스택 & 배포 구조
+- **프론트/엔진**: Vite 6 + React 18 + TypeScript 5.7 + Tailwind CSS v3 + Phaser 3.87 WebGL (모바일 9:16 세로형, 3x Retina Hi-DPI, `512×512` POT 캔버스 텍스처)
+- **네이티브/호스팅**: Capacitor 6 Android Debug APK (`public/downloads/politician-idle-v1.0.apk`, `com.yeouido.politicianidle`) + GitHub Pages 24/7 무료 정적 호스팅 (`https://kaao7628-del.github.io/politician-idle-rpg/`) + Google Apps Script 24/7 클라우드 서버(랭킹·결투장·클라우드 세이브 ID)
+- **라우팅**: Hash SPA (`#/` 포털, `#/wiki` 108인 위키, `#/patch` 패치노트, `#/download` APK, `#/play` 및 `/?code=yeouido777` 자동 입장)
+- **로컬 서버 규칙**: 평소 로컬 개발 서버는 **항상 종료 상태 유지** (QA/프리뷰 시 임시 구동 후 반드시 `finally`에서 종료).
+
+---
+
+## 2. 핵심 게임 루프 & 수식 불변식
+1. **적 성장 (`src/data/monsters.ts`)**
+   - $\text{EnemyHP}(s) = \lfloor 380 \times 1.22^{s-1} \times (1 + 0.08s) \rfloor$, $\text{EnemyATK}(s) = \lfloor 26 \times 1.16^{s-1} \rfloor$
+   - $\text{BaseGold}(s) = \lfloor 55 \times 1.20^{s-1} \rfloor$, $\text{BaseEXP}(s) = \lfloor 22 \times 1.17^{s-1} \rfloor$
+2. **아군 지수 돌파 성장 (`src/systems/rewards.ts`, `src/state/gameStore.tsx`)**
+   - **계정 영지 강화**: `Lv.1~99` 선형 (`atk +22%/lv`, `hp +24%/lv`), `Lv.100+`부터 **25레벨 단위 지수 승급** (`atk ×4.55`, `hp ×1.90`)
+   - **영웅 레벨**: `Lv.1~59` 선형 (`+18%/lv`), `Lv.60+`부터 **10레벨 단위 지수 돌파** (`×2.75`) → Stage 1,500+까지 무한 등반 가능
+   - **성급/각성**: ★1~5 노란별 → ★6~10 붉은별 → 🌙1~5 달 각성(`stars 11~15`) → 초월 돌파(`+1~+30`, 단계당 +30%)
+3. **경제 & 가챠 불변식 (`src/data/cashPackages.ts`, `src/data/summonRates.ts`)**
+   - **일일 접속 가상 캐시**: `DAILY_CASH_STIPEND_WON = ₩150,000` (매일 자정 1회 지급)
+   - **패키지 진행도 잠금**: `DMG ×1.2` (St.5), `DMG ×2.0` (St.20), `신화 스타터` (소환 Lv.8 & St.15), `초월 황제` (소환 Lv.12 & St.35)
+   - **소환 레벨 `Lv.1~30`**: `Lv.5` 전설(360뽑), `Lv.8` 신화(1,400뽑), `Lv.12` 초월(5,000뽑), `Lv.30 MAX`(147,000뽑)
+   - **출석부**: `src/data/missions.ts` ↔ `AttendanceSheet.tsx` 100% 단일 원천 일치 (1일차 `5,000` / 5일차 `20,000`)
+
+---
+
+## 3. 핵심 콘텐츠 & 전술/매력 시스템
+- **108인 로스터 & 상위 43인 실제 전투 듀얼 폼 (`src/data/characters.ts`, `src/data/dualFormCombat.ts`)**
+  - 초월 4 · 신화 16 · 전설 23 전원 `PRO ✨ ↔ ANTI 🌶️` 전환 시 일러스트·칭호·대사뿐 아니라 **실제 스킬 효과·계수·VFX·스탯 성향·역할(7인)**까지 실시간 변환 (`김구 서폿 ↔ 킬구 쌍권총 원딜` 등)
+- **3×3 전술 진형 (`DeckTab.tsx`, `BattleScene.ts`)**
+  - 전열 3칸(방어+15%·체력+12%) / 중열 4칸(공격+10%·스킬+8%) / 후열 3칸(치확+8%·피감8%·사거리+24) — 실제 아레나 좌표 반영 & 특수 전투 중 변경 잠금
+- **여의도 장착품 / 토핑 (`src/data/gear.ts`, `src/systems/gear.ts`)**
+  - 5세트(`황금 의사봉`, `5겹 방탄조끼`, `대포폰`, `청문회 핀마이크`, `황금 법카`) × 4슬롯 × `+0~+12` 강화, 2/4세트 효과, 1탭 최적 장착, 개별 & `레어/에픽(+0)` 분해
+- **공정 10v10 PvP & 무한의 탑 & 일일 던전 소탕**
+  - PvP: 일일 5티켓(+1회 3K 충전), 상한 해제 실전투력 CP 대칭 스케일링, FEVER/탭 망치 비활성
+  - 일일 던전 3종: 세비 금고(20마리 광역 떼거지) · 지지율 유세(40/30타 실드) · 국감 레이드(7초 충격파 & 광폭화) + 클리어 시 1초 `[즉시 소탕]` / `[전체 소탕]`
+  - 무한의 탑: `자동 연속 등반` + 5층 단위 7종 본회의 제약 규칙
+- **여의도 광장 미니타운 · 14종 정치 인연 도감 · 풀스크린 가챠 컷신**
+  - `YeouidoTownPanel.tsx`: 벤치 영웅 산책, 여의도 포차 삼겹살 회식, 유세 트럭, 터치 민심 보상(일 20회, 100% 불투명 한지 말풍선)
+  - `src/data/bonds.ts`: 14종 4컷 풍자 단막극 + 영구 계정 버프
+  - `SummonModal.tsx`: 신화·초월·신규 전설+ 국회 본회의장 황금 대문 폭발 → 실루엣 → 공천 확정 스탬프 (스킵/자동반복 지원)
+
+---
+
+## 4. 아트 · UI · 오디오 절대 규칙 (위반 금지)
+1. **이미지 생성**: 반드시 **Google Flow (`https://labs.google/fx/tools/flow`)** 사용 (`C:\Users\kaao7\.gemini\config\rules\flow-image-generation.md`). 코드 도형(SVG/Canvas 인형) 대체 금지.
+2. **스프라이트 품질**: `public/assets/heroes/` 195종 전원 **머리~신발 전신 SD** (`310×310` RGBA, `#fcfbf7` 다이컷 테두리, 코너 알파 0, 핑크 프린지 0) + `public/assets/relics/` 12종(`256×256`).
+3. **Tailwind v3 가드**: 무효 투명도 수식어(`/98`, `/92`, `/88`, `/18` 등) 사용 금지 (`90`/`95` 또는 100% 단색만 사용 — `test:core`에서 자동 검사).
+4. **모바일 레이아웃**: `360×740` & `390×844` 기준 가로 오버플로우 0, `15px` 미만 텍스트에 `Black Han Sans` 금지(`Pretendard` 사용), UI 생이모지 0, 컴팩트 `SideRail` 좌/우 비충돌 유지.
+5. **오디오**: `src/utils/sound.ts` 마스터 컴프레서 + 6.8kHz 로우패스 + 우선순위 보이스 캡(`6 / 9 / 14`) 및 `suspended` 자동전투 SFX 무시 유지.
+
+---
+
+## 5. 빌드 & 자동 QA 명령어
+- `npm run test:core` — 코어 수식·경제·전투·세이브 v5·Tailwind 회귀 단위 테스트 (24+ assertions)
+- `npm run test:qa` — **Playwright 모바일(`390×844` & `360×740`, `hasTouch: true`) `?qa=1` 10× 스피드핵 자동 QA** (`tests/qa.spec.mjs`, 콘솔/예외/이미지/레이아웃 겹침/3+스테이지 자동 클리어/재화·광장·인연·장착품·던전 전수 검증)
+- `npm run build` — `tsc && vite build` 프로덕션 번들
+- `npm run build:apk` — 웹 빌드 + Capacitor sync + Gradle APK 빌드 & `latest.json` 갱신

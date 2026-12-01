@@ -47,7 +47,8 @@ export interface SummonTabProps {
   onShowResults: (
     results: SummonPullResult[],
     mode: 'HERO' | 'RELIC',
-    autoLoop: boolean
+    autoLoop: boolean,
+    useWeeklyPickup?: boolean
   ) => void;
 }
 
@@ -123,7 +124,7 @@ export const SummonTab: React.FC<SummonTabProps> = ({
   const handleHeroPull = (count: 10 | 30, forceAuto?: boolean) => {
     const loop = forceAuto ?? (count === 30 && autoAfterResult);
     const res = summonHeroes(count, useWeeklyPickup);
-    if (res) onShowResults(res, 'HERO', loop);
+    if (res) onShowResults(res, 'HERO', loop, useWeeklyPickup);
   };
 
   const handleRelicPull = () => {

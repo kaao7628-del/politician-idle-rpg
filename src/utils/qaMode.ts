@@ -20,6 +20,9 @@ export interface QaGameSnapshot {
   pvpTickets: number;
   upgradesAtk: number;
   summonLevel: number;
+  totalSummons: number;
+  pickupPity: number;
+  seasonPassXp: number;
   battleMode: string;
   waveKills: number;
   waveRequired: number;
@@ -70,7 +73,7 @@ export function isQaMode(): boolean {
 }
 
 const DEFAULT_QA_STATE: QaGameSnapshot = {
-  version: '1.5.1',
+  version: '1.7.1',
   qaSpeedActive: true,
   stage: 1,
   maxStage: 1,
@@ -88,6 +91,9 @@ const DEFAULT_QA_STATE: QaGameSnapshot = {
   pvpTickets: 0,
   upgradesAtk: 1,
   summonLevel: 1,
+  totalSummons: 0,
+  pickupPity: 0,
+  seasonPassXp: 0,
   battleMode: 'IDLE_STAGE',
   waveKills: 0,
   waveRequired: 8,

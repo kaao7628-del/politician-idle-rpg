@@ -3192,9 +3192,11 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       setState((prev) => {
         const t = normalizeTownState(prev.town, now);
+        const sp = normalizeSeasonPass(prev.seasonPass);
         const { nextState } = applyRewardBundle(prev, pending.reward);
         return {
           ...nextState,
+          seasonPass: { ...sp, xp: sp.xp + 15 },
           town: {
             ...t,
             buildings: {
@@ -3236,6 +3238,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const merged = mergeRewardBundles(bundles);
     setState((prev) => {
       const t = normalizeTownState(prev.town, now);
+      const sp = normalizeSeasonPass(prev.seasonPass);
       const nextBuildings = { ...t.buildings };
       for (const bid of harvestedIds) {
         nextBuildings[bid] = { ...nextBuildings[bid], lastHarvestAt: now };
@@ -3243,6 +3246,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const { nextState } = applyRewardBundle(prev, merged);
       return {
         ...nextState,
+        seasonPass: { ...sp, xp: sp.xp + 25 },
         town: { ...t, buildings: nextBuildings },
       };
     });
@@ -4117,9 +4121,11 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!canClaimDailyAllClear(cur)) return null;
         setState((prev) => {
           if (!canClaimDailyAllClear(prev)) return prev;
+          const sp = normalizeSeasonPass(prev.seasonPass);
           const { nextState } = applyRewardBundle(prev, DAILY_ALL_CLEAR_REWARD);
           return {
             ...nextState,
+            seasonPass: { ...sp, xp: sp.xp + 80 },
             daily: { ...nextState.daily, allClearClaimed: true },
           };
         });
@@ -4137,9 +4143,11 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setState((prev) => {
         if (!isDailyMissionClaimable(prev, missionId)) return prev;
+        const sp = normalizeSeasonPass(prev.seasonPass);
         const { nextState } = applyRewardBundle(prev, reward);
         return {
           ...nextState,
+          seasonPass: { ...sp, xp: sp.xp + 40 },
           daily: {
             ...nextState.daily,
             claimed: [...nextState.daily.claimed, missionId],
@@ -4182,9 +4190,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const merged = mergeRewardBundles(bundles);
 
     setState((prev) => {
+      const sp = normalizeSeasonPass(prev.seasonPass);
+      const xpGain = toClaimIds.length * 40 + (shouldClaimAll ? 80 : 0);
       const { nextState } = applyRewardBundle(prev, merged);
       return {
         ...nextState,
+        seasonPass: { ...sp, xp: sp.xp + xpGain },
         daily: {
           ...nextState.daily,
           claimed: Array.from(new Set([...nextState.daily.claimed, ...toClaimIds])),
@@ -4347,6 +4358,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       pvpTickets: state.pvpTickets?.left ?? 0,
       upgradesAtk: state.upgrades.atk,
       summonLevel: state.summonLevel,
+      totalSummons: state.totalSummons,
+      pickupPity: state.pickupPity || 0,
+      seasonPassXp: state.seasonPass?.xp || 0,
     });
   }, [
     state.stage,
@@ -4365,6 +4379,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     state.pvpTickets,
     state.upgrades.atk,
     state.summonLevel,
+    state.totalSummons,
+    state.pickupPity,
+    state.seasonPass?.xp,
   ]);
 
   return (

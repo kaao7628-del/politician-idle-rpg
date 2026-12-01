@@ -39,6 +39,7 @@ export interface SummonModalProps {
   results: SummonPullResult[];
   mode: 'HERO' | 'RELIC';
   initialAutoLoop: boolean;
+  useWeeklyPickup?: boolean;
   onUpdateResults: (next: SummonPullResult[]) => void;
   onClose: () => void;
 }
@@ -206,13 +207,24 @@ export const SummonModal: React.FC<SummonModalProps> = ({
   results,
   mode,
   initialAutoLoop,
+  useWeeklyPickup = false,
   onUpdateResults,
   onClose,
 }) => {
-  const { state, summonHeroes, summonRelics, getHeroVariant } = useGame();
+  const { state, summonHeroes, summonRelics, getHeroVariant, showToast } = useGame();
   const [autoLoop, setAutoLoop] = useState(initialAutoLoop);
   const autoLoopRef = useRef(autoLoop);
   autoLoopRef.current = autoLoop;
+  const onUpdateResultsRef = useRef(onUpdateResults);
+  onUpdateResultsRef.current = onUpdateResults;
+  const summonHeroesRef = useRef(summonHeroes);
+  summonHeroesRef.current = summonHeroes;
+  const diamondsRef = useRef(state.diamonds);
+  diamondsRef.current = state.diamonds;
+  const vipPassRef = useRef(state.vipPassActive);
+  vipPassRef.current = state.vipPassActive;
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   const [lightningKey, setLightningKey] = useState(0);
   const [inspectedIdx, setInspectedIdx] = useState<number | null>(null);
@@ -337,27 +349,29 @@ export const SummonModal: React.FC<SummonModalProps> = ({
     }
   }, [results, hasLegendPlus]);
 
-  // Auto-continuous 30-pull loop (bypasses cutscenes automatically)
+  // Auto-continuous summon loop (immune to parent HUD re-renders via refs; supports 30->10 smart fallback & Weekly Pickup!)
   useEffect(() => {
     if (!autoLoop || mode !== 'HERO') return;
-    const delay = state.vipPassActive ? 650 : 1050;
+    const delay = vipPassRef.current ? 550 : 900;
     const timer = window.setTimeout(() => {
-      const next = summonHeroes(30);
+      if (!autoLoopRef.current) return;
+      const curDia = diamondsRef.current;
+      const pullCount: 10 | 30 | null =
+        curDia >= 2700 ? 30 : curDia >= 1000 ? 10 : null;
+      if (!pullCount) {
+        setAutoLoop(false);
+        showToastRef.current('특활비가 소진되어 자동 소환을 종료했습니다.');
+        return;
+      }
+      const next = summonHeroesRef.current(pullCount, useWeeklyPickup);
       if (next) {
-        onUpdateResults(next);
+        onUpdateResultsRef.current(next);
       } else {
         setAutoLoop(false);
       }
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [
-    autoLoop,
-    mode,
-    results,
-    state.vipPassActive,
-    summonHeroes,
-    onUpdateResults,
-  ]);
+  }, [autoLoop, mode, results, useWeeklyPickup]);
 
   const handleClose = () => {
     setAutoLoop(false);
@@ -367,7 +381,7 @@ export const SummonModal: React.FC<SummonModalProps> = ({
   const handlePullAgain = (count: 10 | 30) => {
     setAutoLoop(false);
     autoLoopRef.current = false;
-    const next = mode === 'HERO' ? summonHeroes(count) : summonRelics(10);
+    const next = mode === 'HERO' ? summonHeroes(count, useWeeklyPickup) : summonRelics(10);
     if (next) onUpdateResults(next);
   };
 

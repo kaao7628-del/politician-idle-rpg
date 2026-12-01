@@ -231,7 +231,16 @@ const GameShell: React.FC = () => {
     results: SummonPullResult[];
     mode: 'HERO' | 'RELIC';
     autoLoop: boolean;
+    useWeeklyPickup?: boolean;
   } | null>(null);
+
+  const handleUpdateSummonResults = useCallback((next: SummonPullResult[]) => {
+    setSummonModalData((prev) => (prev ? { ...prev, results: next } : null));
+  }, []);
+
+  const handleCloseSummonModal = useCallback(() => {
+    setSummonModalData(null);
+  }, []);
 
   const startupCheckDoneRef = useRef(false);
 
@@ -524,8 +533,8 @@ const GameShell: React.FC = () => {
                   <SummonTab
                     key={`summon-${summonNavNonce}`}
                     initialSubTab={summonSubTab}
-                    onShowResults={(results, mode, autoLoop) =>
-                      setSummonModalData({ results, mode, autoLoop })
+                    onShowResults={(results, mode, autoLoop, useWeeklyPickup) =>
+                      setSummonModalData({ results, mode, autoLoop, useWeeklyPickup })
                     }
                   />
                 )}
@@ -580,10 +589,9 @@ const GameShell: React.FC = () => {
               results={summonModalData.results}
               mode={summonModalData.mode}
               initialAutoLoop={summonModalData.autoLoop}
-              onUpdateResults={(next) =>
-                setSummonModalData((prev) => (prev ? { ...prev, results: next } : null))
-              }
-              onClose={() => setSummonModalData(null)}
+              useWeeklyPickup={summonModalData.useWeeklyPickup}
+              onUpdateResults={handleUpdateSummonResults}
+              onClose={handleCloseSummonModal}
             />
           )}
         </Suspense>

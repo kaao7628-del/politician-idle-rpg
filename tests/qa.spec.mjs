@@ -277,6 +277,10 @@ async function runSuite() {
       afterHarvest.gold > beforeHarvest.gold && afterHarvest.diamonds > beforeHarvest.diamonds,
       'Town Harvest All did not grant gold & diamonds'
     );
+    assert(
+      afterHarvest.seasonPassXp > beforeHarvest.seasonPassXp,
+      `Town Harvest All did not grant Season Pass XP (${beforeHarvest.seasonPassXp} -> ${afterHarvest.seasonPassXp})`
+    );
 
     // 2b. Buy & place a permanent-stat Yeouido decoration -> CP increases!
     await page.locator('button:has-text("꾸미기")').first().tap();
@@ -333,6 +337,34 @@ async function runSuite() {
       await page.locator('text=150회 천장 확정').first().isVisible(),
       'Weekly Pickup 150-pull pity bar not visible in SummonTab'
     );
+
+    // Touch Test 4B: Continuous Auto-Summon during ACTIVE LIVE COMBAT (regression guard!)
+    const beforeAuto = await page.evaluate(() => window.__GAME_STATE__);
+    const autoPullBtn = page.locator('button:has-text("연속 자동 30회")').first();
+    await autoPullBtn.scrollIntoViewIfNeeded();
+    await autoPullBtn.tap();
+    // Wait for at least 2 consecutive automatic pulls (initial 30 + auto follow-up 10 or 30 = >=40 pulls!)
+    await page.waitForFunction(
+      (prevTotal) => (window.__GAME_STATE__?.totalSummons || 0) >= prevTotal + 40,
+      beforeAuto.totalSummons,
+      { timeout: 6000 }
+    );
+    const afterAuto = await page.evaluate(() => window.__GAME_STATE__);
+    assert(
+      afterAuto.pickupPity > beforeAuto.pickupPity,
+      `Auto-summon did not advance Weekly Pickup pity (${beforeAuto.pickupPity} -> ${afterAuto.pickupPity})`
+    );
+    const stopAutoBtn = page.locator('button:has-text("자동 소환 중지")').first();
+    if (await stopAutoBtn.isVisible().catch(() => false)) {
+      await stopAutoBtn.tap();
+      await page.waitForTimeout(150);
+    }
+    await dismissBlockingPopups(page);
+    record(
+      'Live-Combat Continuous Auto-Summon & Pity',
+      `pulls ${beforeAuto.totalSummons}->${afterAuto.totalSummons}, pickupPity ${beforeAuto.pickupPity}->${afterAuto.pickupPity}`
+    );
+
     // Open 30-Day Monthly Season Pass from SideRailLeft & verify clean mount + close
     const passBtn = page.locator('button[aria-label="30일 국회 시즌 패스"]').first();
     assert(await passBtn.isVisible(), 'Season Pass button not visible on SideRailLeft');
@@ -349,8 +381,10 @@ async function runSuite() {
     );
 
     // Touch Test 5: Enter Infinite Tower at 10x speed and verify clear + Friend Party Co-op view!
+    await dismissBlockingPopups(page);
     await page.locator('nav[aria-label="주요 메뉴"] button:has-text("모험")').tap();
     await page.waitForTimeout(250);
+    await dismissBlockingPopups(page);
     await page.locator('button[role="tab"]:has-text("결투·랭킹")').tap();
     await page.waitForTimeout(300);
     assert(

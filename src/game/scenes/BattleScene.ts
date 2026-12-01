@@ -79,6 +79,8 @@ interface CombatUnit {
   shieldBrokenSec?: number;
   raidEnrageOverlay?: Phaser.GameObjects.Arc;
   hpBg: Phaser.GameObjects.Rectangle;
+  hpTrail?: Phaser.GameObjects.Rectangle;
+  hpTrailRatio?: number;
   hpFill: Phaser.GameObjects.Rectangle;
   cdFill?: Phaser.GameObjects.Rectangle;
   shadow: Phaser.GameObjects.Ellipse;
@@ -339,6 +341,40 @@ export class BattleScene extends Phaser.Scene {
       g.arc(32, 32, 24, Phaser.Math.DegToRad(-55), Phaser.Math.DegToRad(55), false);
       g.strokePath();
       g.generateTexture('slash_arc', 64, 64);
+      g.destroy();
+    }
+    if (!this.textures.exists('energy_comet')) {
+      // Tapered glowing energy bolt for crisp non-geometric projectiles (v1.7.1)
+      const g = this.add.graphics();
+      g.fillStyle(0xffffff, 0.25);
+      g.fillEllipse(24, 14, 44, 14);
+      g.fillStyle(0xffffff, 0.65);
+      g.fillEllipse(34, 14, 28, 9);
+      g.fillStyle(0xfef08a, 1);
+      g.fillCircle(44, 14, 5.5);
+      g.fillStyle(0xffffff, 1);
+      g.fillCircle(45, 14, 3);
+      g.generateTexture('energy_comet', 56, 28);
+      g.destroy();
+    }
+    if (!this.textures.exists('impact_star')) {
+      // Crisp 4-point starburst hit spark (v1.7.1)
+      const g = this.add.graphics();
+      g.fillStyle(0xffffff, 0.95);
+      g.fillPoints(
+        [
+          { x: 24, y: 2 },
+          { x: 28, y: 20 },
+          { x: 46, y: 24 },
+          { x: 28, y: 28 },
+          { x: 24, y: 46 },
+          { x: 20, y: 28 },
+          { x: 2, y: 24 },
+          { x: 20, y: 20 },
+        ],
+        true
+      );
+      g.generateTexture('impact_star', 48, 48);
       g.destroy();
     }
     if (!this.textures.exists('cash_truck')) {
@@ -987,16 +1023,19 @@ export class BattleScene extends Phaser.Scene {
       });
     }
 
-    const hpBg = this.add.rectangle(0, -40, 42, 5.5, 0x020617, 0.9);
+    const hpBg = this.add
+      .rectangle(0, -40, 44, 6.5, 0x050914, 0.94)
+      .setStrokeStyle(1.2, team === 'ALLY' ? 0xd4a93a : 0x7f1d1d, 0.85);
     const hpColor = team === 'ALLY' ? 0x22c55e : 0xef4444;
-    const hpFill = this.add.rectangle(-21, -40, 42, 5.5, hpColor, 1).setOrigin(0, 0.5);
-    const cdFill = this.add.rectangle(-21, -34, 0, 2.5, 0xfde047, 0.95).setOrigin(0, 0.5);
+    const hpTrail = this.add.rectangle(-21, -40, 42, 4.8, 0xfef08a, 0.85).setOrigin(0, 0.5);
+    const hpFill = this.add.rectangle(-21, -40, 42, 4.8, hpColor, 1).setOrigin(0, 0.5);
+    const cdFill = this.add.rectangle(-21, -33.5, 0, 2.5, 0xfde047, 0.95).setOrigin(0, 0.5);
 
     // Render order: floor aura -> soft outer contact shadow -> dark core shadow -> sprite -> bars
     void RARITY_META;
     const children: Phaser.GameObjects.GameObject[] = [];
     if (auraRing) children.push(auraRing);
-    children.push(outerShadow, shadow, sprite, hpBg, hpFill, cdFill);
+    children.push(outerShadow, shadow, sprite, hpBg, hpTrail, hpFill, cdFill);
     container.add(children);
 
     const cooldown = Math.max(2.4, cfg.activeSkill.cooldownSec * (1 - cfg.cdrPct / 100));
@@ -1016,6 +1055,8 @@ export class BattleScene extends Phaser.Scene {
       sprite,
       auraRing,
       hpBg,
+      hpTrail,
+      hpTrailRatio: 1,
       hpFill,
       cdFill,
       shadow,
@@ -1093,17 +1134,23 @@ export class BattleScene extends Phaser.Scene {
     );
     const sprite = this.add.image(0, 0, hasArt ? imgKey : `mob_fb_${template.id}`).setScale(baseScale);
 
-    const barW = template.isBoss ? 86 : 38;
+    const barW = template.isBoss ? 88 : 40;
+    const barH = template.isBoss ? 8.5 : 5.5;
     const barY = template.isBoss ? -52 : -34;
-    const hpBg = this.add.rectangle(0, barY, barW, template.isBoss ? 8 : 5, 0x020617, 0.92);
+    const hpBg = this.add
+      .rectangle(0, barY, barW + 2, barH + 1.5, 0x050914, 0.94)
+      .setStrokeStyle(template.isBoss ? 1.5 : 1, template.isBoss ? 0xfde047 : 0x450a0a, 0.9);
+    const hpTrail = this.add
+      .rectangle(-barW / 2, barY, barW, barH, 0xffffff, 0.85)
+      .setOrigin(0, 0.5);
     const hpFill = this.add
-      .rectangle(-barW / 2, barY, barW, template.isBoss ? 8 : 5, template.isBoss ? 0xf59e0b : 0xef4444, 1)
+      .rectangle(-barW / 2, barY, barW, barH, template.isBoss ? 0xf59e0b : 0xef4444, 1)
       .setOrigin(0, 0.5);
 
     // TopHud already displays the Boss Name & HP bar; omit redundant boss nameplate when height is compact so it never overlaps TopHud ribbon (CR P0-1.3 fix)
     const nameText = undefined;
 
-    const mobChildren: Phaser.GameObjects.GameObject[] = [shadow, sprite, hpBg, hpFill];
+    const mobChildren: Phaser.GameObjects.GameObject[] = [shadow, sprite, hpBg, hpTrail, hpFill];
     if (nameText) mobChildren.push(nameText);
     container.add(mobChildren);
 
@@ -1116,6 +1163,8 @@ export class BattleScene extends Phaser.Scene {
       container,
       sprite,
       hpBg,
+      hpTrail,
+      hpTrailRatio: 1,
       hpFill,
       shadow,
       nameText,
@@ -2335,6 +2384,15 @@ export class BattleScene extends Phaser.Scene {
 
     const hpRatio = Phaser.Math.Clamp(u.hp / u.maxHp, 0, 1);
     u.hpFill.setScale(hpRatio, 1);
+    if (u.hpTrail) {
+      const prevTrail = u.hpTrailRatio ?? hpRatio;
+      const nextTrail =
+        hpRatio >= prevTrail
+          ? hpRatio
+          : Math.max(hpRatio, prevTrail - Math.max(0.015, (prevTrail - hpRatio) * Math.min(1, dt * 4.8)));
+      u.hpTrailRatio = nextTrail;
+      u.hpTrail.setScale(nextTrail, 1);
+    }
     if (u.cdFill && u.isHero && !u.isClone) {
       const cdRatio = Phaser.Math.Clamp(1 - u.skillTimer / u.skillCooldown, 0, 1);
       u.cdFill.width = 42 * cdRatio;
@@ -2736,19 +2794,45 @@ export class BattleScene extends Phaser.Scene {
         onComplete: () => muzzle.destroy(),
       });
 
-      const proj = this.add.circle(attacker.container.x, attacker.container.y - 8, 6.5, auraHex, 1);
-      proj.setStrokeStyle(2.5, 0xffffff, 0.95);
-      proj.setBlendMode(Phaser.BlendModes.ADD);
+      // Tapered glowing energy comet projectile + starburst impact!
+      const angleRad = Phaser.Math.Angle.Between(
+        attacker.container.x,
+        attacker.container.y - 8,
+        target.container.x,
+        target.container.y - 6
+      );
+      const proj = this.add
+        .image(attacker.container.x, attacker.container.y - 8, 'energy_comet')
+        .setTint(auraHex)
+        .setRotation(angleRad)
+        .setScale(0.72)
+        .setBlendMode(Phaser.BlendModes.ADD);
       this.vfxLayer.add(proj);
       this.tweens.add({
         targets: proj,
         x: target.container.x,
         y: target.container.y - 6,
-        scale: 1.3,
-        duration: 155,
+        scale: 0.96,
+        duration: 150,
         onComplete: () => {
           proj.destroy();
-          if (!target.dead) this.applyDamage(attacker, target, 1.0, false);
+          if (!target.dead) {
+            const star = this.add
+              .image(target.container.x, target.container.y - 6, 'impact_star')
+              .setTint(auraHex)
+              .setScale(0.45)
+              .setBlendMode(Phaser.BlendModes.ADD);
+            this.vfxLayer.add(star);
+            this.tweens.add({
+              targets: star,
+              scale: 1.15,
+              angle: 45,
+              alpha: 0,
+              duration: 150,
+              onComplete: () => star.destroy(),
+            });
+            this.applyDamage(attacker, target, 1.0, false);
+          }
         },
       });
     } else {

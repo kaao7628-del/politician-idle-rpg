@@ -3,10 +3,12 @@ import { RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import { CHARACTER_MAP } from '../../data/characters';
 import { isSupabaseConnected } from '../../services/storageAdapter';
 import { useGame } from '../../state/gameStore';
+import { DUNGEON_META, DungeonKind } from '../../systems/dungeonRewards';
 import { WORLD_BOSS_UNLOCK_STAGE } from '../../systems/worldBoss';
 import { haptic } from '../../hooks/useHoldRepeat';
 import { Button, IconButton } from '../../ui';
 import {
+  BoltIcon,
   CoinIcon,
   CrownIcon,
   DiaIcon,
@@ -49,6 +51,8 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
     hud,
     rankings,
     enterDungeon,
+    sweepDungeon,
+    sweepAllDungeons,
     enterTower,
     startPvP,
     abandonBattle,
@@ -77,6 +81,13 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
   const liveSupabase = isSupabaseConnected();
   const maxDungeonTickets = 3 + bonuses.traitBonuses.dungeonTicketBonus;
   const dungeonRewardBonus = bonuses.traitBonuses.dungeonRewardPct;
+  const dungeonClears = state.dungeonClears || { gold: 0, exp: 0, raid: 0 };
+  const sweepableTickets =
+    (dungeonClears.gold > 0 ? state.dungeonTickets.gold : 0) +
+    (dungeonClears.exp > 0 ? state.dungeonTickets.exp : 0) +
+    (dungeonClears.raid > 0 ? state.dungeonTickets.raid : 0);
+  const anyDungeonCleared =
+    dungeonClears.gold > 0 || dungeonClears.exp > 0 || dungeonClears.raid > 0;
 
   const completedExpeditions = badges.rail.dispatch;
   const wbUnlocked = state.maxStage >= WORLD_BOSS_UNLOCK_STAGE;
@@ -256,66 +267,97 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
             </Button>
           </div>
 
-          {/* 3 Daily Dungeons */}
-          {[
-            {
-              key: 'gold' as const,
-              title: '세비 금고',
-              subtitle: '황금 금고 괴수 토벌 · 대량 세비 수급',
-              bg: '/assets/bg/bg_vault.jpg',
-              icon: <CoinIcon size={18} />,
-              btnVariant: 'gold' as const,
-              tickets: state.dungeonTickets.gold,
-              rewardChip: (
-                <span className="inline-flex items-center gap-1 text-gold-200">
-                  <CoinIcon size={12} /> 세비 대량
+          {/* 1-Second Daily Dungeon Batch Sweep Bar */}
+          <div className="ui-frame ui-frame--patina px-3 py-2 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <BoltIcon size={15} />
+                <span className="text-label font-extrabold text-patina-200 truncate">
+                  일일 던전 1초 소탕
                 </span>
-              ),
-            },
-            {
-              key: 'exp' as const,
-              title: '지지율 유세',
-              subtitle: '여의도 가두 유세전 · 대량 지지율 파밍',
-              bg: '/assets/bg/bg_yeouido.jpg',
-              icon: <ExpIcon size={18} />,
-              btnVariant: 'patina' as const,
-              tickets: state.dungeonTickets.exp,
-              rewardChip: (
-                <span className="inline-flex items-center gap-1 text-patina-200">
-                  <ExpIcon size={12} /> 지지율 대량
-                </span>
-              ),
-            },
-            {
-              key: 'raid' as const,
-              title: '국정감사 레이드',
-              subtitle: '초거대 심판룡 격파 · 특활비 및 종합 보상',
-              bg: '/assets/bg/bg_plenary.jpg',
-              icon: <SkullBossIcon size={18} />,
-              btnVariant: 'red' as const,
-              tickets: state.dungeonTickets.raid,
-              rewardChip: (
-                <span className="inline-flex items-center gap-1 text-tx-hi">
-                  <DiaIcon size={12} /> +12,000
-                </span>
-              ),
-            },
-          ].map((d) => {
+              </div>
+              <p className="text-cap text-tx-md truncate mt-0.5">
+                {sweepableTickets > 0
+                  ? `클리어 완료 던전 무료 입장권 ${sweepableTickets}장 즉시 정산`
+                  : anyDungeonCleared
+                    ? '오늘 무료 입장권을 모두 정산했습니다 (자정 충전)'
+                    : '각 던전을 1회 클리어하면 즉시 소탕이 해금됩니다'}
+              </p>
+            </div>
+            <Button
+              variant="gold"
+              size="sm"
+              hapticTap
+              disabled={inSpecialMode || sweepableTickets <= 0}
+              leftIcon={<BoltIcon size={13} />}
+              onClick={() => sweepAllDungeons()}
+              className="!min-h-[44px] shrink-0"
+            >
+              전체 소탕{sweepableTickets > 0 ? ` (${sweepableTickets})` : ''}
+            </Button>
+          </div>
+
+          {/* 3 Daily Dungeons (Differentiated Gimmicks + Instant Sweep) */}
+          {(
+            [
+              {
+                key: 'gold' as DungeonKind,
+                bg: '/assets/bg/bg_vault.jpg',
+                icon: <CoinIcon size={18} />,
+                btnVariant: 'gold' as const,
+                tickets: state.dungeonTickets.gold,
+                cleared: dungeonClears.gold,
+                rewardChip: (
+                  <span className="inline-flex items-center gap-1 text-gold-200">
+                    <CoinIcon size={12} /> 세비 대량
+                  </span>
+                ),
+              },
+              {
+                key: 'exp' as DungeonKind,
+                bg: '/assets/bg/bg_yeouido.jpg',
+                icon: <ExpIcon size={18} />,
+                btnVariant: 'patina' as const,
+                tickets: state.dungeonTickets.exp,
+                cleared: dungeonClears.exp,
+                rewardChip: (
+                  <span className="inline-flex items-center gap-1 text-patina-200">
+                    <ExpIcon size={12} /> 지지율 대량
+                  </span>
+                ),
+              },
+              {
+                key: 'raid' as DungeonKind,
+                bg: '/assets/bg/bg_plenary.jpg',
+                icon: <SkullBossIcon size={18} />,
+                btnVariant: 'red' as const,
+                tickets: state.dungeonTickets.raid,
+                cleared: dungeonClears.raid,
+                rewardChip: (
+                  <span className="inline-flex items-center gap-1 text-tx-hi">
+                    <DiaIcon size={12} /> +12,000
+                  </span>
+                ),
+              },
+            ] as const
+          ).map((d) => {
+            const meta = DUNGEON_META[d.key];
             const hasFreeTicket = d.tickets > 0;
+            const canSweep = d.cleared > 0 && hasFreeTicket;
             return (
               <div
                 key={d.key}
-                className="ui-frame relative min-h-[88px] overflow-hidden flex items-center justify-between gap-2.5 p-3"
+                className="ui-frame relative min-h-[104px] overflow-hidden flex items-center justify-between gap-2.5 p-3"
                 style={{
-                  backgroundImage: `linear-gradient(95deg, rgba(7,9,15,0.95) 0%, rgba(13,17,28,0.84) 60%, rgba(13,17,28,0.5) 100%), url(${resolvePublicAsset(d.bg)})`,
+                  backgroundImage: `linear-gradient(95deg, rgba(7,9,15,0.95) 0%, rgba(13,17,28,0.85) 60%, rgba(13,17,28,0.52) 100%), url(${resolvePublicAsset(d.bg)})`,
                   backgroundSize: 'cover',
                   backgroundPosition: 'center',
                 }}
               >
                 <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {d.icon}
-                    <h3 className="font-display text-title text-tx-hi truncate">{d.title}</h3>
+                    <h3 className="font-display text-title text-tx-hi truncate">{meta.title}</h3>
                     <span
                       className={`px-1.5 py-0.5 rounded-xs border text-badge num shrink-0 ${
                         hasFreeTicket
@@ -326,7 +368,15 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
                       {d.tickets}/{maxDungeonTickets}
                     </span>
                   </div>
-                  <p className="text-cap text-tx-md truncate">{d.subtitle}</p>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="px-1.5 py-0.5 rounded-xs bg-ink-950/90 border border-gold-500/55 text-badge text-gold-200">
+                      {meta.gimmickBadge}
+                    </span>
+                    {d.cleared <= 0 && (
+                      <span className="text-badge text-tx-lo">1회 클리어 시 소탕 해금</span>
+                    )}
+                  </div>
+                  <p className="text-cap text-tx-md truncate">{meta.gimmickDesc}</p>
                   <div className="flex items-center gap-2 text-badge num">
                     {d.rewardChip}
                     {dungeonRewardBonus > 0 && (
@@ -335,24 +385,39 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
                   </div>
                 </div>
 
-                <Button
-                  variant={d.btnVariant}
-                  size="sm"
-                  hapticTap
-                  disabled={inSpecialMode}
-                  onClick={() => enterDungeon(d.key)}
-                  className="!min-h-[44px] shrink-0 min-w-[82px]"
-                >
-                  {inSpecialMode ? (
-                    '진행중'
-                  ) : hasFreeTicket ? (
-                    '입장'
-                  ) : (
-                    <span className="inline-flex items-center gap-1 num">
-                      <DiaIcon size={13} /> 1K
-                    </span>
+                <div className="flex flex-col gap-1.5 shrink-0 min-w-[84px]">
+                  {canSweep && (
+                    <Button
+                      variant="gold"
+                      size="sm"
+                      hapticTap
+                      disabled={inSpecialMode}
+                      leftIcon={<BoltIcon size={12} />}
+                      onClick={() => sweepDungeon(d.key, 1)}
+                      className="!min-h-[40px] w-full"
+                    >
+                      즉시 소탕
+                    </Button>
                   )}
-                </Button>
+                  <Button
+                    variant={canSweep ? 'ink' : d.btnVariant}
+                    size="sm"
+                    hapticTap
+                    disabled={inSpecialMode}
+                    onClick={() => enterDungeon(d.key)}
+                    className="!min-h-[40px] w-full"
+                  >
+                    {inSpecialMode ? (
+                      '진행중'
+                    ) : hasFreeTicket ? (
+                      canSweep ? '직접 전투' : '입장'
+                    ) : (
+                      <span className="inline-flex items-center gap-1 num">
+                        <DiaIcon size={13} /> 1K
+                      </span>
+                    )}
+                  </Button>
+                </div>
               </div>
             );
           })}

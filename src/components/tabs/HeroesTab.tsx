@@ -9,6 +9,7 @@ import {
   SHARD_SOULSTONE_YIELD,
 } from '../../data/cashPackages';
 import { getEffectLabel } from '../../data/effectLabels';
+import { resolveHeroCombatForm } from '../../data/dualFormCombat';
 import { RELICS } from '../../data/relics';
 import { haptic, useHoldRepeat } from '../../hooks/useHoldRepeat';
 import {
@@ -19,6 +20,13 @@ import {
   getRelicUpgradeRequirement,
   useGame,
 } from '../../state/gameStore';
+import {
+  getHeroLevelMultiplier,
+  getNextMilestoneLevel,
+  HERO_BREAK_START,
+  HERO_BREAK_STEP,
+  HERO_LEVEL_TIER_MULT,
+} from '../../systems/rewards';
 import { getDispatchedHeroIds } from '../../systems/expedition';
 import {
   CharacterDef,
@@ -52,7 +60,7 @@ import {
   SparkleIcon,
   StarIcon,
 } from '../../ui/icons/GameIcons';
-import { formatNum } from '../../utils/format';
+import { formatMult, formatNum } from '../../utils/format';
 import { getHeroDisplayName, getHeroDisplayTitle } from '../../utils/sdRenderer';
 import { HeroAvatar } from '../HeroAvatar';
 import { PotentialPanel } from '../systems/PotentialPanel';
@@ -269,7 +277,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
         case 'MELEE':
         case 'RANGED':
         case 'SUPPORT':
-          return hero.role === filter;
+          return resolveHeroCombatForm(hero, getHeroVariant(hero.id)).role === filter;
         case 'CONSERVATIVE':
         case 'PROGRESSIVE':
         case 'THIRD_PARTY':
@@ -279,7 +287,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
           return true;
       }
     });
-  }, [sortedHeroes, filter, state.ownedHeroes]);
+  }, [sortedHeroes, filter, state.ownedHeroes, getHeroVariant]);
 
   const batchAscendCount = useMemo(
     () =>
@@ -346,6 +354,9 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
   const ownedRelicCount = Object.keys(state.ownedRelics).length;
 
   const selectedVariant = selectedDef ? getHeroVariant(selectedDef.id) : 'ANTI';
+  const selectedForm = selectedDef
+    ? resolveHeroCombatForm(selectedDef, selectedVariant)
+    : null;
   const selectedHeroStat = selectedDef ? bonuses.heroStatsMap[selectedDef.id] : undefined;
   const selectedInDeck = selectedDef ? state.deck.includes(selectedDef.id) : false;
   const selectedDispatched = selectedDef ? dispatchedSet.has(selectedDef.id) : false;
@@ -520,7 +531,10 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
 
                         {/* Top-right Role SVG icon */}
                         <span className="absolute top-0.5 right-0.5 w-4 h-4 rounded-xs bg-ink-950/85 flex items-center justify-center">
-                          <RoleIcon role={hero.role} size={12} />
+                          <RoleIcon
+                            role={resolveHeroCombatForm(hero, getHeroVariant(hero.id)).role}
+                            size={12}
+                          />
                         </span>
 
                         {/* Static ascendable dot (no infinite pulse!) */}
@@ -702,7 +716,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
             <div className="flex items-center gap-2">
               <RelicIcon size={18} />
               <div>
-                <div className="font-display text-label text-patina-200">법안 · 보좌관 유물</div>
+                <div className="font-extrabold text-label text-patina-200">법안 · 보좌관 유물</div>
                 <div className="text-cap text-tx-lo">보유만으로 영구 패시브 자동 적용</div>
               </div>
             </div>
@@ -840,9 +854,16 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                     >
                       {FACTION_META[selectedDef.faction].label}
                     </span>
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-ink-950 border border-ink-600 text-badge text-tx-md">
-                      <RoleIcon role={selectedDef.role} size={11} />
-                      {ROLE_META[selectedDef.role].label}
+                    <span
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs border text-badge ${
+                        selectedForm?.roleChanged
+                          ? 'bg-gold-900/80 border-gold-400/80 text-gold-200'
+                          : 'bg-ink-950 border-ink-600 text-tx-md'
+                      }`}
+                    >
+                      <RoleIcon role={selectedForm?.role ?? selectedDef.role} size={11} />
+                      {ROLE_META[selectedForm?.role ?? selectedDef.role].label}
+                      {selectedForm?.roleChanged ? ' · 전환' : ''}
                     </span>
                   </div>
 
@@ -893,6 +914,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                 <div className="grid grid-cols-2 gap-2 mt-2.5">
                   {(['PRO', 'ANTI'] as const).map((mode) => {
                     const active = selectedVariant === mode;
+                    const modeForm = resolveHeroCombatForm(selectedDef, mode);
                     const formLabel =
                       mode === 'PRO'
                         ? selectedDef.dualForm!.proLabel
@@ -926,7 +948,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                               mode === 'PRO' ? 'text-patina-200' : 'text-dan-300'
                             }`}
                           >
-                            {mode === 'PRO' ? '✨ 지지 버전' : '🌶️ 풍자 버전'}
+                            {mode === 'PRO' ? '✨ 지지' : '🌶️ 풍자'} · {ROLE_META[modeForm.role].label}
                           </div>
                           <div className="text-cap font-bold text-tx-hi truncate leading-tight mt-0.5">
                             {formLabel}
@@ -971,13 +993,20 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                 <>
                   {/* Calculated Combat Stats */}
                   <div className="ui-frame p-3">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="font-display text-label text-gold-200">
+                    <div className="flex flex-wrap items-center justify-between gap-1 mb-2">
+                      <span className="font-extrabold text-label text-gold-200">
                         {selectedHeroStat ? '실제 전투 능력치' : '기본 능력치 (미보유)'}
                       </span>
-                      {selectedHeroStat && (
-                        <span className="text-badge text-patina-300">버프 · 잠재력 반영</span>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {selectedForm?.statBiasLabel && (
+                          <span className="px-1.5 py-0.5 rounded-xs bg-gold-900/80 border border-gold-500/60 text-badge text-gold-200">
+                            {selectedForm.statBiasLabel}
+                          </span>
+                        )}
+                        {selectedHeroStat && (
+                          <span className="text-badge text-patina-300">버프 · 잠재력 반영</span>
+                        )}
+                      </div>
                     </div>
                     <div className="grid grid-cols-3 gap-1.5">
                       {selectedHeroStat ? (
@@ -1024,19 +1053,19 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                           <div className="ui-slot p-2">
                             <div className="text-badge text-tx-lo">기본 공격</div>
                             <div className="text-label num text-dan-300 mt-0.5">
-                              {selectedDef.baseAtk}
+                              {selectedForm?.baseAtk ?? selectedDef.baseAtk}
                             </div>
                           </div>
                           <div className="ui-slot p-2">
                             <div className="text-badge text-tx-lo">기본 체력</div>
                             <div className="text-label num text-patina-300 mt-0.5">
-                              {selectedDef.baseHp}
+                              {selectedForm?.baseHp ?? selectedDef.baseHp}
                             </div>
                           </div>
                           <div className="ui-slot p-2">
                             <div className="text-badge text-tx-lo">기본 방어</div>
                             <div className="text-label num text-tx-hi mt-0.5">
-                              {selectedDef.baseDef}
+                              {selectedForm?.baseDef ?? selectedDef.baseDef}
                             </div>
                           </div>
                         </>
@@ -1048,32 +1077,41 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                   <div className="ui-frame ui-frame--ornate p-3 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-badge text-gold-400">고유 궁극기</div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-badge text-gold-400">고유 궁극기</span>
+                          {selectedDef.dualForm && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-xs border text-badge leading-none ${
+                                selectedVariant === 'PRO'
+                                  ? 'bg-patina-900/90 border-patina-500/70 text-patina-200'
+                                  : 'bg-dan-900/70 border-dan-400/70 text-dan-200'
+                              }`}
+                            >
+                              {selectedVariant === 'PRO' ? '✨ 지지 전용' : '🌶️ 풍자 전용'}
+                            </span>
+                          )}
+                        </div>
                         <div className="font-display text-title text-gold-100 leading-snug mt-0.5">
-                          {selectedDef.dualForm
-                            ? selectedVariant === 'PRO'
-                              ? selectedDef.dualForm.proUltName || selectedDef.skill.name
-                              : selectedDef.dualForm.antiUltName || selectedDef.skill.name
-                            : selectedDef.skill.name}
+                          {selectedForm?.skill.name ?? selectedDef.skill.name}
                         </div>
                       </div>
                       <span className="ui-slot px-2 py-1 inline-flex items-center gap-1 text-badge num text-tx-md shrink-0">
                         <ClockIcon size={12} />
-                        {selectedDef.skill.cooldownSec}초
+                        {selectedForm?.skill.cooldownSec ?? selectedDef.skill.cooldownSec}초
                       </span>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="px-2 py-0.5 rounded-xs bg-patina-900 border border-patina-600/70 text-badge text-patina-200">
-                        {getEffectLabel(selectedDef.skill.effectType)}
+                        {getEffectLabel(selectedForm?.skill.effectType ?? selectedDef.skill.effectType)}
                       </span>
                       <span className="px-2 py-0.5 rounded-xs bg-ink-950 border border-gold-700/60 text-badge num text-gold-300">
-                        배율 ×{selectedDef.skill.damageMultiplier}
+                        배율 ×{selectedForm?.skill.damageMultiplier ?? selectedDef.skill.damageMultiplier}
                       </span>
                     </div>
 
                     <p className="text-body text-tx-md leading-relaxed">
-                      {selectedDef.skill.description}
+                      {selectedForm?.skill.description ?? selectedDef.skill.description}
                     </p>
 
                     <div className="pt-2 border-t border-gold-700/35 text-cap text-gold-200/90 italic">
@@ -1090,16 +1128,18 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                     <>
                       {/* Level Up Card */}
                       <div className="ui-frame p-3 space-y-2.5">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <div className="font-display text-label text-gold-200">
-                              영웅 레벨업
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-extrabold text-label text-gold-200">
+                              영웅 레벨업 · ×{formatMult(getHeroLevelMultiplier(selectedOwned.level))}
                             </div>
                             <div className="text-cap text-tx-lo">
-                              길게 눌러 빠르게 연속 성장
+                              {selectedOwned.level < HERO_BREAK_START
+                                ? `Lv.${HERO_BREAK_START} 도달 시 지수 돌파 해금 · 길게 눌러 연속 성장`
+                                : `Lv.${getNextMilestoneLevel(selectedOwned.level, HERO_BREAK_STEP, HERO_BREAK_START)} 돌파 시 공·체 ×${HERO_LEVEL_TIER_MULT} · 길게 눌러 연속 성장`}
                             </div>
                           </div>
-                          <div className="ui-slot px-2.5 py-1 flex items-center gap-1.5">
+                          <div className="ui-slot px-2.5 py-1 flex items-center gap-1.5 shrink-0">
                             <ExpIcon size={14} />
                             <span className="text-label num text-patina-200">
                               {formatNum(state.exp)}
@@ -1149,7 +1189,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                         return (
                           <div className="ui-frame ui-frame--ornate p-3 space-y-2.5">
                             <div className="flex items-center justify-between">
-                              <span className="font-display text-label text-gold-200">
+                              <span className="font-extrabold text-label text-gold-200">
                                 성급 초월 (노란별 → 붉은별 → 달🌙)
                               </span>
                               <span className="text-cap num text-gold-300">
@@ -1299,7 +1339,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                   ) : (
                     <div className="ui-frame p-5 text-center space-y-2">
                       <LockIcon size={24} className="mx-auto" />
-                      <div className="font-display text-label text-gold-200">
+                      <div className="font-extrabold text-label text-gold-200">
                         영웅 보유 시 잠재력 개방
                       </div>
                       <p className="text-cap text-tx-lo">

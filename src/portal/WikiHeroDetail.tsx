@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { HeroPortrait } from '../components/HeroPortrait';
 import { CHARACTERS, CHARACTER_MAP } from '../data/characters';
+import { resolveHeroCombatForm } from '../data/dualFormCombat';
 import { getEffectLabel } from '../data/effectLabels';
 import { SUMMON_LEVELS } from '../data/summonRates';
 import { KFA_TRIO_IDS, MEME_AVENGERS_IDS, SYNERGIES } from '../data/synergies';
@@ -32,9 +33,9 @@ const SUMMON_UNLOCK_LV: Record<Rarity, number> = {
   NORMAL: SUMMON_LEVELS.find((t) => t.rates.NORMAL > 0)?.level ?? 1,
   RARE: SUMMON_LEVELS.find((t) => t.rates.RARE > 0)?.level ?? 1,
   EPIC: SUMMON_LEVELS.find((t) => t.rates.EPIC > 0)?.level ?? 1,
-  LEGEND: SUMMON_LEVELS.find((t) => t.rates.LEGEND > 0)?.level ?? 4,
-  MYTHIC: SUMMON_LEVELS.find((t) => t.rates.MYTHIC > 0)?.level ?? 7,
-  TRANSCENDENT: SUMMON_LEVELS.find((t) => t.rates.TRANSCENDENT > 0)?.level ?? 10,
+  LEGEND: SUMMON_LEVELS.find((t) => t.rates.LEGEND > 0)?.level ?? 5,
+  MYTHIC: SUMMON_LEVELS.find((t) => t.rates.MYTHIC > 0)?.level ?? 8,
+  TRANSCENDENT: SUMMON_LEVELS.find((t) => t.rates.TRANSCENDENT > 0)?.level ?? 12,
 };
 
 const FACTION_LABEL: Record<Faction, { label: string; badgeClass: string }> = {
@@ -172,17 +173,14 @@ export const WikiHeroDetail: React.FC<WikiHeroDetailProps> = ({ heroId, initialF
   };
 
   const formParam = variant === 'PRO' ? 'pro' : 'anti';
+  const combatForm = resolveHeroCombatForm(hero, variant);
   const formTitle = hero.dualForm
     ? variant === 'PRO'
       ? hero.dualForm.proTitle
       : hero.dualForm.antiTitle
     : hero.title;
 
-  const ultName = hero.dualForm
-    ? variant === 'PRO'
-      ? hero.dualForm.proUltName || hero.skill.name
-      : hero.dualForm.antiUltName || hero.skill.name
-    : hero.skill.name;
+  const ultName = combatForm.skill.name;
 
   const dialogues = hero.defaultDialogues;
   const battleLines =
@@ -198,18 +196,39 @@ export const WikiHeroDetail: React.FC<WikiHeroDetailProps> = ({ heroId, initialF
       ? dialogues.proUltLine || dialogues.ultLine
       : dialogues.antiUltLine || dialogues.ultLine;
 
-  const relatedSynergies = SYNERGIES.filter((s) => heroContributesTo(s, hero));
+  const effectiveHero: CharacterDef = { ...hero, role: combatForm.role };
+  const relatedSynergies = SYNERGIES.filter((s) => heroContributesTo(s, effectiveHero));
 
   const statRows = [
-    { label: '공격력', value: hero.baseAtk, max: STAT_MAX.baseAtk, display: `${hero.baseAtk}` },
-    { label: '체력', value: hero.baseHp, max: STAT_MAX.baseHp, display: `${hero.baseHp.toLocaleString()}` },
-    { label: '방어력', value: hero.baseDef, max: STAT_MAX.baseDef, display: `${hero.baseDef}` },
-    { label: '사거리', value: hero.attackRange, max: STAT_MAX.attackRange, display: `${hero.attackRange}` },
+    {
+      label: '공격력',
+      value: combatForm.baseAtk,
+      max: STAT_MAX.baseAtk,
+      display: `${combatForm.baseAtk}`,
+    },
+    {
+      label: '체력',
+      value: combatForm.baseHp,
+      max: STAT_MAX.baseHp,
+      display: `${combatForm.baseHp.toLocaleString()}`,
+    },
+    {
+      label: '방어력',
+      value: combatForm.baseDef,
+      max: STAT_MAX.baseDef,
+      display: `${combatForm.baseDef}`,
+    },
+    {
+      label: '사거리',
+      value: combatForm.attackRange,
+      max: STAT_MAX.attackRange,
+      display: `${combatForm.attackRange}`,
+    },
     {
       label: '공격 속도',
-      value: hero.attackSpeed,
+      value: combatForm.attackSpeed,
       max: STAT_MAX.attackSpeed,
-      display: `${hero.attackSpeed.toFixed(2)}/s`,
+      display: `${combatForm.attackSpeed.toFixed(2)}/s`,
     },
   ];
 
@@ -316,9 +335,16 @@ export const WikiHeroDetail: React.FC<WikiHeroDetailProps> = ({ heroId, initialF
                   서브 · {FACTION_LABEL[hero.subFaction].label}
                 </span>
               )}
-              <span className="text-badge px-2 py-0.5 rounded-xs bg-ink-850 text-tx-hi border border-ink-600 inline-flex items-center gap-1">
-                <RoleIcon role={hero.role} size={12} />
-                {ROLE_LABEL[hero.role]}
+              <span
+                className={`text-badge px-2 py-0.5 rounded-xs border inline-flex items-center gap-1 ${
+                  combatForm.roleChanged
+                    ? 'bg-gold-900/80 text-gold-200 border-gold-400/75'
+                    : 'bg-ink-850 text-tx-hi border-ink-600'
+                }`}
+              >
+                <RoleIcon role={combatForm.role} size={12} />
+                {ROLE_LABEL[combatForm.role]}
+                {combatForm.roleChanged ? ' · 폼 전환' : ''}
               </span>
             </div>
 
@@ -343,7 +369,11 @@ export const WikiHeroDetail: React.FC<WikiHeroDetailProps> = ({ heroId, initialF
           <section className="ui-frame p-4 sm:p-5 space-y-3">
             <SectionHeader
               title="기본 능력치"
-              subtitle={`${CHARACTERS.length}인 전체 최댓값 대비 상대 지표`}
+              subtitle={
+                combatForm.statBiasLabel
+                  ? `${combatForm.statBiasLabel} · ${CHARACTERS.length}인 최댓값 대비`
+                  : `${CHARACTERS.length}인 전체 최댓값 대비 상대 지표`
+              }
               icon={<FlameIcon size={17} />}
               tone="patina"
             />
@@ -373,28 +403,41 @@ export const WikiHeroDetail: React.FC<WikiHeroDetailProps> = ({ heroId, initialF
           <section className="ui-frame ui-frame--ornate p-4 sm:p-5 space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-gold-700/50">
               <div>
-                <span className="text-badge text-gold-400 tracking-wider block">궁극기</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-badge text-gold-400 tracking-wider">궁극기</span>
+                  {hero.dualForm && (
+                    <span
+                      className={`text-badge px-1.5 py-0.5 rounded-xs border leading-none ${
+                        variant === 'PRO'
+                          ? 'bg-patina-900/90 border-patina-500/60 text-patina-200'
+                          : 'bg-dan-900/70 border-dan-400/70 text-dan-200'
+                      }`}
+                    >
+                      {variant === 'PRO' ? '✨ 지지 전용' : '🌶️ 풍자 전용'}
+                    </span>
+                  )}
+                </div>
                 <h2 className="font-display text-h2 text-gold-100 mt-0.5">{ultName}</h2>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="ui-slot px-2 py-1 text-cap text-tx-hi inline-flex items-center gap-1 num">
                   <ClockIcon size={13} />
-                  {hero.skill.cooldownSec}초
+                  {combatForm.skill.cooldownSec}초
                 </span>
                 <span className="ui-slot px-2 py-1 text-cap text-gold-300 num">
-                  ×{hero.skill.damageMultiplier}
+                  ×{combatForm.skill.damageMultiplier}
                 </span>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-badge px-2.5 py-1 rounded-xs bg-patina-900/90 text-patina-200 border border-patina-500/60">
-                {getEffectLabel(hero.skill.effectType)}
+                {getEffectLabel(combatForm.skill.effectType)}
               </span>
             </div>
 
             <p className="text-body sm:text-[13px] text-tx-hi leading-relaxed">
-              {hero.skill.description}
+              {combatForm.skill.description}
             </p>
           </section>
 

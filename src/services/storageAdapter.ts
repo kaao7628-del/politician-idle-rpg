@@ -11,7 +11,7 @@ import { GameState, OfflineRewardSummary, RankingEntry } from '../types/game';
 
 export { localTodayKey };
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 const SAVE_KEY = 'politician_idle_save_v1';
 const LOCAL_RANKING_KEY = 'politician_idle_mock_ranking_v1';
@@ -264,6 +264,16 @@ export function migrateSave(raw: Partial<GameState>, def: GameState): GameState 
       s.deck = filteredDeck;
     }
   }
+
+  // v1.4 Dungeon clear tracking for 1-second sweep unlock (100% backward compatible)
+  const prevClears = raw.dungeonClears;
+  const veteranClearStage =
+    (s.stats.dungeonClears || 0) > 0 || s.maxStage >= 25 ? Math.max(1, s.maxStage) : 0;
+  s.dungeonClears = {
+    gold: typeof prevClears?.gold === 'number' ? prevClears.gold : veteranClearStage,
+    exp: typeof prevClears?.exp === 'number' ? prevClears.exp : veteranClearStage,
+    raid: typeof prevClears?.raid === 'number' ? prevClears.raid : veteranClearStage,
+  };
 
   s.saveVersion = SAVE_VERSION;
   return s;

@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CHARACTER_MAP } from '../../data/characters';
 import {
+  CASH_PACKAGE_MAP,
   CASH_PACKAGES,
+  checkPackageUnlock,
   DAILY_CASH_STIPEND_WON,
   DAILY_SPECIAL_FUND_LIMIT,
   getDailySpecialFundAmount,
@@ -26,6 +28,7 @@ import {
   DiaIcon,
   DiceIcon,
   GavelIcon,
+  LockIcon,
   RelicIcon,
   SparkleIcon,
   StarIcon,
@@ -162,7 +165,7 @@ export const SummonTab: React.FC<SummonTabProps> = ({
         >
           <CrownIcon size={14} />
           <span>패키지 상점</span>
-          {(state.cashWon || 0) >= 9900 && (
+          {(state.cashWon || 0) >= (CASH_PACKAGE_MAP.pkg_ad_remove_vip?.priceWon ?? 19_000) && (
             <span className="px-1.5 py-0.5 rounded-full bg-gold-500 text-ink-950 text-badge num leading-none">
               ₩
             </span>
@@ -496,17 +499,23 @@ export const SummonTab: React.FC<SummonTabProps> = ({
             {CASH_PACKAGES.map((pkg) => {
               const ownedCount = state.ownedPackages?.[pkg.id] || 0;
               const dailyCount = state.daily.packageDailyPurchases?.[pkg.id] || 0;
+              const unlock = checkPackageUnlock(pkg, {
+                summonLevel: state.summonLevel,
+                maxStage: state.maxStage,
+              });
               const isSoldOut =
                 ((pkg.limitType === 'PERMANENT' || pkg.limitType === 'ACCOUNT') &&
                   Boolean(pkg.maxPurchases && ownedCount >= pkg.maxPurchases)) ||
                 (pkg.limitType === 'DAILY' &&
                   Boolean(pkg.maxPurchases && dailyCount >= pkg.maxPurchases));
-              const canAfford = !isSoldOut && (state.cashWon || 0) >= pkg.priceWon;
+              const canAfford =
+                unlock.unlocked && !isSoldOut && (state.cashWon || 0) >= pkg.priceWon;
               const isPermanentActive =
                 pkg.limitType === 'PERMANENT' && ownedCount > 0;
 
-              const limitLabel =
-                pkg.limitType === 'PERMANENT'
+              const limitLabel = !unlock.unlocked
+                ? '잠금됨'
+                : pkg.limitType === 'PERMANENT'
                   ? isPermanentActive
                     ? '영구 적용중'
                     : '계정 1회 영구'
@@ -524,13 +533,15 @@ export const SummonTab: React.FC<SummonTabProps> = ({
                 <div
                   key={pkg.id}
                   className={`ui-frame p-3 space-y-2 ${
-                    isPermanentActive
-                      ? 'ui-frame--patina border-patina-400/80'
-                      : pkg.tone === 'danger'
-                        ? 'ui-frame--danger ui-frame--ornate'
-                        : pkg.tone === 'patina'
-                          ? 'ui-frame--patina'
-                          : 'border-gold-600/75'
+                    !unlock.unlocked
+                      ? 'border-ink-600/80 opacity-85'
+                      : isPermanentActive
+                        ? 'ui-frame--patina border-patina-400/80'
+                        : pkg.tone === 'danger'
+                          ? 'ui-frame--danger ui-frame--ornate'
+                          : pkg.tone === 'patina'
+                            ? 'ui-frame--patina'
+                            : 'border-gold-600/75'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -547,7 +558,7 @@ export const SummonTab: React.FC<SummonTabProps> = ({
                         >
                           {pkg.badgeText}
                         </span>
-                        <span className="font-display text-label text-tx-hi">
+                        <span className="font-extrabold text-label text-tx-hi">
                           {pkg.name}
                         </span>
                       </div>
@@ -558,6 +569,13 @@ export const SummonTab: React.FC<SummonTabProps> = ({
                       {limitLabel}
                     </span>
                   </div>
+
+                  {!unlock.unlocked && unlock.reason && (
+                    <div className="ui-slot px-2.5 py-1.5 border border-dan-500/60 flex items-center gap-1.5 text-badge text-dan-300">
+                      <LockIcon size={12} className="shrink-0" />
+                      <span>{unlock.reason}</span>
+                    </div>
+                  )}
 
                   <ul className="ui-slot p-2 space-y-1">
                     {pkg.perks.map((line, idx) => (
@@ -573,22 +591,27 @@ export const SummonTab: React.FC<SummonTabProps> = ({
 
                   <Button
                     variant={
-                      isPermanentActive
-                        ? 'patina'
-                        : pkg.tone === 'danger'
-                          ? 'red'
-                          : 'gold'
+                      !unlock.unlocked
+                        ? 'ink'
+                        : isPermanentActive
+                          ? 'patina'
+                          : pkg.tone === 'danger'
+                            ? 'red'
+                            : 'gold'
                     }
                     fullWidth
                     hapticTap
                     disabled={!canAfford}
+                    leftIcon={!unlock.unlocked ? <LockIcon size={14} /> : undefined}
                     onClick={() => handleBuyPackage(pkg.id)}
                   >
-                    {isPermanentActive
-                      ? '✓ 영구 패스 활성화 완료'
-                      : isSoldOut
-                        ? '구매 한도 달성'
-                        : `₩${pkg.priceWon.toLocaleString()} 후원금으로 즉시 구매`}
+                    {!unlock.unlocked
+                      ? unlock.reason || '진행도 조건 미달성'
+                      : isPermanentActive
+                        ? '✓ 영구 패스 활성화 완료'
+                        : isSoldOut
+                          ? '구매 한도 달성'
+                          : `₩${pkg.priceWon.toLocaleString()} 후원금으로 즉시 구매`}
                   </Button>
                 </div>
               );
@@ -605,10 +628,10 @@ export const SummonTab: React.FC<SummonTabProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <div className="font-display text-title text-gold-200">
-                  ★10 초과 조각 정산소
+                  🌙5 초과 조각 정산소
                 </div>
                 <p className="text-cap text-tx-lo mt-0.5">
-                  ★10 초월 돌파(+10)분은 안전하게 보호되며, 남는 초과 조각만 공천 인장으로 정산됩니다.
+                  🌙5 초월 돌파(+30)분은 안전하게 보호되며, 남는 초과 조각만 공천 인장으로 정산됩니다.
                 </p>
               </div>
               <div className="ui-slot px-3 py-1.5 border border-patina-500/70 text-right shrink-0">
@@ -627,8 +650,8 @@ export const SummonTab: React.FC<SummonTabProps> = ({
               onClick={() => salvageOverflowShards()}
             >
               {overflowShardSummary.expectedStones > 0
-                ? `★10 잉여 조각 ${overflowShardSummary.copyCount}개 일괄 정산 (+${overflowShardSummary.expectedStones.toLocaleString()} 인장)`
-                : '정산 가능한 ★10 잉여 조각 없음'}
+                ? `🌙5 잉여 조각 ${overflowShardSummary.copyCount}개 일괄 정산 (+${overflowShardSummary.expectedStones.toLocaleString()} 인장)`
+                : '정산 가능한 🌙5 잉여 조각 없음'}
             </Button>
           </div>
 

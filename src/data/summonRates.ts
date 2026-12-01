@@ -12,9 +12,10 @@ export const MAX_SUMMON_LEVEL = 30;
 /**
  * Hardcore Seven-Knights-Idle Style Lv.1 ~ Lv.30 Summon Level Progression!
  * - Lv.1~4: 노말 · 레어 · 에픽 기초 성장
- * - Lv.5 (600회): 🌟 전설(LEGEND) 23인 해금! (0.6% -> 18.0%)
- * - Lv.8 (2,000회): 🔥 신화(MYTHIC) 16인 해금! (0.08% -> 2.50%)
- * - Lv.12 (6,500회): 👑 초월(TRANSCENDENT) 4인방 해금! (0.02% -> 0.50% 극악 도파민!)
+ * - Lv.5 (누적 360회 도달): 🌟 전설(LEGEND) 23인 해금! (0.6% -> 18.0%)
+ * - Lv.8 (누적 1,400회 도달): 🔥 신화(MYTHIC) 16인 해금! (0.08% -> 2.50%)
+ * - Lv.12 (누적 5,000회 도달): 👑 초월(TRANSCENDENT) 4인방 해금! (0.02% -> 0.50% 극악 도파민!)
+ * - Lv.30 MAX (누적 147,000회 도달): 초월 0.50% · 신화 2.50% · 전설 18.0%
  */
 export const SUMMON_LEVELS: SummonLevelTier[] = [
   {
@@ -202,6 +203,13 @@ export const SUMMON_LEVELS: SummonLevelTier[] = [
 export function getSummonTier(level: number): SummonLevelTier {
   const clamped = Math.max(1, Math.min(MAX_SUMMON_LEVEL, Math.floor(level)));
   return SUMMON_LEVELS[clamped - 1];
+}
+
+/** Exact cumulative pull count required to REACH `targetLevel` (Lv.1 = 0, Lv.5 = 360, Lv.8 = 1,400, Lv.12 = 5,000, Lv.30 = 147,000). */
+export function getRequiredPullsForLevel(targetLevel: number): number {
+  const lv = Math.max(1, Math.min(MAX_SUMMON_LEVEL, Math.floor(targetLevel)));
+  if (lv <= 1) return 0;
+  return SUMMON_LEVELS[lv - 2].requiredPullsToNext;
 }
 
 export function calculateSummonLevel(totalPulls: number): {

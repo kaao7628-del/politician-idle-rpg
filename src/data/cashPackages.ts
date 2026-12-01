@@ -1,7 +1,7 @@
 import { IngredientId, Rarity } from '../types/game';
 
-/** Daily virtual cash stipend automatically granted every calendar day on login (₩35,000). */
-export const DAILY_CASH_STIPEND_WON = 35_000;
+/** Daily virtual cash stipend automatically granted every calendar day on login (₩150,000). */
+export const DAILY_CASH_STIPEND_WON = 150_000;
 
 /** Daily free emergency special-activity-fund subsidy limit (replaces broken infinite 100k button). */
 export const DAILY_SPECIAL_FUND_LIMIT = 3;
@@ -18,6 +18,11 @@ export const MAX_RELIC_LEVEL = 999;
 
 export type PackageLimitType = 'PERMANENT' | 'MONTHLY' | 'DAILY' | 'ACCOUNT' | 'UNLIMITED';
 
+export interface PackageUnlockReq {
+  minSummonLevel?: number;
+  minMaxStage?: number;
+}
+
 export interface CashPackageDef {
   id: string;
   name: string;
@@ -27,6 +32,8 @@ export interface CashPackageDef {
   priceWon: number;
   limitType: PackageLimitType;
   maxPurchases?: number;
+  /** Progression gate preventing Day-1 bypass of Summon Level ceilings (Lv.8 Mythic / Lv.12 Transcendent) */
+  unlockReq?: PackageUnlockReq;
   /** Immediate currencies & items granted on purchase */
   grantDia?: number;
   grantDice?: number;
@@ -35,6 +42,25 @@ export interface CashPackageDef {
   guaranteedRarity?: 'LEGEND' | 'MYTHIC' | 'TRANSCENDENT';
   /** Permanent passive description lines */
   perks: string[];
+}
+
+export function checkPackageUnlock(
+  pkg: CashPackageDef,
+  progress: { summonLevel: number; maxStage: number }
+): { unlocked: boolean; reason?: string } {
+  const req = pkg.unlockReq;
+  if (!req) return { unlocked: true };
+  const missing: string[] = [];
+  if (req.minSummonLevel && progress.summonLevel < req.minSummonLevel) {
+    missing.push(`소환 Lv.${req.minSummonLevel} (현재 Lv.${progress.summonLevel})`);
+  }
+  if (req.minMaxStage && progress.maxStage < req.minMaxStage) {
+    missing.push(`스테이지 ${req.minMaxStage} (현재 ${progress.maxStage})`);
+  }
+  if (missing.length > 0) {
+    return { unlocked: false, reason: `해금 조건: ${missing.join(' · ')}` };
+  }
+  return { unlocked: true };
 }
 
 /**
@@ -48,7 +74,7 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     subtitle: '쾌적한 본회의 고속 진행 필수 패스',
     badgeText: '영구 패스',
     tone: 'patina',
-    priceWon: 9_900,
+    priceWon: 19_000,
     limitType: 'PERMANENT',
     maxPurchases: 1,
     grantDia: 5_000,
@@ -64,7 +90,7 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     subtitle: '잠든 사이에도 지역구 표심 풀가동',
     badgeText: '자동사냥',
     tone: 'patina',
-    priceWon: 14_900,
+    priceWon: 29_000,
     limitType: 'PERMANENT',
     maxPurchases: 1,
     grantDia: 8_000,
@@ -78,33 +104,35 @@ export const CASH_PACKAGES: CashPackageDef[] = [
   {
     id: 'pkg_dmg_12x',
     name: '초선 사이다 데미지 ×1.2배 팩',
-    subtitle: '곱연산 최종 피해 1.2배 영구 각인',
+    subtitle: '곱연산 최종 피해 1.2배 영구 각인 (스테이지 5 해금)',
     badgeText: 'DMG ×1.2',
     tone: 'gold',
-    priceWon: 19_000,
+    priceWon: 49_000,
     limitType: 'PERMANENT',
     maxPurchases: 1,
-    grantDia: 10_000,
+    unlockReq: { minMaxStage: 5 },
+    grantDia: 12_000,
     perks: [
       '아군 전원 최종 피해량 영구 ×1.2배 (+20%)',
       '아군 전원 공격 속도 영구 +15%',
-      '구매 즉시 특활비 +10,000 지급',
+      '구매 즉시 특활비 +12,000 지급',
     ],
   },
   {
     id: 'pkg_dmg_20x',
     name: '본회의장 학살자 데미지 ×2.0배 패스',
-    subtitle: '세나키식 최상위 딜뻥 영구 패스 (1.2배 팩과 중첩!)',
+    subtitle: '세나키식 최상위 딜뻥 영구 패스 (스테이지 20 해금 · 1.2배와 중첩!)',
     badgeText: 'DMG ×2.0',
     tone: 'danger',
-    priceWon: 55_000,
+    priceWon: 199_000,
     limitType: 'PERMANENT',
     maxPurchases: 1,
-    grantDia: 25_000,
+    unlockReq: { minMaxStage: 20 },
+    grantDia: 28_000,
     perks: [
       '아군 전원 최종 피해량 영구 ×2.0배 (+100%)',
       '보스 · 월드보스 대상 추가 피해 +35%',
-      '구매 즉시 특활비 +25,000 지급',
+      '구매 즉시 특활비 +28,000 지급',
     ],
   },
   {
@@ -113,65 +141,67 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     subtitle: '매일 자정 특활비 · 주사위 자동 우편 보급',
     badgeText: '30일 정액',
     tone: 'gold',
-    priceWon: 11_000,
+    priceWon: 33_000,
     limitType: 'MONTHLY',
-    grantDia: 8_000,
-    grantDice: 10,
+    grantDia: 10_000,
+    grantDice: 12,
     perks: [
-      '구매 즉시 특활비 +8,000 · 주사위 +10 지급',
+      '구매 즉시 특활비 +10,000 · 주사위 +12 지급',
       '30일간 매일 접속 시 특활비 +6,000 · 주사위 +5 자동 지급',
     ],
   },
   {
     id: 'pkg_mythic_starter',
     name: '신화 공천 스타터 패키지',
-    subtitle: '신화 16인 확정 영입 + 잠재력 주사위 보급',
+    subtitle: '소환 Lv.8 & 스테이지 15 해금 · 신화 16인 확정 영입',
     badgeText: '계정 3회',
     tone: 'gold',
-    priceWon: 33_000,
+    priceWon: 129_000,
     limitType: 'ACCOUNT',
     maxPurchases: 3,
-    grantDia: 20_000,
+    unlockReq: { minSummonLevel: 8, minMaxStage: 15 },
+    grantDia: 25_000,
     grantDice: 25,
     grantIngredients: { hanwoo: 2 },
     guaranteedRarity: 'MYTHIC',
     perks: [
-      '신화 등급 정치인 1명 즉시 확정 영입',
-      '특활비 +20,000 · 여론조사 주사위 +25',
+      '신화 등급 정치인 1명 즉시 확정 영입 (소환 Lv.8 천장 준수)',
+      '특활비 +25,000 · 여론조사 주사위 +25',
       '특등급 한우 회식 재료 +2개',
     ],
   },
   {
     id: 'pkg_transcendent_emperor',
     name: '여의도 초월 황제 트럭 패키지',
-    subtitle: '4일 후원금 적금 목표! 초월 4인방 확정 강림',
+    subtitle: '3일 후원금 적금 목표! 소환 Lv.12 & 스테이지 35 해금 · 초월 4인방 확정',
     badgeText: '일일 1회',
     tone: 'danger',
-    priceWon: 119_000,
+    priceWon: 450_000,
     limitType: 'DAILY',
     maxPurchases: 1,
-    grantDia: 45_000,
+    unlockReq: { minSummonLevel: 12, minMaxStage: 35 },
+    grantDia: 60_000,
     grantDice: 60,
     grantPartyPoints: 3,
     grantIngredients: { hanwoo: 3 },
     guaranteedRarity: 'TRANSCENDENT',
     perks: [
       '초월 등급(세종·박정희·노무현·이순신) 1명 확정 강림!',
-      '특활비 +45,000 · 여론조사 주사위 +60',
+      '특활비 +60,000 · 여론조사 주사위 +60',
       '당헌 포인트 +3 · 특등급 한우 +3개',
     ],
   },
   {
     id: 'pkg_dia_pouch',
     name: '긴급 특활비 충전 서류가방',
-    subtitle: '남은 일일 후원금으로 언제든 즉시 교환',
+    subtitle: '남은 일일 후원금(₩150,000)으로 언제든 즉시 교환',
     badgeText: '상시 구매',
     tone: 'gold',
-    priceWon: 15_000,
+    priceWon: 30_000,
     limitType: 'UNLIMITED',
-    grantDia: 9_000,
+    grantDia: 12_000,
     grantDice: 8,
-    perks: ['특활비 +9,000 · 여론조사 주사위 +8 즉시 지급'],
+    perks: ['특활비 +12,000 · 여론조사 주사위 +8 즉시 지급'],
   },
 ];
 

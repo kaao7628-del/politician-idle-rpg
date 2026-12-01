@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CHARACTER_MAP } from '../../data/characters';
+import { resolveHeroCombatForm } from '../../data/dualFormCombat';
 import { KFA_TRIO_IDS, MEME_AVENGERS_IDS, SYNERGIES } from '../../data/synergies';
 import { haptic } from '../../hooks/useHoldRepeat';
 import { useGame } from '../../state/gameStore';
@@ -166,9 +167,15 @@ export const DeckTab: React.FC = () => {
   const deckDefs = useMemo(
     () =>
       state.deck
-        .map((id) => CHARACTER_MAP[id])
+        .map((id) => {
+          const def = CHARACTER_MAP[id];
+          if (!def) return null;
+          const variant = state.heroVariants[id] || state.satireMode || 'ANTI';
+          const form = resolveHeroCombatForm(def, variant);
+          return form.roleChanged ? { ...def, role: form.role } : def;
+        })
         .filter((c): c is CharacterDef => Boolean(c)),
-    [state.deck]
+    [state.deck, state.heroVariants, state.satireMode]
   );
 
   const activeSynergyIds = useMemo(
@@ -288,7 +295,7 @@ export const DeckTab: React.FC = () => {
               }}
               className="!min-h-[44px]"
             >
-              최강 자동편성
+              스마트 자동편성
             </Button>
           }
         />
@@ -606,7 +613,15 @@ export const DeckTab: React.FC = () => {
                       </span>
 
                       <span className="absolute top-0.5 right-0.5 w-4 h-4 rounded-xs bg-ink-950/85 flex items-center justify-center">
-                        <RoleIcon role={hero.role} size={11} />
+                        <RoleIcon
+                          role={
+                            resolveHeroCombatForm(
+                              hero,
+                              state.heroVariants[hero.id] || state.satireMode || 'ANTI'
+                            ).role
+                          }
+                          size={11}
+                        />
                       </span>
 
                       {/* Clear Dispatched Lock Overlay */}

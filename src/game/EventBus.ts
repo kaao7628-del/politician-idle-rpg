@@ -1,8 +1,22 @@
-import { BattleMode, CharacterDef, HeroVariant, PvPDeckSnapshotItem, Rarity, RankingEntry } from '../types/game';
+import {
+  BattleMode,
+  CharacterDef,
+  CharacterSkill,
+  HeroVariant,
+  PvPDeckSnapshotItem,
+  Rarity,
+  RankingEntry,
+  Role,
+} from '../types/game';
 
 export interface CombatHeroConfig {
   def: CharacterDef;
   variant: HeroVariant;
+  activeRole: Role;
+  activeSkill: CharacterSkill;
+  activeAttackRange: number;
+  activeAttackSpeed: number;
+  formBiasLabel?: string;
   level: number;
   stars: number;
   atk: number;
@@ -84,6 +98,7 @@ export interface BattleHudUpdate {
   skillSlots: SkillSlotState[];
   wbDamage?: number;
   wbPhase?: 0 | 1 | 2 | 3;
+  dungeonGimmickText?: string;
 }
 
 export interface BattleModeCompleteEvent {

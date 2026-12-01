@@ -22,6 +22,74 @@ const UPGRADE_GROWTH: Record<keyof StatUpgrades, number> = {
   goldGain: 1.15,
 };
 
+export const UPGRADE_TIER_START = 100;
+export const UPGRADE_TIER_STEP = 25;
+export const UPGRADE_ATK_TIER_MULT = 4.55;
+export const UPGRADE_HP_TIER_MULT = 1.9;
+export const HERO_BREAK_START = 60;
+export const HERO_BREAK_STEP = 10;
+export const HERO_LEVEL_TIER_MULT = 2.75;
+
+/**
+ * Exponential milestone multiplier for account ATK upgrade (언변력).
+ * - Lv.1~99: classic linear (+22%/lv) so early/mid progression preserves authentic boss tension.
+ * - Lv.100+: exponential breakthrough every 25 levels (×4.55/tier, +9.5%/step within tier),
+ *   matching EnemyHP (1.22^s) asymptotically (~1.218^s combined with hero levels) past Stage 1,500+
+ *   without causing either early 0.00s stomps or Stage 105~120 brick walls.
+ */
+export function getUpgradeAtkMultiplier(level: number): number {
+  const lv = Math.max(1, Math.floor(level));
+  if (lv < UPGRADE_TIER_START) {
+    return 1 + (lv - 1) * 0.22;
+  }
+  const tier = Math.floor((lv - UPGRADE_TIER_START) / UPGRADE_TIER_STEP);
+  const rem = (lv - UPGRADE_TIER_START) % UPGRADE_TIER_STEP;
+  return 28 * Math.pow(UPGRADE_ATK_TIER_MULT, tier) * (1 + rem * 0.095);
+}
+
+/**
+ * Exponential milestone multiplier for account HP upgrade (맷집).
+ * - Lv.1~99: classic linear (+24%/lv).
+ * - Lv.100+: exponential breakthrough every 25 levels (×1.90/tier, +2.8%/step within tier),
+ *   aligned with EnemyATK (1.16^s) asymptotically (~1.160^s combined with hero levels).
+ */
+export function getUpgradeHpMultiplier(level: number): number {
+  const lv = Math.max(1, Math.floor(level));
+  if (lv < UPGRADE_TIER_START) {
+    return 1 + (lv - 1) * 0.24;
+  }
+  const tier = Math.floor((lv - UPGRADE_TIER_START) / UPGRADE_TIER_STEP);
+  const rem = (lv - UPGRADE_TIER_START) % UPGRADE_TIER_STEP;
+  return 28 * Math.pow(UPGRADE_HP_TIER_MULT, tier) * (1 + rem * 0.028);
+}
+
+/**
+ * Exponential 10-level breakthrough multiplier for individual hero levels.
+ * - Lv.1~59: classic linear (+18%/lv).
+ * - Lv.60+: exponential breakthrough every 10 levels (×2.75/tier, +12%/step within tier).
+ */
+export function getHeroLevelMultiplier(level: number): number {
+  const lv = Math.max(1, Math.floor(level));
+  if (lv < HERO_BREAK_START) {
+    return 1 + (lv - 1) * 0.18;
+  }
+  const tier = Math.floor((lv - HERO_BREAK_START) / HERO_BREAK_STEP);
+  const rem = (lv - HERO_BREAK_START) % HERO_BREAK_STEP;
+  return 15 * Math.pow(HERO_LEVEL_TIER_MULT, tier) * (1 + rem * 0.12);
+}
+
+export function getUpgradeTier(level: number): number {
+  const lv = Math.max(1, Math.floor(level));
+  if (lv < UPGRADE_TIER_START) return 0;
+  return Math.floor((lv - UPGRADE_TIER_START) / UPGRADE_TIER_STEP) + 1;
+}
+
+export function getNextMilestoneLevel(level: number, step: number, startAt = step): number {
+  const lv = Math.max(1, Math.floor(level));
+  if (lv < startAt) return startAt;
+  return startAt + (Math.floor((lv - startAt) / step) + 1) * step;
+}
+
 export function getUpgradeMaxLevel(stat: keyof StatUpgrades): number {
   if (stat === 'critRate') return 120; // up to +60%
   if (stat === 'aspd') return 100; // up to +100%
@@ -36,6 +104,7 @@ export function getUpgradeCost(
   const raw = Math.floor(
     UPGRADE_BASE_COST[stat] * Math.pow(UPGRADE_GROWTH[stat], Math.max(0, level - 1))
   );
+  if (!Number.isFinite(raw)) return Infinity;
   if (discountPct > 0) {
     return Math.max(1, Math.floor(raw * (1 - discountPct / 100)));
   }
@@ -110,7 +179,8 @@ export function getRelicUpgradeRequirement(level: number): number {
 }
 
 export function getHeroLevelUpCost(level: number): number {
-  return Math.floor(45 * Math.pow(1.16, Math.max(0, level - 1)));
+  const raw = Math.floor(45 * Math.pow(1.16, Math.max(0, level - 1)));
+  return Number.isFinite(raw) ? raw : Infinity;
 }
 
 export function getBulkHeroLevelUpCost(

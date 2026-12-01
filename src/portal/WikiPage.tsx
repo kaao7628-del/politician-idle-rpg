@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { HeroPortrait } from '../components/HeroPortrait';
 import { CHARACTERS } from '../data/characters';
+import { resolveHeroCombatForm } from '../data/dualFormCombat';
 import { hrefFor, WikiFormParam } from '../router';
 import {
   CharacterDef,
@@ -462,7 +463,10 @@ export const WikiPage: React.FC<WikiPageProps> = ({ initialForm }) => {
                         </span>
                       )}
                     </div>
-                    <RoleIcon role={hero.role} size={13} />
+                    <RoleIcon
+                      role={resolveHeroCombatForm(hero, effectiveVariant).role}
+                      size={13}
+                    />
                   </div>
                 </div>
               </a>

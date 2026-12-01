@@ -81,7 +81,7 @@
   /* ---- Typography ---- */
   --font-ui: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
   --font-display: 'Black Han Sans', 'Pretendard Variable', Pretendard, 'Noto Sans KR', sans-serif;
-  --font-num: 'Black Han Sans', 'Pretendard Variable', Pretendard, 'Noto Sans KR', sans-serif;
+  --font-num: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
 
   /* ---- Motion ---- */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);

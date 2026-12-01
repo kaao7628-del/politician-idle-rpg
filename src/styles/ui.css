@@ -210,7 +210,8 @@
   .icon-btn {
     position: relative;
     width: var(--tap);
-    min-height: var(--tap);
+    min-height: 48px;
+    padding: 1px 0 3px;
     display: inline-flex;
     flex-direction: column;
     align-items: center;
@@ -321,12 +322,25 @@
     background: linear-gradient(180deg, #1b2438 0%, #0d111c 100%);
   }
   .title-plate--sm > span {
-    padding: 2px 14px;
+    padding: 3px 14px;
+    font-family: var(--font-ui);
+    font-weight: 800;
     font-size: 12px;
+    letter-spacing: -0.01em;
   }
   .title-plate--lg > span {
     padding: 6px 26px;
     font-size: 18px;
+  }
+
+  /* 15px 미만 소형 UI 뱃지·라벨에서 두꺼운 Black Han Sans 뭉개짐 방지 */
+  .font-display.text-badge,
+  .font-display.text-cap,
+  .font-display.text-body,
+  .font-display.text-label {
+    font-family: var(--font-ui);
+    font-weight: 800;
+    letter-spacing: -0.015em;
   }
 
   /* ===== 섹션 헤더 ===== */
@@ -342,8 +356,9 @@
   /* ===== 숫자 (Tabular / 금속 금박) ===== */
   .num {
     font-family: var(--font-num);
+    font-weight: 800;
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
   }
   .num-outline {
     text-shadow:

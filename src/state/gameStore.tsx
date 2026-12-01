@@ -10,6 +10,7 @@ import React, {
 import { CHARACTERS, CHARACTER_MAP, getCharacterDialogues } from '../data/characters';
 import {
   CASH_PACKAGE_MAP,
+  checkPackageUnlock,
   DAILY_CASH_STIPEND_WON,
   DAILY_SPECIAL_FUND_LIMIT,
   getBreakthroughCopyCost,
@@ -21,6 +22,7 @@ import {
   SHARD_SHOP_ITEMS,
   SHARD_SOULSTONE_YIELD,
 } from '../data/cashPackages';
+import { resolveHeroCombatForm } from '../data/dualFormCombat';
 import { DISH_RECIPE_MAP, DISH_UNLOCK_STAGE } from '../data/dishes';
 import {
   EXPEDITION_INSTANT_DAILY_LIMIT,
@@ -67,12 +69,18 @@ import {
   saveLocalGameState,
   syncPlayerRanking,
 } from '../services/storageAdapter';
+import { buildSmartBestDeck } from '../systems/autoDeck';
 import { BadgeSummary, selectBadges } from '../systems/badges';
 import {
   makeEmptyDaily,
   makeEmptyLifetimeStats,
   rolloverDaily,
 } from '../systems/daily';
+import {
+  computeDungeonClearRewards,
+  DUNGEON_META,
+  DungeonKind,
+} from '../systems/dungeonRewards';
 import {
   canAffordDish,
   computeCookResult,
@@ -115,10 +123,14 @@ import {
   getBulkHeroLevelUpCost,
   getBulkUpgradeCost,
   getHeroAscendRequirement,
+  getHeroLevelMultiplier,
   getHeroLevelUpCost,
   getHeroStarMultiplier,
+  getNextMilestoneLevel,
   getRelicUpgradeRequirement,
+  getUpgradeAtkMultiplier,
   getUpgradeCost,
+  getUpgradeHpMultiplier,
   getUpgradeMaxLevel,
   mergeRewardBundles,
 } from '../systems/rewards';
@@ -157,10 +169,14 @@ export {
   getBulkHeroLevelUpCost,
   getBulkUpgradeCost,
   getHeroAscendRequirement,
+  getHeroLevelMultiplier,
   getHeroLevelUpCost,
   getHeroStarMultiplier,
+  getNextMilestoneLevel,
   getRelicUpgradeRequirement,
+  getUpgradeAtkMultiplier,
   getUpgradeCost,
+  getUpgradeHpMultiplier,
   getUpgradeMaxLevel,
 };
 
@@ -240,6 +256,11 @@ function makeDefaultState(): GameState {
       exp: 3,
       raid: 3,
       lastResetDate: today,
+    },
+    dungeonClears: {
+      gold: 0,
+      exp: 0,
+      raid: 0,
     },
     partyPointsEarned: 0,
     traits: {},
@@ -449,6 +470,8 @@ export interface GameContextValue {
   claimOfflineReward: () => void;
   challengeBossNow: () => void;
   enterDungeon: (kind: 'gold' | 'exp' | 'raid') => void;
+  sweepDungeon: (kind: DungeonKind, count?: 1 | 'ALL') => RewardBundle | null;
+  sweepAllDungeons: () => RewardBundle | null;
   enterTower: () => void;
   startPvP: (rival: RankingEntry) => void;
   abandonBattle: () => void;
@@ -560,7 +583,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const deckDefs = state.deck
       .map((id) => CHARACTER_MAP[id])
       .filter((c): c is CharacterDef => Boolean(c));
-    const synergies = evaluateSynergies(deckDefs);
+    const effectiveDeckDefs = deckDefs.map((def) => {
+      const variant: HeroVariant = state.heroVariants[def.id] || state.satireMode || 'ANTI';
+      const form = resolveHeroCombatForm(def, variant);
+      return form.roleChanged ? { ...def, role: form.role } : def;
+    });
+    const synergies = evaluateSynergies(effectiveDeckDefs);
     const traitBonuses = computeTraitBonuses(state.traits);
     const dishBonuses = computeDishBonuses(state.activeBuffs, now);
 
@@ -643,8 +671,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const totalExpBonusPct = (baseExpMult * dishBonuses.expMult - 1) * 100;
 
     // Combat multipliers (separate multiplicative buckets: Upgrade * A * T * D * P * Packages)
-    const upgAtkMult = 1 + (state.upgrades.atk - 1) * 0.22;
-    const upgHpMult = 1 + (state.upgrades.hp - 1) * 0.24;
+    // v1.4.0: Exponential tier jump every 25 levels (atk x4.5, hp x2.0) keeps pace past Stage 1,000+
+    const upgAtkMult = getUpgradeAtkMultiplier(state.upgrades.atk);
+    const upgHpMult = getUpgradeHpMultiplier(state.upgrades.hp);
     const addAtkPct = codexAtkPct + relicAtkPct + synergies.atkPct;
     const addHpPct = codexHpPct + relicHpPct + synergies.hpPct;
 
@@ -667,18 +696,21 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const pkgCdrPct = hasAutoHuntPkg ? 10 : 0;
 
     const buildHeroConfig = (def: CharacterDef, owned: OwnedHero): CombatHeroConfig => {
+      const variant: HeroVariant = state.heroVariants[def.id] || state.satireMode || 'ANTI';
+      const form = resolveHeroCombatForm(def, variant);
       const pot = owned.potential ?? state.heroPotentials[def.id];
       const P = computePotentialBonuses(pot);
-      const levelMult = 1 + (owned.level - 1) * 0.18;
+      // v1.4.0: Hero 10-level breakthrough exponential jump (x2.7 per 10 levels)
+      const levelMult = getHeroLevelMultiplier(owned.level);
       const starMult = getHeroStarMultiplier(owned.stars) * (1 + (owned.breakthrough || 0) * 0.3);
 
       const atk = Math.floor(
-        def.baseAtk * levelMult * starMult * globalAtkMult * (1 + P.atkPct / 100)
+        form.baseAtk * levelMult * starMult * globalAtkMult * (1 + P.atkPct / 100)
       );
       const maxHp = Math.floor(
-        def.baseHp * levelMult * starMult * globalHpMult * 2.2 * (1 + P.hpPct / 100)
+        form.baseHp * levelMult * starMult * globalHpMult * 2.2 * (1 + P.hpPct / 100)
       );
-      const defStat = Math.floor(def.baseDef * levelMult * starMult * globalDefMult);
+      const defStat = Math.floor(form.baseDef * levelMult * starMult * globalDefMult);
 
       const critRate = Math.min(
         95,
@@ -717,7 +749,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return {
         def,
-        variant: state.heroVariants[def.id] || state.satireMode || 'ANTI',
+        variant,
+        activeRole: form.role,
+        activeSkill: form.skill,
+        activeAttackRange: form.attackRange,
+        activeAttackSpeed: form.attackSpeed,
+        formBiasLabel: form.statBiasLabel || undefined,
         level: owned.level,
         stars: owned.stars,
         atk,
@@ -1175,10 +1212,25 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           const nextCounters = { ...prev.daily.counters };
           const nextStats = { ...prev.stats };
+          const nextDungeonClears = {
+            gold: prev.dungeonClears?.gold || 0,
+            exp: prev.dungeonClears?.exp || 0,
+            raid: prev.dungeonClears?.raid || 0,
+          };
 
           if (isDungeon && ev.victory) {
             nextCounters.dungeonClears += 1;
             nextStats.dungeonClears += 1;
+            const kind: DungeonKind =
+              ev.mode === 'DUNGEON_GOLD'
+                ? 'gold'
+                : ev.mode === 'DUNGEON_EXP'
+                  ? 'exp'
+                  : 'raid';
+            nextDungeonClears[kind] = Math.max(
+              nextDungeonClears[kind],
+              Math.max(1, ev.stageOrFloor)
+            );
           }
           if (ev.mode === 'TOWER') {
             nextCounters.towerAttempts = (nextCounters.towerAttempts || 0) + 1;
@@ -1196,6 +1248,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             pollDice: prev.pollDice + towerBonusDice,
             partyPointsEarned: prev.partyPointsEarned + towerBonusPartyPts,
             towerFloor: nextTowerFloor,
+            dungeonClears: nextDungeonClears,
             daily: { ...prev.daily, counters: nextCounters },
             stats: nextStats,
             unlockedMilestones: Array.from(milestones),
@@ -1486,32 +1539,30 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const autoBuildBestDeck = useCallback(() => {
-    sound.playUpgrade();
-    setState((prev) => {
-      const dispatched = getDispatchedHeroIds(prev.expeditions);
-      const ownedList = Object.values(prev.ownedHeroes).filter(
-        (oh) => !dispatched.has(oh.id)
-      );
-      if (ownedList.length === 0) return prev;
-      const scored = ownedList
-        .map((oh) => {
-          const def = CHARACTER_MAP[oh.id];
-          if (!def) return { id: oh.id, score: 0 };
-          const score =
-            (def.baseAtk * 4 + def.baseHp * 0.4) *
-            RARITY_META[def.rarity].powerMult *
-            (1 + oh.level * 0.18) *
-            getHeroStarMultiplier(oh.stars) *
-            (1 + (oh.breakthrough || 0) * 0.3);
-          return { id: oh.id, score };
-        })
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 10)
-        .map((x) => x.id);
-      if (scored.length === 0) return prev;
-      return { ...prev, deck: scored };
+    const cur = stateRef.current;
+    const b = bonusesRef.current;
+    const dispatched = getDispatchedHeroIds(cur.expeditions);
+    const result = buildSmartBestDeck({
+      ownedHeroes: cur.ownedHeroes,
+      heroPotentials: cur.heroPotentials,
+      dispatchedIds: dispatched,
+      satireMode: cur.satireMode,
+      heroVariants: cur.heroVariants,
+      baseAtkPct: b.codexAtkPct + b.relicAtkPct,
+      baseCritRate: 12 + (cur.upgrades.critRate - 1) * 0.5 + b.relicCritRate,
+      baseCritDmg: 160 + (cur.upgrades.critDmg - 1) * 8 + b.relicCritDmg + b.traitBonuses.critDmgPct,
+      baseAspdPct: (cur.upgrades.aspd - 1) + b.relicAspdPct,
+      maxSize: 10,
     });
-    showToast('최강 10인 덱 자동 편성 완료');
+    if (result.deck.length === 0) return;
+
+    sound.playUpgrade();
+    setState((prev) => ({ ...prev, deck: result.deck }));
+
+    const rc = result.roleCounts;
+    showToast(
+      `스마트 자동편성 완료! (시너지 ${result.activeSynergyNames.length}종 · 탱${rc.TANK} 근${rc.MELEE} 원${rc.RANGED} 서${rc.SUPPORT})`
+    );
   }, [showToast]);
 
   const summonHeroes = useCallback(
@@ -1709,6 +1760,15 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const ownedCount = cur.ownedPackages?.[pkgId] || 0;
       const dailyCount = cur.daily.packageDailyPurchases?.[pkgId] || 0;
 
+      const unlock = checkPackageUnlock(pkg, {
+        summonLevel: cur.summonLevel,
+        maxStage: cur.maxStage,
+      });
+      if (!unlock.unlocked) {
+        vibrate([12, 30, 12]);
+        showToast(unlock.reason || '아직 해금되지 않은 패키지입니다.');
+        return null;
+      }
       if (
         (pkg.limitType === 'PERMANENT' || pkg.limitType === 'ACCOUNT') &&
         pkg.maxPurchases &&
@@ -1723,7 +1783,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       if ((cur.cashWon || 0) < pkg.priceWon) {
         vibrate([12, 30, 12]);
-        showToast('정치 후원금이 부족합니다. (매일 첫 접속 시 +35,000원 지급)');
+        showToast(
+          `정치 후원금이 부족합니다. (매일 첫 접속 시 +₩${DAILY_CASH_STIPEND_WON.toLocaleString()} 지급)`
+        );
         return null;
       }
 
@@ -1934,7 +1996,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       showToast('광고제거 · 3배속 영구 패스가 영구 적용 중입니다.');
       return;
     }
-    showToast('패키지 상점에서 무료 후원금(₩9,900)으로 해금할 수 있습니다.');
+    const vipPrice = CASH_PACKAGE_MAP.pkg_ad_remove_vip?.priceWon ?? 19_000;
+    showToast(
+      `패키지 상점에서 무료 후원금(₩${vipPrice.toLocaleString()})으로 해금할 수 있습니다.`
+    );
   }, [showToast]);
 
   const toggleAutoBoss = useCallback(() => {
@@ -2071,6 +2136,149 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     [showToast]
   );
+
+  const sweepDungeon = useCallback(
+    (kind: DungeonKind, count: 1 | 'ALL' = 1): RewardBundle | null => {
+      const cur = stateRef.current;
+      const clearedStage = cur.dungeonClears?.[kind] || 0;
+      if (clearedStage <= 0) {
+        vibrate([12, 30, 12]);
+        showToast('먼저 해당 던전을 1회 직접 클리어해야 즉시 소탕이 해금됩니다.');
+        return null;
+      }
+      const tickets = cur.dungeonTickets[kind] || 0;
+      if (tickets <= 0) {
+        vibrate([12, 30, 12]);
+        showToast('무료 입장권이 모두 소진되었습니다. (자정 충전)');
+        return null;
+      }
+
+      const runs = count === 'ALL' ? tickets : Math.min(1, tickets);
+      const b = bonusesRef.current;
+      const reward = computeDungeonClearRewards(
+        kind,
+        Math.max(cur.stage, clearedStage),
+        b.totalGoldBonusPct,
+        b.totalExpBonusPct,
+        b.traitBonuses.dungeonRewardPct,
+        runs
+      );
+
+      setState((prev) => {
+        const avail = prev.dungeonTickets[kind] || 0;
+        if (avail < runs || (prev.dungeonClears?.[kind] || 0) <= 0) return prev;
+        const { nextState } = applyRewardBundle(prev, reward);
+        return {
+          ...nextState,
+          dungeonTickets: {
+            ...nextState.dungeonTickets,
+            [kind]: avail - runs,
+          },
+          daily: {
+            ...nextState.daily,
+            counters: {
+              ...nextState.daily.counters,
+              dungeonClears: nextState.daily.counters.dungeonClears + runs,
+            },
+          },
+          stats: {
+            ...nextState.stats,
+            dungeonClears: nextState.stats.dungeonClears + runs,
+          },
+        };
+      });
+
+      const meta = DUNGEON_META[kind];
+      sound.playSummonFanfare(true, runs >= 3);
+      vibrate([15, 25, 35]);
+      setLastResultModal({
+        mode: meta.mode,
+        victory: true,
+        title: `${meta.title} 즉시 소탕`,
+        subtitle: `입장권 ${runs}장 1초 완료 · 당헌 보너스 반영`,
+        rewards: reward,
+        dungeonKind: kind,
+        canRetry: false,
+      });
+      return reward;
+    },
+    [showToast]
+  );
+
+  const sweepAllDungeons = useCallback((): RewardBundle | null => {
+    const cur = stateRef.current;
+    const b = bonusesRef.current;
+    const kinds: DungeonKind[] = ['gold', 'exp', 'raid'];
+    const plan: Array<{ kind: DungeonKind; runs: number; reward: RewardBundle }> = [];
+
+    for (const kind of kinds) {
+      const clearedStage = cur.dungeonClears?.[kind] || 0;
+      const tickets = cur.dungeonTickets[kind] || 0;
+      if (clearedStage > 0 && tickets > 0) {
+        const reward = computeDungeonClearRewards(
+          kind,
+          Math.max(cur.stage, clearedStage),
+          b.totalGoldBonusPct,
+          b.totalExpBonusPct,
+          b.traitBonuses.dungeonRewardPct,
+          tickets
+        );
+        plan.push({ kind, runs: tickets, reward });
+      }
+    }
+
+    if (plan.length === 0) {
+      vibrate([12, 30, 12]);
+      showToast('소탕 가능한 클리어 던전 입장권이 없습니다.');
+      return null;
+    }
+
+    const totalRuns = plan.reduce((s, p) => s + p.runs, 0);
+    const merged = mergeRewardBundles(plan.map((p) => p.reward));
+
+    setState((prev) => {
+      const nextTickets = { ...prev.dungeonTickets };
+      const granted: RewardBundle[] = [];
+      let actualRuns = 0;
+      for (const item of plan) {
+        const avail = nextTickets[item.kind] || 0;
+        if (avail >= item.runs && (prev.dungeonClears?.[item.kind] || 0) > 0) {
+          nextTickets[item.kind] = avail - item.runs;
+          actualRuns += item.runs;
+          granted.push(item.reward);
+        }
+      }
+      if (actualRuns <= 0) return prev;
+      const { nextState } = applyRewardBundle(prev, mergeRewardBundles(granted));
+      return {
+        ...nextState,
+        dungeonTickets: nextTickets,
+        daily: {
+          ...nextState.daily,
+          counters: {
+            ...nextState.daily.counters,
+            dungeonClears: nextState.daily.counters.dungeonClears + actualRuns,
+          },
+        },
+        stats: {
+          ...nextState.stats,
+          dungeonClears: nextState.stats.dungeonClears + actualRuns,
+        },
+      };
+    });
+
+    sound.playSummonFanfare(true, true);
+    vibrate([20, 30, 45]);
+    setLastResultModal({
+      mode: 'DUNGEON_RAID',
+      victory: true,
+      title: `일일 던전 일괄 소탕 (${totalRuns}회)`,
+      subtitle: plan.map((p) => `${DUNGEON_META[p.kind].title} ×${p.runs}`).join(' · '),
+      rewards: merged,
+      canRetry: false,
+    });
+    return merged;
+  }, [showToast]);
 
   const enterTower = useCallback(() => {
     sound.playClick();
@@ -2912,6 +3120,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         claimOfflineReward,
         challengeBossNow,
         enterDungeon,
+        sweepDungeon,
+        sweepAllDungeons,
         enterTower,
         startPvP,
         abandonBattle,

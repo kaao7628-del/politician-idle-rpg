@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { DAILY_CASH_STIPEND_WON } from '../data/cashPackages';
 import { useGame } from '../state/gameStore';
 import {
   computeWorldBossTier,
@@ -182,7 +183,7 @@ export const TopHud: React.FC<TopHudProps> = ({
             className="flex items-center gap-1.5 min-h-tap min-w-0 pr-1.5 rounded-sm text-left active:translate-y-[1px] transition-transform"
           >
             <div className="relative w-8 h-8 rounded-full shrink-0 grid place-items-center bg-gradient-to-b from-gold-500/35 to-ink-900 border border-gold-400/80 shadow-frame">
-              <span className="font-display text-[13px] text-gold-200 leading-none">
+              <span className="font-extrabold text-[13px] text-gold-200 leading-none">
                 {nickInitial}
               </span>
               {state.equippedTitle && (
@@ -239,7 +240,7 @@ export const TopHud: React.FC<TopHudProps> = ({
                 }
               }}
               className="ui-slot w-[84px] h-[22px] px-1.5 flex items-center gap-0.5 border border-amber-500/70 active:scale-95 transition-transform"
-              title="정치 후원금 캐시 (매일 +35,000원 지급 · 패키지 상점)"
+              title={`정치 후원금 캐시 (매일 +₩${DAILY_CASH_STIPEND_WON.toLocaleString()} 지급 · 패키지 상점)`}
             >
               <span className="text-[10px] font-extrabold text-gold-300 leading-none shrink-0">
                 ₩
@@ -403,6 +404,11 @@ export const TopHud: React.FC<TopHudProps> = ({
                   style={{ width: `${bossHpPct}%` }}
                 />
               </div>
+              {hud.dungeonGimmickText && (
+                <div className="mt-1 text-badge text-gold-200 font-bold text-center truncate">
+                  {hud.dungeonGimmickText}
+                </div>
+              )}
             </div>
           ) : (
             <div className="flex items-center gap-1.5 px-1">

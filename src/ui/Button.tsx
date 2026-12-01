@@ -146,7 +146,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
           {showDot && <span className="dot" />}
         </span>
         {label && (
-          <span className="text-badge text-tx-hi leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] whitespace-nowrap">
+          <span className="text-badge font-bold text-tx-hi leading-[1.2] pt-[1px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] whitespace-nowrap">
             {label}
           </span>
         )}

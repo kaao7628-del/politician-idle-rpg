@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { CASH_PACKAGE_MAP } from '../data/cashPackages';
 import {
   CHARACTERS,
   CHARACTER_MAP,
@@ -449,7 +450,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="text-cap text-tx-lo">
                       {state.vipPassActive
                         ? '3배속 · 자동 FEVER · 보상 +50% 영구 적용중'
-                        : '일일 후원금(₩9,900)으로 패키지 상점에서 해금'}
+                        : `일일 후원금(₩${(CASH_PACKAGE_MAP.pkg_ad_remove_vip?.priceWon ?? 19_000).toLocaleString()})으로 패키지 상점에서 해금`}
                     </div>
                   </div>
                 </div>

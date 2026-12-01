@@ -1,7 +1,9 @@
-// Zero-cost Web Audio API Procedural Sound & Multi-Track BGM Synthesizer
-// Produces juicy combat SFX AND lively satirical RPG background music (Field Day, Field Night, Boss Battle)!
+// Zero-cost Web Audio API Procedural Sound & Multi-Track BGM Synthesizer (v1.4.0)
+// Features Master DynamicsCompressor Limiter, SFX Lowpass Warmth, and Active Voice Polyphony Guard
+// so 3x-speed 10v10 battles NEVER clip, distort, or crackle on mobile speakers!
 
 export type BgmTrack = 'FIELD_DAY' | 'FIELD_NIGHT' | 'BOSS_BATTLE';
+type VoicePriority = 'LOW' | 'NORMAL' | 'HIGH';
 
 interface BgmPattern {
   stepMs: number;
@@ -31,8 +33,8 @@ const BGM_PATTERNS: Record<BgmTrack, BgmPattern> = {
     ],
     leadWave: 'triangle',
     bassWave: 'sine',
-    leadVol: 0.024,
-    bassVol: 0.032,
+    leadVol: 0.022,
+    bassVol: 0.03,
   },
   // Sleek late-night broadcast / Gwanghwamun groove (A minor pentatonic synth)
   FIELD_NIGHT: {
@@ -51,8 +53,8 @@ const BGM_PATTERNS: Record<BgmTrack, BgmPattern> = {
     ],
     leadWave: 'triangle',
     bassWave: 'triangle',
-    leadVol: 0.024,
-    bassVol: 0.03,
+    leadVol: 0.022,
+    bassVol: 0.028,
   },
   // Urgent high-energy parliamentary Boss / Raid / PvP showdown (D harmonic minor)
   BOSS_BATTLE: {
@@ -71,20 +73,37 @@ const BGM_PATTERNS: Record<BgmTrack, BgmPattern> = {
     ],
     leadWave: 'sawtooth',
     bassWave: 'triangle',
-    leadVol: 0.018,
-    bassVol: 0.032,
+    leadVol: 0.016,
+    bassVol: 0.03,
   },
+};
+
+const VOICE_CAP: Record<VoicePriority, number> = {
+  LOW: 7,
+  NORMAL: 10,
+  HIGH: 14,
 };
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
+  private bgmBus: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  private sfxFilter: BiquadFilterNode | null = null;
+
   private enabled = true;
   private bgmEnabled = true;
   private currentTrack: BgmTrack = 'FIELD_DAY';
   private bgmStep = 0;
   private bgmTimerId: number | null = null;
   private gestureBound = false;
+
+  // Polyphony & rapid-fire throttles for 3x-speed 10v10 stability
+  private activeVoices = 0;
   private lastHitAt = 0;
+  private lastSkillAt = 0;
+  private lastCoinAt = 0;
 
   constructor() {
     this.bindFirstGesture();
@@ -128,9 +147,101 @@ class SoundEngine {
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
+      const ctx = new AudioCtx();
+      this.ctx = ctx;
+
+      // Master Chain: [bgmBus | sfxBus -> sfxFilter] -> DynamicsCompressor -> masterGain -> destination
+      const masterGain = ctx.createGain();
+      masterGain.gain.value = 0.85;
+      masterGain.connect(ctx.destination);
+
+      let mixTarget: AudioNode = masterGain;
+      if (typeof ctx.createDynamicsCompressor === 'function') {
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.setValueAtTime(-14, ctx.currentTime);
+        comp.knee.setValueAtTime(12, ctx.currentTime);
+        comp.ratio.setValueAtTime(10, ctx.currentTime);
+        comp.attack.setValueAtTime(0.003, ctx.currentTime);
+        comp.release.setValueAtTime(0.14, ctx.currentTime);
+        comp.connect(masterGain);
+        this.compressor = comp;
+        mixTarget = comp;
+      }
+
+      const bgmBus = ctx.createGain();
+      bgmBus.gain.value = 0.72;
+      bgmBus.connect(mixTarget);
+
+      const sfxBus = ctx.createGain();
+      sfxBus.gain.value = 0.78;
+      if (typeof ctx.createBiquadFilter === 'function') {
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(6800, ctx.currentTime);
+        filter.Q.setValueAtTime(0.7, ctx.currentTime);
+        sfxBus.connect(filter);
+        filter.connect(mixTarget);
+        this.sfxFilter = filter;
+      } else {
+        sfxBus.connect(mixTarget);
+      }
+
+      this.masterGain = masterGain;
+      this.bgmBus = bgmBus;
+      this.sfxBus = sfxBus;
     }
     return this.ctx;
+  }
+
+  private getTargetBus(bus: 'BGM' | 'SFX'): AudioNode | null {
+    const ctx = this.ensureRawCtx();
+    if (!ctx) return null;
+    return bus === 'BGM'
+      ? this.bgmBus || this.masterGain || ctx.destination
+      : this.sfxBus || this.masterGain || ctx.destination;
+  }
+
+  /**
+   * Allocates a polyphony-guarded oscillator + gain pair connected to the master compressor chain.
+   * Returns null cleanly when concurrent voice cap for `priority` is reached.
+   */
+  private acquireVoice(
+    ctx: AudioContext,
+    bus: 'BGM' | 'SFX',
+    priority: VoicePriority
+  ): { osc: OscillatorNode; gain: GainNode } | null {
+    if (this.activeVoices >= VOICE_CAP[priority]) return null;
+    const dest = this.getTargetBus(bus);
+    if (!dest) return null;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain).connect(dest);
+
+    this.activeVoices += 1;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore already-disconnected nodes
+      }
+    };
+    osc.onended = release;
+    return { osc, gain };
+  }
+
+  getAudioLimiterStats() {
+    return {
+      activeVoices: this.activeVoices,
+      hasCompressor: Boolean(this.compressor),
+      hasSfxLowpass: Boolean(this.sfxFilter),
+      voiceCaps: { ...VOICE_CAP },
+    };
   }
 
   setEnabled(flag: boolean) {
@@ -195,43 +306,43 @@ class SoundEngine {
 
     const melFreq = pat.melody[idx];
     if (melFreq > 0) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = pat.leadWave;
-      osc.frequency.setValueAtTime(melFreq, now);
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(pat.leadVol, now + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + durSec + 0.01);
+      const v = this.acquireVoice(ctx, 'BGM', 'NORMAL');
+      if (v) {
+        v.osc.type = pat.leadWave;
+        v.osc.frequency.setValueAtTime(melFreq, now);
+        v.gain.gain.setValueAtTime(0.0001, now);
+        v.gain.gain.linearRampToValueAtTime(pat.leadVol, now + 0.015);
+        v.gain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+        v.osc.start(now);
+        v.osc.stop(now + durSec + 0.01);
+      }
     }
 
     const bassFreq = pat.bass[idx];
     if (bassFreq > 0) {
-      const bOsc = ctx.createOscillator();
-      const bGain = ctx.createGain();
-      bOsc.type = pat.bassWave;
-      bOsc.frequency.setValueAtTime(bassFreq, now);
-      bGain.gain.setValueAtTime(pat.bassVol, now);
-      bGain.gain.exponentialRampToValueAtTime(0.0001, now + durSec * 0.95);
-      bOsc.connect(bGain).connect(ctx.destination);
-      bOsc.start(now);
-      bOsc.stop(now + durSec);
+      const v = this.acquireVoice(ctx, 'BGM', 'NORMAL');
+      if (v) {
+        v.osc.type = pat.bassWave;
+        v.osc.frequency.setValueAtTime(bassFreq, now);
+        v.gain.gain.setValueAtTime(pat.bassVol, now);
+        v.gain.gain.exponentialRampToValueAtTime(0.0001, now + durSec * 0.95);
+        v.osc.start(now);
+        v.osc.stop(now + durSec);
+      }
     }
 
     // Subtle hi-hat / snare pulse on Boss Battle off-beats
     if (this.currentTrack === 'BOSS_BATTLE' && idx % 2 === 1) {
-      const tickOsc = ctx.createOscillator();
-      const tickGain = ctx.createGain();
-      tickOsc.type = 'square';
-      tickOsc.frequency.setValueAtTime(idx % 4 === 3 ? 210 : 1200, now);
-      tickOsc.frequency.exponentialRampToValueAtTime(75, now + 0.03);
-      tickGain.gain.setValueAtTime(0.009, now);
-      tickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
-      tickOsc.connect(tickGain).connect(ctx.destination);
-      tickOsc.start(now);
-      tickOsc.stop(now + 0.035);
+      const v = this.acquireVoice(ctx, 'BGM', 'LOW');
+      if (v) {
+        v.osc.type = 'square';
+        v.osc.frequency.setValueAtTime(idx % 4 === 3 ? 210 : 1200, now);
+        v.osc.frequency.exponentialRampToValueAtTime(75, now + 0.03);
+        v.gain.gain.setValueAtTime(0.008, now);
+        v.gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+        v.osc.start(now);
+        v.osc.stop(now + 0.035);
+      }
     }
   }
 
@@ -248,33 +359,35 @@ class SoundEngine {
   playClick() {
     const ctx = this.getCtx();
     if (!ctx) return;
+    const v = this.acquireVoice(ctx, 'SFX', 'HIGH');
+    if (!v) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(660, now);
-    osc.frequency.exponentialRampToValueAtTime(920, now + 0.045);
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.06);
+    v.osc.type = 'triangle';
+    v.osc.frequency.setValueAtTime(660, now);
+    v.osc.frequency.exponentialRampToValueAtTime(920, now + 0.045);
+    v.gain.gain.setValueAtTime(0.07, now);
+    v.gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    v.osc.start(now);
+    v.osc.stop(now + 0.06);
   }
 
   playCoin() {
     const ctx = this.getCtx();
     if (!ctx) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastCoinAt < 80) return;
+    this.lastCoinAt = nowMs;
+
     const now = ctx.currentTime;
     [987.77, 1318.51].forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.055);
-      gain.gain.setValueAtTime(0.09, now + idx * 0.055);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.16);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now + idx * 0.055);
-      osc.stop(now + idx * 0.055 + 0.17);
+      const v = this.acquireVoice(ctx, 'SFX', 'NORMAL');
+      if (!v) return;
+      v.osc.type = 'sine';
+      v.osc.frequency.setValueAtTime(freq, now + idx * 0.055);
+      v.gain.gain.setValueAtTime(0.075, now + idx * 0.055);
+      v.gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.16);
+      v.osc.start(now + idx * 0.055);
+      v.osc.stop(now + idx * 0.055 + 0.17);
     });
   }
 
@@ -282,71 +395,70 @@ class SoundEngine {
     const ctx = this.getCtx();
     if (!ctx) return;
     const nowMs = performance.now();
-    if (!isCrit && nowMs - this.lastHitAt < 65) return;
-    if (isCrit && nowMs - this.lastHitAt < 40) return;
+    if (!isCrit && nowMs - this.lastHitAt < 95) return;
+    if (isCrit && nowMs - this.lastHitAt < 60) return;
     this.lastHitAt = nowMs;
 
+    const v = this.acquireVoice(ctx, 'SFX', 'LOW');
+    if (!v) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = isCrit ? 'sawtooth' : 'square';
-    osc.frequency.setValueAtTime(isCrit ? 340 : 190 + Math.random() * 50, now);
-    osc.frequency.exponentialRampToValueAtTime(isCrit ? 62 : 48, now + (isCrit ? 0.11 : 0.065));
-
-    gain.gain.setValueAtTime(isCrit ? 0.11 : 0.045, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (isCrit ? 0.12 : 0.07));
-
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + (isCrit ? 0.13 : 0.075));
+    v.osc.type = isCrit ? 'sawtooth' : 'square';
+    v.osc.frequency.setValueAtTime(isCrit ? 320 : 185 + Math.random() * 45, now);
+    v.osc.frequency.exponentialRampToValueAtTime(isCrit ? 62 : 48, now + (isCrit ? 0.1 : 0.06));
+    v.gain.gain.setValueAtTime(isCrit ? 0.08 : 0.036, now);
+    v.gain.gain.exponentialRampToValueAtTime(0.001, now + (isCrit ? 0.11 : 0.065));
+    v.osc.start(now);
+    v.osc.stop(now + (isCrit ? 0.12 : 0.07));
 
     if (isCrit) {
-      const ping = ctx.createOscillator();
-      const pGain = ctx.createGain();
-      ping.type = 'triangle';
-      ping.frequency.setValueAtTime(1180, now);
-      ping.frequency.exponentialRampToValueAtTime(1760, now + 0.07);
-      pGain.gain.setValueAtTime(0.06, now);
-      pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-      ping.connect(pGain).connect(ctx.destination);
-      ping.start(now);
-      ping.stop(now + 0.1);
+      const ping = this.acquireVoice(ctx, 'SFX', 'LOW');
+      if (!ping) return;
+      ping.osc.type = 'triangle';
+      ping.osc.frequency.setValueAtTime(1180, now);
+      ping.osc.frequency.exponentialRampToValueAtTime(1720, now + 0.065);
+      ping.gain.gain.setValueAtTime(0.048, now);
+      ping.gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      ping.osc.start(now);
+      ping.osc.stop(now + 0.09);
     }
   }
 
   playSkill(kind: 'HEAVY' | 'WAVE' | 'BUFF' | 'ROYAL' = 'HEAVY') {
     const ctx = this.getCtx();
     if (!ctx) return;
+    const nowMs = performance.now();
+    // Prevent 3x-speed 10v10 simultaneous skill bursts from stacking 25+ oscillators on one frame
+    if (nowMs - this.lastSkillAt < 115) return;
+    this.lastSkillAt = nowMs;
+
     const now = ctx.currentTime;
 
     if (kind === 'ROYAL') {
-      const notes = [523.25, 587.33, 659.25, 783.99, 1046.5];
+      const notes = [523.25, 659.25, 783.99, 1046.5];
       notes.forEach((n, i) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(n, now + i * 0.05);
-        gain.gain.setValueAtTime(0.09, now + i * 0.05);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.05 + 0.45);
-        osc.connect(gain).connect(ctx.destination);
-        osc.start(now + i * 0.05);
-        osc.stop(now + i * 0.05 + 0.46);
+        const v = this.acquireVoice(ctx, 'SFX', 'NORMAL');
+        if (!v) return;
+        v.osc.type = 'triangle';
+        v.osc.frequency.setValueAtTime(n, now + i * 0.05);
+        v.gain.gain.setValueAtTime(0.072, now + i * 0.05);
+        v.gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.05 + 0.38);
+        v.osc.start(now + i * 0.05);
+        v.osc.stop(now + i * 0.05 + 0.4);
       });
       return;
     }
 
     if (kind === 'WAVE') {
-      const chord = [196, 246.94, 293.66, 392, 493.88];
+      const chord = [196, 293.66, 392, 493.88];
       chord.forEach((f, i) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(f, now + i * 0.03);
-        gain.gain.setValueAtTime(0.08, now + i * 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.03 + 0.36);
-        osc.connect(gain).connect(ctx.destination);
-        osc.start(now + i * 0.03);
-        osc.stop(now + i * 0.03 + 0.38);
+        const v = this.acquireVoice(ctx, 'SFX', 'NORMAL');
+        if (!v) return;
+        v.osc.type = 'triangle';
+        v.osc.frequency.setValueAtTime(f, now + i * 0.032);
+        v.gain.gain.setValueAtTime(0.064, now + i * 0.032);
+        v.gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.032 + 0.32);
+        v.osc.start(now + i * 0.032);
+        v.osc.stop(now + i * 0.032 + 0.34);
       });
       return;
     }
@@ -354,29 +466,27 @@ class SoundEngine {
     if (kind === 'BUFF') {
       const notes = [440, 554.37, 659.25];
       notes.forEach((f, i) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(f, now + i * 0.045);
-        gain.gain.setValueAtTime(0.07, now + i * 0.045);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.25);
-        osc.connect(gain).connect(ctx.destination);
-        osc.start(now + i * 0.045);
-        osc.stop(now + i * 0.045 + 0.26);
+        const v = this.acquireVoice(ctx, 'SFX', 'NORMAL');
+        if (!v) return;
+        v.osc.type = 'sine';
+        v.osc.frequency.setValueAtTime(f, now + i * 0.045);
+        v.gain.gain.setValueAtTime(0.058, now + i * 0.045);
+        v.gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.24);
+        v.osc.start(now + i * 0.045);
+        v.osc.stop(now + i * 0.045 + 0.26);
       });
       return;
     }
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(160, now);
-    osc.frequency.exponentialRampToValueAtTime(36, now + 0.28);
-    gain.gain.setValueAtTime(0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.32);
+    const v = this.acquireVoice(ctx, 'SFX', 'NORMAL');
+    if (!v) return;
+    v.osc.type = 'sawtooth';
+    v.osc.frequency.setValueAtTime(160, now);
+    v.osc.frequency.exponentialRampToValueAtTime(38, now + 0.26);
+    v.gain.gain.setValueAtTime(0.1, now);
+    v.gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    v.osc.start(now);
+    v.osc.stop(now + 0.3);
   }
 
   playBossSiren() {
@@ -384,18 +494,17 @@ class SoundEngine {
     if (!ctx) return;
     const now = ctx.currentTime;
     for (let i = 0; i < 2; i++) {
+      const v = this.acquireVoice(ctx, 'SFX', 'HIGH');
+      if (!v) return;
       const start = now + i * 0.42;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(420, start);
-      osc.frequency.linearRampToValueAtTime(840, start + 0.2);
-      osc.frequency.linearRampToValueAtTime(420, start + 0.4);
-      gain.gain.setValueAtTime(0.08, start);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.41);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + 0.42);
+      v.osc.type = 'sawtooth';
+      v.osc.frequency.setValueAtTime(420, start);
+      v.osc.frequency.linearRampToValueAtTime(840, start + 0.2);
+      v.osc.frequency.linearRampToValueAtTime(420, start + 0.4);
+      v.gain.gain.setValueAtTime(0.065, start);
+      v.gain.gain.exponentialRampToValueAtTime(0.001, start + 0.41);
+      v.osc.start(start);
+      v.osc.stop(start + 0.42);
     }
   }
 
@@ -407,47 +516,44 @@ class SoundEngine {
     if (ultraRarity) {
       const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
       notes.forEach((f, i) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = i % 2 === 0 ? 'sawtooth' : 'triangle';
-        osc.frequency.setValueAtTime(f, now + i * 0.065);
-        gain.gain.setValueAtTime(0.09, now + i * 0.065);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.065 + 0.52);
-        osc.connect(gain).connect(ctx.destination);
-        osc.start(now + i * 0.065);
-        osc.stop(now + i * 0.065 + 0.55);
+        const v = this.acquireVoice(ctx, 'SFX', 'HIGH');
+        if (!v) return;
+        v.osc.type = i % 2 === 0 ? 'sawtooth' : 'triangle';
+        v.osc.frequency.setValueAtTime(f, now + i * 0.065);
+        v.gain.gain.setValueAtTime(0.072, now + i * 0.065);
+        v.gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.065 + 0.48);
+        v.osc.start(now + i * 0.065);
+        v.osc.stop(now + i * 0.065 + 0.5);
       });
       return;
     }
 
     const notes = highRarity ? [523.25, 659.25, 783.99, 1046.5] : [440, 554.37, 659.25];
     notes.forEach((f, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(f, now + i * 0.06);
-      gain.gain.setValueAtTime(0.08, now + i * 0.06);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.3);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now + i * 0.06);
-      osc.stop(now + i * 0.06 + 0.32);
+      const v = this.acquireVoice(ctx, 'SFX', 'HIGH');
+      if (!v) return;
+      v.osc.type = 'triangle';
+      v.osc.frequency.setValueAtTime(f, now + i * 0.06);
+      v.gain.gain.setValueAtTime(0.068, now + i * 0.06);
+      v.gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.28);
+      v.osc.start(now + i * 0.06);
+      v.osc.stop(now + i * 0.06 + 0.3);
     });
   }
 
   playUpgrade() {
     const ctx = this.getCtx();
     if (!ctx) return;
+    const v = this.acquireVoice(ctx, 'SFX', 'HIGH');
+    if (!v) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(1040, now + 0.11);
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.14);
+    v.osc.type = 'sine';
+    v.osc.frequency.setValueAtTime(520, now);
+    v.osc.frequency.exponentialRampToValueAtTime(1040, now + 0.11);
+    v.gain.gain.setValueAtTime(0.068, now);
+    v.gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    v.osc.start(now);
+    v.osc.stop(now + 0.14);
   }
 }
 

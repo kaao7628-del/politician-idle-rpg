@@ -8,6 +8,7 @@ const SHORT_UNITS = ['', 'K', 'M', 'B', 'T'];
  * 1e15 -> "1.00AA", 1e18 -> "1.00AB", ... up to ZZ and beyond.
  */
 export function formatNum(value: number): string {
+  if (Number.isNaN(value)) return '0';
   if (!Number.isFinite(value)) return 'MAX';
   const sign = value < 0 ? '-' : '';
   const abs = Math.abs(value);
@@ -35,6 +36,14 @@ export function formatNum(value: number): string {
   const scaled = abs / Math.pow(1000, tier);
   const fixed = scaled >= 100 ? scaled.toFixed(0) : scaled >= 10 ? scaled.toFixed(1) : scaled.toFixed(2);
   return `${sign}${fixed}${suffix}`;
+}
+
+export function formatMult(value: number): string {
+  if (Number.isNaN(value)) return '1.00';
+  if (!Number.isFinite(value)) return 'MAX';
+  if (value < 100) return value.toFixed(2);
+  if (value < 1000) return value.toFixed(1);
+  return formatNum(value);
 }
 
 export function formatDuration(seconds: number): string {

@@ -35,8 +35,8 @@ export const SideRailLeft: React.FC<SideRailLeftProps> = ({
   return (
     <aside
       aria-label="일일 시스템 빠른 메뉴"
-      style={{ top: 'calc(var(--hud-h, 88px) + 2px)' }}
-      className="absolute left-1 z-20 flex flex-col -space-y-1 pointer-events-auto"
+      style={{ top: 'calc(var(--hud-h, 88px) + 6px)' }}
+      className="absolute left-1 z-20 flex flex-col gap-1 pointer-events-auto"
     >
       <IconButton
         icon={<ScrollIcon size={17} />}

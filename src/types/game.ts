@@ -25,11 +25,15 @@ export interface DualFormMeta {
 
 export type SkillVfxType =
   | 'HANGUL_METEOR'
+  | 'OVERTIME_METEOR'
   | 'BULLDOZER'
   | 'GUITAR_WAVE'
   | 'SUNSHINE_BEAM'
   | 'GAVEL_SMASH'
   | 'BULLETPROOF_DOME'
+  | 'TURTLE_SHIP_VOLLEY'
+  | 'DUAL_PISTOL_BOMB'
+  | 'GOAT_SHOCKWAVE'
   | 'WARRANT_BARRAGE'
   | 'HEARING_LASER'
   | 'SLEEP_FILIBUSTER'
@@ -43,6 +47,21 @@ export type SkillVfxType =
   | 'SUPERCHAT_RAIN'
   | 'BRIEFING_WAVE'
   | 'FUND_SUPPLY';
+
+export interface FormStatBias {
+  atkMult?: number;
+  hpMult?: number;
+  defMult?: number;
+  aspdMult?: number;
+  role?: Role;
+  attackRange?: number;
+  biasLabel: string;
+}
+
+export interface HeroFormCombatOverride {
+  skill: CharacterSkill;
+  statBias: FormStatBias;
+}
 
 export interface SdVisualSpec {
   skinTone: string;
@@ -305,9 +324,9 @@ export interface AttendanceState {
 export interface OwnedHero {
   id: string;
   level: number;
-  stars: number; // 0 to 10 (초월)
+  stars: number; // 0 to 15 (★1~5 노란별 -> ★6~10 붉은별 -> 🌙1~5 달 각성)
   copies: number;
-  breakthrough?: number; // 0 to 10 (★10 이후 초월 돌파)
+  breakthrough?: number; // 0 to 30 (🌙5 이후 초월 돌파)
   potential?: HeroPotential;
 }
 
@@ -454,7 +473,7 @@ export interface GameState {
   diamonds: number;        // 국회 특활비
   exp: number;             // 지지율 (영웅 레벨업 재화)
   cashWon: number;         // 정치 후원금 캐시 (매일 접속 시 +150,000원 지급)
-  soulStones: number;      // 공천 인장 (★10 초과 중복 조각 정산 주화)
+  soulStones: number;      // 공천 인장 (🌙5 + 돌파 +30 초과 중복 조각 정산 주화)
   pollDice: number;        // 여론조사 주사위
   dicePity: number;        // 결집 게이지 (0~150)
   stage: number;
@@ -473,7 +492,7 @@ export interface GameState {
   bgmEnabled: boolean;
   ownedPackages: Record<string, number>;
   monthlyPassDaysLeft: number;
-  summonLevel: number;     // 1 ~ 15
+  summonLevel: number;     // 1 ~ 30
   summonExp: number;
   totalSummons: number;
   relicSummons: number;
@@ -488,6 +507,11 @@ export interface GameState {
     exp: number;
     raid: number;
     lastResetDate: string;
+  };
+  dungeonClears?: {
+    gold: number;
+    exp: number;
+    raid: number;
   };
   partyPointsEarned: number;
   traits: Record<string, number>;

@@ -21,10 +21,12 @@ export default {
           'sans-serif',
         ],
         num: [
-          '"Black Han Sans"',
           '"Pretendard Variable"',
           'Pretendard',
           '"Noto Sans KR"',
+          '"Apple SD Gothic Neo"',
+          '"Malgun Gothic"',
+          'system-ui',
           'sans-serif',
         ],
       },
@@ -102,12 +104,12 @@ export default {
         },
       },
       fontSize: {
-        // 한글 가독 최소치: 10px 미만 금지
-        badge: ['10px', { lineHeight: '12px', fontWeight: '800' }],
+        // 한글 가독 최소치: 10px 미만 금지 (15px 미만 굵기/행간 선명도 확보)
+        badge: ['10px', { lineHeight: '13px', fontWeight: '700' }],
         cap: ['11px', { lineHeight: '14px' }],
         body: ['12px', { lineHeight: '16px' }],
-        label: ['13px', { lineHeight: '16px', fontWeight: '700' }],
-        title: ['15px', { lineHeight: '18px' }],
+        label: ['13px', { lineHeight: '17px', fontWeight: '700' }],
+        title: ['15px', { lineHeight: '19px' }],
         h2: ['18px', { lineHeight: '22px' }],
         h1: ['24px', { lineHeight: '28px' }],
       },

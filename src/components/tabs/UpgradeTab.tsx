@@ -3,9 +3,18 @@ import { TRAIT_UNLOCK_STAGE } from '../../data/traits';
 import { haptic, useHoldRepeat } from '../../hooks/useHoldRepeat';
 import {
   getBulkUpgradeCost,
+  getUpgradeAtkMultiplier,
+  getUpgradeHpMultiplier,
   getUpgradeMaxLevel,
   useGame,
 } from '../../state/gameStore';
+import {
+  getUpgradeTier,
+  UPGRADE_ATK_TIER_MULT,
+  UPGRADE_HP_TIER_MULT,
+  UPGRADE_TIER_START,
+  UPGRADE_TIER_STEP,
+} from '../../systems/rewards';
 import { availablePartyPoints } from '../../systems/traits';
 import { StatUpgrades } from '../../types/game';
 import {
@@ -18,7 +27,7 @@ import {
   PartyPointIcon,
   SparkleIcon,
 } from '../../ui/icons/GameIcons';
-import { formatNum } from '../../utils/format';
+import { formatMult, formatNum } from '../../utils/format';
 import { TraitTree } from '../systems/TraitTree';
 
 export type UpgradeSubTab = 'UPGRADE' | 'TRAIT';
@@ -27,7 +36,7 @@ type BulkOption = 1 | 10 | 'MAX';
 interface StatTileConfig {
   key: keyof StatUpgrades;
   label: string;
-  statTag: string;
+  statTag: (lv: number) => string;
   icon: React.ReactNode;
   valueText: (lv: number) => string;
   accentBar: string;
@@ -37,23 +46,35 @@ const STAT_TILES: StatTileConfig[] = [
   {
     key: 'atk',
     label: '언변력',
-    statTag: '공격력',
+    statTag: (lv) =>
+      lv >= UPGRADE_TIER_START
+        ? `공격력 · ${UPGRADE_TIER_STEP}Lv ×${UPGRADE_ATK_TIER_MULT} (T${getUpgradeTier(lv)})`
+        : `공격력 · Lv.${UPGRADE_TIER_START} 승급 해금`,
     icon: <FlameIcon size={16} />,
-    valueText: (lv) => `+${((lv - 1) * 22).toLocaleString()}%`,
+    valueText: (lv) =>
+      lv >= UPGRADE_TIER_START
+        ? `×${formatMult(getUpgradeAtkMultiplier(lv))}`
+        : `+${((lv - 1) * 22).toLocaleString()}%`,
     accentBar: 'bg-dan-400',
   },
   {
     key: 'hp',
     label: '맷집',
-    statTag: '최대 체력',
+    statTag: (lv) =>
+      lv >= UPGRADE_TIER_START
+        ? `최대 체력 · ${UPGRADE_TIER_STEP}Lv ×${UPGRADE_HP_TIER_MULT} (T${getUpgradeTier(lv)})`
+        : `최대 체력 · Lv.${UPGRADE_TIER_START} 승급 해금`,
     icon: <HeartIcon size={16} />,
-    valueText: (lv) => `+${((lv - 1) * 24).toLocaleString()}%`,
+    valueText: (lv) =>
+      lv >= UPGRADE_TIER_START
+        ? `×${formatMult(getUpgradeHpMultiplier(lv))}`
+        : `+${((lv - 1) * 24).toLocaleString()}%`,
     accentBar: 'bg-patina-400',
   },
   {
     key: 'critRate',
     label: '이슈 선점',
-    statTag: '치명 확률',
+    statTag: () => '치명 확률',
     icon: <CrosshairIcon size={16} />,
     valueText: (lv) => `${(12 + (lv - 1) * 0.5).toFixed(1)}%`,
     accentBar: 'bg-gold-400',
@@ -61,7 +82,7 @@ const STAT_TILES: StatTileConfig[] = [
   {
     key: 'critDmg',
     label: '팩폭',
-    statTag: '치명 피해',
+    statTag: () => '치명 피해',
     icon: <SparkleIcon size={16} />,
     valueText: (lv) => `${(160 + (lv - 1) * 8).toLocaleString()}%`,
     accentBar: 'bg-gold-300',
@@ -69,7 +90,7 @@ const STAT_TILES: StatTileConfig[] = [
   {
     key: 'aspd',
     label: '의사진행',
-    statTag: '공격 속도',
+    statTag: () => '공격 속도',
     icon: <BoltIcon size={16} />,
     valueText: (lv) => `+${lv - 1}%`,
     accentBar: 'bg-patina-300',
@@ -77,7 +98,7 @@ const STAT_TILES: StatTileConfig[] = [
   {
     key: 'goldGain',
     label: '세비 효율',
-    statTag: '세비 획득',
+    statTag: () => '세비 획득',
     icon: <CoinIcon size={16} />,
     valueText: (lv) => `+${((lv - 1) * 12).toLocaleString()}%`,
     accentBar: 'bg-gold-500',
@@ -131,7 +152,7 @@ const StatUpgradeTile: React.FC<StatUpgradeTileProps> = ({
     <button
       type="button"
       disabled={isMax}
-      aria-label={`${config.label} ${config.statTag} 강화`}
+      aria-label={`${config.label} ${config.statTag(level)} 강화`}
       {...holdBindings}
       className={`ui-frame relative flex flex-col justify-between px-2 py-1.5 text-left select-none touch-manipulation transition-[transform,filter,border-color] duration-75 min-h-[48px] overflow-hidden ${
         isMax
@@ -167,8 +188,8 @@ const StatUpgradeTile: React.FC<StatUpgradeTileProps> = ({
       {/* Bottom row: Stat tag + Current value & recessed cumulative cost slot */}
       <div className="flex items-center justify-between gap-1 pl-1 mt-1">
         <div className="min-w-0 flex flex-col leading-tight">
-          <span className="text-badge text-tx-lo font-semibold whitespace-nowrap">
-            {config.statTag}
+          <span className="text-badge text-tx-lo font-semibold truncate">
+            {config.statTag(level)}
           </span>
           <span
             key={punchKey}

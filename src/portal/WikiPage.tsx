@@ -178,7 +178,7 @@ export const WikiPage: React.FC<WikiPageProps> = ({ initialForm }) => {
           {CHARACTERS.length}인 정치인 위키
         </TitlePlate>
         <p className="mt-2.5 text-body text-tx-md">
-          지지 ✨ / 풍자 🌶️ 두 가지 폼 · 기본 능력치 · 궁극기 · 대사 · 시너지 총정리
+          전설 등급 이상 43인 전원 지지 ✨ / 풍자 🌶️ 듀얼 폼 완비 · 능력치 · 궁극기 · 대사 · 시너지 총정리
         </p>
       </div>
 

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { CHARACTERS } from '../data/characters';
+import { LATEST_PATCH } from '../data/patchNotes';
 import { haptic } from '../hooks/useHoldRepeat';
 import {
   hrefFor,
@@ -101,7 +102,7 @@ export const AccessGate: React.FC = () => {
           <span>포털 · 위키</span>
         </a>
         <span className="text-badge px-2 py-1 rounded-xs bg-ink-950/80 border border-patina-700/70 text-patina-300">
-          v1.0
+          v{LATEST_PATCH.version}
         </span>
       </div>
 

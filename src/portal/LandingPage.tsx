@@ -31,7 +31,7 @@ const HERO_LINEUP = [
   { id: 'min_hj', size: 'w-[74px] h-[74px] sm:w-[96px] sm:h-[96px]', extra: '-ml-4 sm:-ml-5 mb-1' },
 ];
 
-const DEMO_HERO_IDS = ['roh_mh', 'park_jh'] as const;
+const DEMO_HERO_IDS = ['roh_mh', 'kim_gu'] as const;
 
 export const LandingPage: React.FC = () => {
   const [parallaxY, setParallaxY] = useState(0);
@@ -165,7 +165,7 @@ export const LandingPage: React.FC = () => {
                   </button>
                 </div>
                 <p className="text-body text-tx-md leading-relaxed mb-3">
-                  주요 정치인마다 두 가지 폼. 아래 초상화를 눌러 일러스트와 칭호가 즉시 바뀌는 모습을
+                  초월·신화·전설 상위 43인 전원 두 가지 폼 완비! 아래 초상화를 눌러 일러스트와 칭호가 즉시 바뀌는 모습을
                   체험해 보세요.
                 </p>
 

@@ -52,11 +52,14 @@ export function parseHash(hash: string): Route {
         form,
       };
     }
-    case 'play':
+    case 'play': {
+      const searchParams =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
       return {
         name: 'play',
-        code: q.get('code') || undefined,
+        code: q.get('code') || searchParams?.get('code') || undefined,
       };
+    }
     default:
       return { name: 'landing' };
   }
@@ -157,7 +160,10 @@ export function consumeInviteCode(): string | null {
 export function stripPlayCodeFromUrl(): void {
   if (typeof window === 'undefined') return;
   try {
-    const base = window.location.pathname + window.location.search;
+    const searchParams = new URLSearchParams(window.location.search);
+    if (searchParams.has('code')) searchParams.delete('code');
+    const cleanSearch = searchParams.toString();
+    const base = window.location.pathname + (cleanSearch ? `?${cleanSearch}` : '');
     window.history.replaceState(window.history.state, '', `${base}#/play`);
   } catch {
     // Ignore history API errors

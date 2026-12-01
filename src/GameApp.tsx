@@ -373,7 +373,7 @@ const GameShell: React.FC = () => {
       {/* 9:16 Mobile Portrait Frame — ALL overlays/sheets render strictly inside here */}
       <div className="relative w-full max-w-[460px] h-full flex flex-col overflow-hidden border-x border-gold-700/45 bg-ink-950 shadow-[0_0_60px_rgba(0,0,0,0.92)]">
         {/* TOP: Seven-Knights-Idle Style Panoramic 60FPS Phaser 3 Battle Arena (75~82% open by default!) */}
-        <section className="relative flex-1 min-h-[260px] overflow-hidden bg-ink-950 border-b border-gold-700/70 transition-all duration-200">
+        <section className="relative isolate z-10 flex-1 min-h-[260px] overflow-hidden bg-ink-950 border-b border-gold-700/70 transition-all duration-200">
           <PhaserGame />
           <TopHud
             onOpenSettings={() => openSettings('MENU')}

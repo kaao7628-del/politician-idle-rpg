@@ -309,8 +309,27 @@ class SkinService {
   async probePublicFolderSkins(heroIds: string[]) {
     if (this.probed || typeof window === 'undefined') return;
     this.probed = true;
+    let candidateIds: string[] = [];
+    try {
+      const res = await fetch('./characters/manifest.json', { cache: 'no-cache' });
+      if (res.ok) {
+        const meta = (await res.json()) as { files?: string[]; probeAll?: boolean };
+        if (meta?.probeAll) {
+          candidateIds = heroIds;
+        } else if (Array.isArray(meta?.files)) {
+          const allowed = new Set(heroIds);
+          candidateIds = meta.files
+            .map((f) => f.replace(/\.png$/i, '').trim())
+            .filter((id) => allowed.has(id));
+        }
+      }
+    } catch {
+      return;
+    }
+    if (candidateIds.length === 0) return;
+
     await Promise.all(
-      heroIds.map(
+      candidateIds.map(
         (id) =>
           new Promise<void>((resolve) => {
             const url = `./characters/${id}.png`;

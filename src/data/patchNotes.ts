@@ -47,7 +47,7 @@ export const PATCH_NOTES: PatchNote[] = [
     version: '1.5.0',
     date: '2026-12-01',
     title: '여의도 완전체 대격변: 3×3 전술 진형 · 장착품 토핑 · 여의도 광장 · 인연 14종 · 전종 전신 스티커 · 공정 PvP',
-    heroImage: '/assets/bg/bg_arena.jpg',
+    heroImage: '/assets/bg/bg_arena.webp',
     highlights: [
       '3×3 전술 진형(후열 3 · 중열 4 · 전열 3) 도입: 영웅을 전·중·후열에 자유 배치하면 전열 방어+15%, 중열 공격+10%, 후열 치명+8%·사거리+24가 실시간 전장 좌표와 함께 적용되며, 특수 전투 중 편성 잠금으로 부활 악용을 차단했습니다.',
       '여의도 장착품(토핑) 5세트 × 4슬롯(+0~+12) 신설: 5겹 방탄조끼·대포폰·황금 의사봉·청문회 핀마이크·황금 법카 세트를 던전·탑·월드보스·제작으로 획득해 2/4세트 효과와 원터치 [최적 일괄 장착], 개별/일괄 분해를 지원합니다.',
@@ -99,7 +99,7 @@ export const PATCH_NOTES: PatchNote[] = [
     version: '1.4.0',
     date: '2026-12-01',
     title: '5대 핵심 대수술: 지수 성장 · ₩15만 경제 · 43인 듀얼 전투 · 던전 소탕 · UI/오디오 완결',
-    heroImage: '/assets/bg/bg_plenary.jpg',
+    heroImage: '/assets/bg/bg_plenary.webp',
     highlights: [
       '지수 성장 돌파 공식 도입 (Stage 1,000+ 해방): 기존 1차 선형 강화(1+0.22×Lv)가 지수 적 체력(1.22^s)에 가로막혀 스테이지 105~120에서 영구 정체되던 구조를 완전 개편! 계정 강화 Lv.100+ 25레벨 단위 승급 배율(공격 ×4.55 / 체력 ×1.90)과 영웅 Lv.60+ 10레벨 단위 돌파 배율(×2.75)을 도입해 초중반 긴장감은 지키면서 Stage 1,500+까지 막힘없이 성장하도록 정상화했습니다.',
       '일일 활동비 ₩150,000 원상복구 & 패키지 진행도 잠금: 매일 자정 ₩150,000 지급으로 복원하고 8종 패키지 가격·보상을 재편성했으며, 신화(소환 Lv.8 & St.15)·초월(소환 Lv.12 & St.35) 확정 패키지에 진행도 해금 조건을 추가해 1일 차 천장 우회를 원천 차단했습니다.',
@@ -148,7 +148,7 @@ export const PATCH_NOTES: PatchNote[] = [
     version: '1.3.0',
     date: '2026-12-01',
     title: '전설 이상 43인 전원 지지 ✨ / 풍자 🌶️ 듀얼 폼 100% 완비',
-    heroImage: '/assets/bg/bg_yeouido.jpg',
+    heroImage: '/assets/bg/bg_yeouido.webp',
     highlights: [
       '전설 등급 이상 상위 43인 전원 듀얼 폼 100% 완비: 미적용 상태였던 초월 2인·신화 9인·전설 21인(총 32인)에 전용 일러스트·칭호·궁극기명·실시간 전투 대사를 전수 구현!',
       "유쾌한 K-인터넷 밈 풍자 총집결: 치하포의 무신·암살단장 '킬구' 김구, 집현전 야근독촉 블랙기업 세종대왕, 팀원 4인분 통나무 메는 소년가장 대상혁, 100원 동전 탈출 이순신, 불바다 속 광기의 원영적 사고 등 탑재!",
@@ -178,7 +178,7 @@ export const PATCH_NOTES: PatchNote[] = [
     version: '1.2.0',
     date: '2026-11-30',
     title: '5대 긴급 대수술: 풀필드 전장 · 진형 · Lv.30 하드코어 리부트',
-    heroImage: '/assets/bg/bg_bluehouse_garden.jpg',
+    heroImage: '/assets/bg/bg_bluehouse_garden.webp',
     highlights: [
       '전투 화면 서랍화 해방: 하단 5개 탭을 접고 펼치는 드로어(Drawer) 구조로 개편해 평소엔 전장이 세로 78%+ 시원하게 개방되며, 궁극기 컷인은 상단 44px 반투명 슬림 배너로 축소!',
       '10인 군중 진형 & 좌우 68px 안전 여백 격리: 탱커(전열)-근딜(중열)-원딜·서폿(후열) 사거리 분화와 상시 밀어내기(Separation) 물리로 구석 뭉침 및 좌우 아이콘 침범 원천 차단!',
@@ -217,7 +217,7 @@ export const PATCH_NOTES: PatchNote[] = [
     version: '1.1.0',
     date: '2026-11-30',
     title: '수작업 만평 리마스터 & 후원금 패키지 상점',
-    heroImage: '/assets/bg/bg_press_hall.jpg',
+    heroImage: '/assets/bg/bg_press_hall.webp',
     highlights: [
       '전 캐릭터 수작업 붓펜·마카 풍자 캐리커처 대개혁: 양산형 AI 기름광·도형 인형을 전량 폐기하고 실물 고증·풍자 밈이 살아있는 시사만평 펜화 화풍으로 전면 교체 (+ 보스 4종 전용 아트워크 분리).',
       '매일 접속 시 무과금 가상 캐시 「정치 후원금 ₩150,000」 자동 지급 & 《세븐나이츠 키우기》식 패키지 상점(24시간 자동사냥 패스, 최종 데미지 ×1.2배/×2.0배 영구 팩, 30일 월정액, 신화·초월 패키지) 오픈!',
@@ -267,7 +267,7 @@ export const PATCH_NOTES: PatchNote[] = [
     version: '1.0.0',
     date: '2026-11-30',
     title: '여의도 대개편',
-    heroImage: '/assets/bg/bg_yeouido.jpg',
+    heroImage: '/assets/bg/bg_yeouido.webp',
     highlights: [
       '108인 풀 로스터 대확장 (초월 4 · 신화 16 · 전설 23 · 에픽 22 · 레어 19 · 노말 24): 박정희·노무현 초월 승격 + 이순신 합류, 홍명보·클린스만·정몽규, 민희진·과즙세연·럭키비키·오은영·대상혁 등 밈 스타 + 27종 잡캐 총집결!',
       '신규 시너지 4종(총 12종): 축구협회 개혁 특위 · 인터넷 밈 어벤져스 · 여의도 4대 초월 · 여의도 잡캐 총파업 추가!',
@@ -326,7 +326,7 @@ export const PATCH_NOTES: PatchNote[] = [
     version: '0.9.0',
     date: '2026-11-20',
     title: '지인 테스트 오픈 · 10인 군중 난투',
-    heroImage: '/assets/bg/bg_plenary.jpg',
+    heroImage: '/assets/bg/bg_plenary.webp',
     highlights: [
       '22인 정치인 로스터(초월 1 · 신화 6 · 전설 6 · 에픽 4 · 레어 3 · 노말 2) 및 10인 군중 방치형 전투 구현.',
       '지지 ✨ / 풍자 🌶️ 듀얼 폼 일러스트 전환 및 사진 도트화 커스텀 스튜디오 탑재.',

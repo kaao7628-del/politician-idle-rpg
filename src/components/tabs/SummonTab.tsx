@@ -199,7 +199,7 @@ export const SummonTab: React.FC<SummonTabProps> = ({
           <div
             className="ui-frame ui-frame--ornate p-3 overflow-hidden space-y-2.5"
             style={{
-              backgroundImage: `linear-gradient(180deg, rgba(7,9,15,0.86) 0%, rgba(13,17,28,0.92) 60%, rgba(7,9,15,0.97) 100%), url(${resolvePublicAsset('/assets/bg/bg_plenary.jpg')})`,
+              backgroundImage: `linear-gradient(180deg, rgba(7,9,15,0.86) 0%, rgba(13,17,28,0.92) 60%, rgba(7,9,15,0.97) 100%), url(${resolvePublicAsset('/assets/bg/bg_plenary.webp')})`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
             }}

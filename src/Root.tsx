@@ -1,11 +1,6 @@
 import React, { Suspense, useEffect } from 'react';
 import { CHARACTERS, CHARACTER_MAP } from './data/characters';
-import { DownloadPage } from './portal/DownloadPage';
-import { LandingPage } from './portal/LandingPage';
-import { PatchNotesPage } from './portal/PatchNotesPage';
 import { PortalLayout } from './portal/PortalLayout';
-import { WikiHeroDetail } from './portal/WikiHeroDetail';
-import { WikiPage } from './portal/WikiPage';
 import {
   stashInviteCode,
   stripPlayCodeFromUrl,
@@ -13,8 +8,29 @@ import {
 } from './router';
 import { GavelIcon } from './ui/icons/GameIcons';
 
-// Lazy-loaded ONLY on `#/play` so Phaser & gameStore NEVER enter the Portal bundle.
+// Route-level code splitting (v1.6.0): Portal routes & GameApp load strictly on demand!
 const LazyGameApp = React.lazy(() => import('./App'));
+const LazyLandingPage = React.lazy(() =>
+  import('./portal/LandingPage').then((m) => ({ default: m.LandingPage }))
+);
+const LazyDownloadPage = React.lazy(() =>
+  import('./portal/DownloadPage').then((m) => ({ default: m.DownloadPage }))
+);
+const LazyPatchNotesPage = React.lazy(() =>
+  import('./portal/PatchNotesPage').then((m) => ({ default: m.PatchNotesPage }))
+);
+const LazyWikiPage = React.lazy(() =>
+  import('./portal/WikiPage').then((m) => ({ default: m.WikiPage }))
+);
+const LazyWikiHeroDetail = React.lazy(() =>
+  import('./portal/WikiHeroDetail').then((m) => ({ default: m.WikiHeroDetail }))
+);
+
+const PortalFallback: React.FC = () => (
+  <div className="py-20 text-center text-body text-tx-lo animate-pulse">
+    페이지를 불러오는 중...
+  </div>
+);
 
 const GameBootSplash: React.FC = () => (
   <div className="game-root w-full h-[100dvh] flex items-center justify-center px-4">
@@ -96,15 +112,17 @@ export const Root: React.FC = () => {
 
   return (
     <PortalLayout route={route}>
-      {route.name === 'landing' && <LandingPage />}
-      {route.name === 'download' && <DownloadPage />}
-      {route.name === 'patch' && <PatchNotesPage version={route.version} />}
-      {route.name === 'wiki' &&
-        (route.heroId ? (
-          <WikiHeroDetail heroId={route.heroId} initialForm={route.form} />
-        ) : (
-          <WikiPage initialForm={route.form} />
-        ))}
+      <Suspense fallback={<PortalFallback />}>
+        {route.name === 'landing' && <LazyLandingPage />}
+        {route.name === 'download' && <LazyDownloadPage />}
+        {route.name === 'patch' && <LazyPatchNotesPage version={route.version} />}
+        {route.name === 'wiki' &&
+          (route.heroId ? (
+            <LazyWikiHeroDetail heroId={route.heroId} initialForm={route.form} />
+          ) : (
+            <LazyWikiPage initialForm={route.form} />
+          ))}
+      </Suspense>
     </PortalLayout>
   );
 };

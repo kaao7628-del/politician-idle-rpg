@@ -18,6 +18,9 @@ export default defineConfig({
           if (normalized.includes('/node_modules/phaser/')) {
             return 'phaser';
           }
+          if (normalized.includes('/node_modules/@supabase/')) {
+            return 'supabase';
+          }
           if (
             normalized.includes('/node_modules/react/') ||
             normalized.includes('/node_modules/react-dom/') ||
@@ -25,6 +28,9 @@ export default defineConfig({
             normalized.includes('commonjsHelpers')
           ) {
             return 'react';
+          }
+          if (normalized.includes('/src/data/characters')) {
+            return 'hero-roster';
           }
           return undefined;
         },

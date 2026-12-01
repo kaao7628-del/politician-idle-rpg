@@ -1,24 +1,19 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AccessGate } from './components/AccessGate';
 import { BattleOverlays, FrameOverlays } from './components/BattleOverlays';
 import { BottomNav, BottomTabId } from './components/BottomNav';
 import { BuffChips } from './components/BuffChips';
 import { CpDeltaTicker } from './components/CpDeltaTicker';
+import { FtueCoachBar } from './components/FtueCoachBar';
 import { GuideQuestBar } from './components/GuideQuestBar';
 import { ResultModal } from './components/ResultModal';
-import { SettingsModal, SettingsTabId } from './components/SettingsModal';
+import type { SettingsTabId } from './components/SettingsModal';
 import { SideRailLeft, SideRailRight } from './components/SideRail';
 import { SkillDock } from './components/SkillDock';
-import { SummonModal } from './components/SummonModal';
 import { TopHud } from './components/TopHud';
-import { AttendanceSheet } from './components/systems/AttendanceSheet';
-import { DishSheet } from './components/systems/DishSheet';
-import { MissionSheet } from './components/systems/MissionSheet';
-import { AdventureTab } from './components/tabs/AdventureTab';
-import { DeckTab } from './components/tabs/DeckTab';
-import { HeroesSubTab, HeroesTab } from './components/tabs/HeroesTab';
-import { SummonSubTab, SummonTab } from './components/tabs/SummonTab';
-import { UpgradeSubTab, UpgradeTab } from './components/tabs/UpgradeTab';
+import type { HeroesSubTab } from './components/tabs/HeroesTab';
+import type { SummonSubTab } from './components/tabs/SummonTab';
+import type { UpgradeSubTab } from './components/tabs/UpgradeTab';
 import { LAST_SEEN_PATCH_KEY, LATEST_PATCH } from './data/patchNotes';
 import { PhaserGame } from './game/PhaserGame';
 import { haptic } from './hooks/useHoldRepeat';
@@ -30,6 +25,7 @@ import {
 } from './router';
 import { GameProvider, useGame } from './state/gameStore';
 import { localTodayKey } from './systems/daily';
+import { isFtueBypassed } from './systems/ftue';
 import { canClaimAttendanceToday } from './systems/missions';
 import { SummonPullResult } from './types/game';
 import {
@@ -42,6 +38,44 @@ import {
   ScrollIcon,
   SparkleIcon,
 } from './ui';
+
+// Lazy-loaded tabs & heavy modals (v1.6.0 mobile bundle optimization)
+const UpgradeTab = React.lazy(() =>
+  import('./components/tabs/UpgradeTab').then((m) => ({ default: m.UpgradeTab }))
+);
+const HeroesTab = React.lazy(() =>
+  import('./components/tabs/HeroesTab').then((m) => ({ default: m.HeroesTab }))
+);
+const DeckTab = React.lazy(() =>
+  import('./components/tabs/DeckTab').then((m) => ({ default: m.DeckTab }))
+);
+const AdventureTab = React.lazy(() =>
+  import('./components/tabs/AdventureTab').then((m) => ({ default: m.AdventureTab }))
+);
+const SummonTab = React.lazy(() =>
+  import('./components/tabs/SummonTab').then((m) => ({ default: m.SummonTab }))
+);
+const SettingsModal = React.lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const SummonModal = React.lazy(() =>
+  import('./components/SummonModal').then((m) => ({ default: m.SummonModal }))
+);
+const AttendanceSheet = React.lazy(() =>
+  import('./components/systems/AttendanceSheet').then((m) => ({ default: m.AttendanceSheet }))
+);
+const DishSheet = React.lazy(() =>
+  import('./components/systems/DishSheet').then((m) => ({ default: m.DishSheet }))
+);
+const MissionSheet = React.lazy(() =>
+  import('./components/systems/MissionSheet').then((m) => ({ default: m.MissionSheet }))
+);
+
+const DrawerLoader: React.FC = () => (
+  <div className="h-full grid place-items-center text-cap text-tx-lo animate-pulse">
+    메뉴 불러오는 중...
+  </div>
+);
 
 export type AdventureSubTab = 'DUNGEON' | 'WORLDBOSS' | 'DISPATCH' | 'PVP';
 
@@ -228,11 +262,17 @@ const GameShell: React.FC = () => {
   }, [state.accessGranted, state.nickname, unlockAccess]);
 
   // First-run "새 소식" patch highlight sheet & daily claimable Attendance auto-open (§2.6.3, §3.7.1)
+  // v1.6.0: Brand-new Stage 1 players skip startup popup spam & drop straight into live combat + FTUE!
   useEffect(() => {
     if (!state.accessGranted) return;
     if (offlineReward) return; // Let player claim offline rewards cleanly first
     if (startupCheckDoneRef.current) return;
     startupCheckDoneRef.current = true;
+
+    if (!isFtueBypassed(state) && state.maxStage <= 1 && state.totalSummons === 0) {
+      markPatchSeen(CURRENT_PATCH_VERSION);
+      return;
+    }
 
     const lastSeen = getLastSeenPatch();
     if (lastSeen !== CURRENT_PATCH_VERSION) {
@@ -293,6 +333,12 @@ const GameShell: React.FC = () => {
         setActiveTab('GROW');
         if (sub === 'TRAIT' || sub === 'TRAITS') {
           setUpgradeSubTab('TRAIT');
+          setUpgradeNavNonce((n) => n + 1);
+        } else if (sub === 'PLAZA' || sub === 'TOWN') {
+          setUpgradeSubTab('PLAZA');
+          setUpgradeNavNonce((n) => n + 1);
+        } else if (sub === 'BONDS' || sub === 'BOND') {
+          setUpgradeSubTab('BONDS');
           setUpgradeNavNonce((n) => n + 1);
         } else if (sub === 'UPGRADE') {
           setUpgradeSubTab('UPGRADE');
@@ -420,8 +466,12 @@ const GameShell: React.FC = () => {
           <SkillDock />
         </section>
 
-        {/* MID: Clickable Guide Quest Bar */}
-        <GuideQuestBar onNavigate={navigateTo} />
+        {/* MID: First-3-Minute FTUE Spotlight Coach (St.1~4) -> Guide Quest Bar (St.5+) */}
+        {isFtueBypassed(state) ? (
+          <GuideQuestBar onNavigate={navigateTo} />
+        ) : (
+          <FtueCoachBar onNavigate={navigateTo} />
+        )}
 
         {/* COLLAPSIBLE BOTTOM DRAWER: Only mounts when a bottom tab is active */}
         {activeTab !== null && (
@@ -445,34 +495,36 @@ const GameShell: React.FC = () => {
             </div>
 
             <div className="flex-1 min-h-0 overflow-hidden">
-              {activeTab === 'GROW' && (
-                <UpgradeTab
-                  key={`grow-${upgradeNavNonce}`}
-                  initialSubTab={upgradeSubTab}
-                />
-              )}
-              {activeTab === 'HEROES' && (
-                <HeroesTab
-                  key={`heroes-${heroesNavNonce}`}
-                  initialSubTab={heroesSubTab}
-                />
-              )}
-              {activeTab === 'DECK' && <DeckTab />}
-              {activeTab === 'ADVENTURE' && (
-                <AdventureTab
-                  key={`adv-${adventureNavNonce}`}
-                  initialSubTab={adventureSubTab}
-                />
-              )}
-              {activeTab === 'SUMMON' && (
-                <SummonTab
-                  key={`summon-${summonNavNonce}`}
-                  initialSubTab={summonSubTab}
-                  onShowResults={(results, mode, autoLoop) =>
-                    setSummonModalData({ results, mode, autoLoop })
-                  }
-                />
-              )}
+              <Suspense fallback={<DrawerLoader />}>
+                {activeTab === 'GROW' && (
+                  <UpgradeTab
+                    key={`grow-${upgradeNavNonce}`}
+                    initialSubTab={upgradeSubTab}
+                  />
+                )}
+                {activeTab === 'HEROES' && (
+                  <HeroesTab
+                    key={`heroes-${heroesNavNonce}`}
+                    initialSubTab={heroesSubTab}
+                  />
+                )}
+                {activeTab === 'DECK' && <DeckTab />}
+                {activeTab === 'ADVENTURE' && (
+                  <AdventureTab
+                    key={`adv-${adventureNavNonce}`}
+                    initialSubTab={adventureSubTab}
+                  />
+                )}
+                {activeTab === 'SUMMON' && (
+                  <SummonTab
+                    key={`summon-${summonNavNonce}`}
+                    initialSubTab={summonSubTab}
+                    onShowResults={(results, mode, autoLoop) =>
+                      setSummonModalData({ results, mode, autoLoop })
+                    }
+                  />
+                )}
+              </Suspense>
             </div>
           </main>
         )}
@@ -484,46 +536,52 @@ const GameShell: React.FC = () => {
         <FrameOverlays />
         <ResultModal />
 
-        <DishSheet open={dishOpen} onClose={() => setDishOpen(false)} />
-        <MissionSheet
-          open={missionOpen}
-          onClose={() => setMissionOpen(false)}
-          onNavigate={navigateTo}
-        />
-        <AttendanceSheet
-          open={attendanceOpen}
-          onClose={() => setAttendanceOpen(false)}
-        />
-
-        <SettingsModal
-          open={settingsOpen}
-          initialTab={settingsTab}
-          onClose={() => setSettingsOpen(false)}
-          onOpenShop={() => navigateTo('SUMMON:packages')}
-          onOpenPatchNotes={() => {
-            haptic.tap();
-            setSettingsOpen(false);
-            setPatchSheetOpen(true);
-          }}
-        />
+        <Suspense fallback={null}>
+          {dishOpen && <DishSheet open={dishOpen} onClose={() => setDishOpen(false)} />}
+          {missionOpen && (
+            <MissionSheet
+              open={missionOpen}
+              onClose={() => setMissionOpen(false)}
+              onNavigate={navigateTo}
+            />
+          )}
+          {attendanceOpen && (
+            <AttendanceSheet
+              open={attendanceOpen}
+              onClose={() => setAttendanceOpen(false)}
+            />
+          )}
+          {settingsOpen && (
+            <SettingsModal
+              open={settingsOpen}
+              initialTab={settingsTab}
+              onClose={() => setSettingsOpen(false)}
+              onOpenShop={() => navigateTo('SUMMON:packages')}
+              onOpenPatchNotes={() => {
+                haptic.tap();
+                setSettingsOpen(false);
+                setPatchSheetOpen(true);
+              }}
+            />
+          )}
+          {summonModalData && (
+            <SummonModal
+              results={summonModalData.results}
+              mode={summonModalData.mode}
+              initialAutoLoop={summonModalData.autoLoop}
+              onUpdateResults={(next) =>
+                setSummonModalData((prev) => (prev ? { ...prev, results: next } : null))
+              }
+              onClose={() => setSummonModalData(null)}
+            />
+          )}
+        </Suspense>
 
         <PatchHighlightSheet
           open={patchSheetOpen}
           onClose={handleClosePatchSheet}
           onOpenFullNotes={handleOpenFullPatchNotes}
         />
-
-        {summonModalData && (
-          <SummonModal
-            results={summonModalData.results}
-            mode={summonModalData.mode}
-            initialAutoLoop={summonModalData.autoLoop}
-            onUpdateResults={(next) =>
-              setSummonModalData((prev) => (prev ? { ...prev, results: next } : null))
-            }
-            onClose={() => setSummonModalData(null)}
-          />
-        )}
 
         <OverlayHost />
       </div>

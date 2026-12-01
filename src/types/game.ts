@@ -291,6 +291,27 @@ export interface GearItem {
   equippedHeroId?: string | null;
 }
 
+export type TownBuildingId = 'pocha' | 'studio' | 'hq' | 'atelier';
+export type TownDecoId =
+  | 'cherry_tree'
+  | 'gavel_statue'
+  | 'fountain'
+  | 'poll_board'
+  | 'coffee_truck'
+  | 'red_carpet';
+
+export interface TownBuildingState {
+  level: number; // 1 ~ 10
+  workerHeroId: string | null;
+  lastHarvestAt: number;
+}
+
+export interface TownState {
+  buildings: Record<TownBuildingId, TownBuildingState>;
+  ownedDecos: TownDecoId[];
+  placedDecos: TownDecoId[];
+}
+
 export interface RewardBundle {
   gold?: number;
   exp?: number;
@@ -586,6 +607,9 @@ export interface GameState {
   achievements: Record<string, number>;
   equippedTitle: string | null;
   unlockedMilestones?: string[];
+  town?: TownState;
+  ftueSkipped?: boolean;
+  ftueCompleted?: boolean;
   questStep: number;
   lastSavedAt: number;
 }

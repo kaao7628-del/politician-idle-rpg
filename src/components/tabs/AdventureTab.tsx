@@ -245,7 +245,7 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
           <div
             className="ui-frame ui-frame--ornate relative overflow-hidden p-3 space-y-2"
             style={{
-              backgroundImage: `linear-gradient(95deg, rgba(7,9,15,0.96) 0%, rgba(13,17,28,0.88) 58%, rgba(13,17,28,0.58) 100%), url(${resolvePublicAsset('/assets/bg/bg_plenary.jpg')})`,
+              backgroundImage: `linear-gradient(95deg, rgba(7,9,15,0.96) 0%, rgba(13,17,28,0.88) 58%, rgba(13,17,28,0.58) 100%), url(${resolvePublicAsset('/assets/bg/bg_plenary.webp')})`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
             }}
@@ -354,7 +354,7 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
             [
               {
                 key: 'gold' as DungeonKind,
-                bg: '/assets/bg/bg_vault.jpg',
+                bg: '/assets/bg/bg_vault.webp',
                 icon: <CoinIcon size={18} />,
                 btnVariant: 'gold' as const,
                 tickets: state.dungeonTickets.gold,
@@ -367,7 +367,7 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
               },
               {
                 key: 'exp' as DungeonKind,
-                bg: '/assets/bg/bg_yeouido.jpg',
+                bg: '/assets/bg/bg_yeouido.webp',
                 icon: <ExpIcon size={18} />,
                 btnVariant: 'patina' as const,
                 tickets: state.dungeonTickets.exp,
@@ -380,7 +380,7 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
               },
               {
                 key: 'raid' as DungeonKind,
-                bg: '/assets/bg/bg_plenary.jpg',
+                bg: '/assets/bg/bg_plenary.webp',
                 icon: <SkullBossIcon size={18} />,
                 btnVariant: 'red' as const,
                 tickets: state.dungeonTickets.raid,
@@ -508,7 +508,7 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
           <div
             className="ui-frame ui-frame--ornate p-3 space-y-2 overflow-hidden"
             style={{
-              backgroundImage: `linear-gradient(95deg, rgba(7,9,15,0.96) 0%, rgba(17,23,38,0.88) 65%, rgba(17,23,38,0.65) 100%), url(${resolvePublicAsset('/assets/bg/bg_arena.jpg')})`,
+              backgroundImage: `linear-gradient(95deg, rgba(7,9,15,0.96) 0%, rgba(17,23,38,0.88) 65%, rgba(17,23,38,0.65) 100%), url(${resolvePublicAsset('/assets/bg/bg_arena.webp')})`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
             }}

@@ -122,7 +122,7 @@ export const BattleOverlays: React.FC<{ compact?: boolean }> = ({ compact = fals
         </div>
       )}
 
-      {/* 5. Non-Overlapping Ultimate Cut-In Toast (dedicated lane clear of BuffChips, Combo & SideRails) */}
+      {/* 5. Dramatic Manga Speed-Line Ultimate Cut-In Strip (strictly clear of HUD, Combo & SideRails) */}
       {cutIn && (
         <div
           style={
@@ -131,32 +131,48 @@ export const BattleOverlays: React.FC<{ compact?: boolean }> = ({ compact = fals
               : { top: 'calc(var(--hud-h, 88px) + 52px)' }
           }
           className={`absolute z-30 pointer-events-none flex justify-center ${
-            compact ? 'left-2.5 right-2.5' : 'left-[58px] right-[58px]'
+            compact ? 'left-2 right-2' : 'left-[54px] right-[54px]'
           }`}
         >
           <div
-            className={`animate-cutin w-full max-w-[272px] min-h-[44px] rounded-sm border backdrop-blur-sm flex items-center gap-2 px-2 py-1 shadow-xl ${
+            className={`animate-cutin relative overflow-hidden w-full max-w-[296px] min-h-[54px] rounded-sm border-2 backdrop-blur-sm flex items-center gap-2.5 px-2.5 py-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.85)] ${
               cutIn.rarity === 'TRANSCENDENT'
-                ? 'bg-ink-950/95 border-gold-300/90'
-                : 'bg-ink-950/95 border-dan-400/85'
+                ? 'bg-gradient-to-r from-[#2c1f05]/95 via-ink-950/95 to-[#3b1512]/95 border-gold-300'
+                : cutIn.rarity === 'MYTHIC'
+                  ? 'bg-gradient-to-r from-[#310d17]/95 via-ink-950/95 to-[#291708]/95 border-rose-400'
+                  : 'bg-gradient-to-r from-[#261a08]/95 via-ink-950/95 to-[#141c2c]/95 border-gold-400/90'
             }`}
           >
+            {/* Diagonal Comic Speed-Line Accent Stripe */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 opacity-20"
+              style={{
+                backgroundImage:
+                  'repeating-linear-gradient(-22deg, rgba(253,224,71,0.55) 0 2px, transparent 2px 10px)',
+              }}
+            />
+
             <div
               data-rarity={cutIn.rarity}
-              className="rarity-frame w-8 h-8 rounded-xs shrink-0 overflow-hidden"
+              className="relative z-10 rarity-frame w-11 h-11 rounded-xs shrink-0 overflow-hidden shadow-lg -my-1"
             >
-              <HeroAvatar heroId={cutIn.heroId} className="w-8 h-8" />
+              <HeroAvatar heroId={cutIn.heroId} loading="eager" className="w-11 h-11 scale-110" />
             </div>
-            <div className="min-w-0 flex-1 leading-tight">
+
+            <div className="relative z-10 min-w-0 flex-1 leading-tight">
               <div className="flex items-center gap-1 min-w-0">
-                <span className="text-[10.5px] font-extrabold px-1.5 py-[1px] rounded-xs bg-gold-400/95 text-ink-950 shrink-0">
-                  {RARITY_META[cutIn.rarity].label}
+                <span className="text-[10px] font-extrabold px-1.5 py-[1px] rounded-xs bg-gold-400 text-ink-950 shrink-0 uppercase tracking-tight">
+                  {RARITY_META[cutIn.rarity].label} 궁극기
                 </span>
-                <span className="text-[11.5px] font-extrabold text-gold-100 truncate">
-                  {cutIn.heroName} · 〈{cutIn.skillName}〉
+                <span className="font-display text-[12.5px] font-extrabold text-gold-100 truncate drop-shadow">
+                  {cutIn.heroName}
                 </span>
               </div>
-              <div className="text-[10.5px] font-medium text-paper-100/90 truncate mt-0.5">
+              <div className="text-[11px] font-extrabold text-amber-200 truncate mt-0.5">
+                〈{cutIn.skillName}〉
+              </div>
+              <div className="text-[10.5px] font-medium text-paper-100/90 truncate">
                 “{cutIn.quote}”
               </div>
             </div>

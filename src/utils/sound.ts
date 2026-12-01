@@ -1,80 +1,150 @@
-// Zero-cost Web Audio API Procedural Sound & Multi-Track BGM Synthesizer (v1.4.0)
-// Features Master DynamicsCompressor Limiter, SFX Lowpass Warmth, and Active Voice Polyphony Guard
-// so 3x-speed 10v10 battles NEVER clip, distort, or crackle on mobile speakers!
+// Studio-Grade Web Audio Multi-Instrument Groove Synthesizer & Mastered SFX Engine (v1.6.0)
+// Replaces thin chiptune beeps with:
+// - 4 Polyphonic Themes (FIELD_DAY Brass-Funk, FIELD_NIGHT City-Pop, BOSS_BATTLE Symphonic Rock, PLAZA_TOWN Cafe Bossa)
+// - Procedural Stereo Hall Reverb (ConvolverNode) + Rhodes Chords + Pluck Bass + Acoustic Drum Kit (Kick/Snare/HiHat) + Brass Lead
+// - Master DynamicsCompressor Limiter, SFX Lowpass Warmth, and Active Voice Polyphony Guard (zero distortion at 3x 10v10!)
 
-export type BgmTrack = 'FIELD_DAY' | 'FIELD_NIGHT' | 'BOSS_BATTLE';
+export type BgmTrack = 'FIELD_DAY' | 'FIELD_NIGHT' | 'BOSS_BATTLE' | 'PLAZA_TOWN';
 type VoicePriority = 'LOW' | 'NORMAL' | 'HIGH';
 
-interface BgmPattern {
-  stepMs: number;
-  melody: number[]; // Hz (0 = rest)
-  bass: number[];
-  leadWave: OscillatorType;
-  bassWave: OscillatorType;
-  leadVol: number;
-  bassVol: number;
+interface StudioTrackDef {
+  stepMs: number; // 16th-note grid (16 steps = 1 bar, 64 steps = 4 bars)
+  chords: number[][]; // 4 bars of 3-note chord voicings (Hz)
+  bass: number[]; // 16-step per bar pattern (index % 16) or 64-step pattern
+  melody: number[]; // 32 or 64 steps (Hz, 0 = rest)
+  kick: number[]; // 16-step velocity (0..1)
+  snare: number[]; // 16-step velocity (0..1)
+  hat: number[]; // 16-step velocity (0..1)
+  leadCutoff: number;
+  leadGain: number;
+  chordGain: number;
+  bassGain: number;
+  drumGain: number;
 }
 
-const BGM_PATTERNS: Record<BgmTrack, BgmPattern> = {
-  // Playful quirky satirical Yeouido march (C major / pentatonic bounce)
+const STUDIO_TRACKS: Record<BgmTrack, StudioTrackDef> = {
+  // 1. Upbeat Yeouido Brass-Funk March (~115 BPM): Cmaj7 -> Am7 -> Dm9 -> G13
   FIELD_DAY: {
-    stepMs: 210,
-    melody: [
-      523.25, 0, 659.25, 587.33, 523.25, 659.25, 783.99, 0,
-      880.0, 783.99, 659.25, 523.25, 587.33, 0, 493.88, 0,
-      523.25, 0, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33,
-      523.25, 659.25, 587.33, 493.88, 523.25, 0, 392.0, 0,
+    stepMs: 130,
+    chords: [
+      [261.63, 329.63, 392.0, 493.88], // Cmaj7
+      [220.0, 261.63, 329.63, 392.0],  // Am7
+      [293.66, 349.23, 440.0, 523.25], // Dm7
+      [196.0, 246.94, 349.23, 440.0],  // G13
     ],
     bass: [
-      130.81, 0, 196.0, 0, 130.81, 0, 196.0, 0,
-      146.83, 0, 220.0, 0, 196.0, 0, 146.83, 196.0,
-      130.81, 0, 196.0, 0, 174.61, 0, 220.0, 0,
-      196.0, 0, 146.83, 0, 130.81, 196.0, 130.81, 0,
+      130.81, 0, 0, 130.81, 0, 0, 196.0, 0, 130.81, 0, 164.81, 0, 196.0, 0, 164.81, 0,
+      110.0, 0, 0, 110.0, 0, 0, 164.81, 0, 110.0, 0, 130.81, 0, 164.81, 0, 146.83, 0,
+      146.83, 0, 0, 146.83, 0, 0, 220.0, 0, 146.83, 0, 174.61, 0, 220.0, 0, 196.0, 0,
+      98.0, 0, 0, 98.0, 0, 0, 146.83, 0, 196.0, 0, 174.61, 0, 146.83, 0, 123.47, 0,
     ],
-    leadWave: 'triangle',
-    bassWave: 'sine',
-    leadVol: 0.022,
-    bassVol: 0.03,
+    melody: [
+      523.25, 0, 659.25, 0, 783.99, 0, 659.25, 783.99, 0, 0, 880.0, 0, 783.99, 0, 659.25, 0,
+      659.25, 0, 587.33, 0, 523.25, 0, 493.88, 523.25, 0, 0, 659.25, 0, 587.33, 0, 0, 0,
+      587.33, 0, 659.25, 0, 783.99, 0, 880.0, 0, 1046.5, 0, 880.0, 0, 783.99, 0, 659.25, 0,
+      783.99, 0, 659.25, 587.33, 523.25, 0, 587.33, 0, 659.25, 0, 0, 0, 523.25, 0, 0, 0,
+    ],
+    kick:  [1, 0, 0, 0, 0, 0, 0.7, 0, 1, 0, 0.5, 0, 0, 0, 0.4, 0],
+    snare: [0, 0, 0, 0, 0.9, 0, 0, 0.3, 0, 0, 0, 0, 0.95, 0, 0, 0.35],
+    hat:   [0.6, 0.25, 0.55, 0.25, 0.65, 0.25, 0.55, 0.35, 0.6, 0.25, 0.55, 0.25, 0.65, 0.25, 0.7, 0.3],
+    leadCutoff: 2400,
+    leadGain: 0.026,
+    chordGain: 0.017,
+    bassGain: 0.052,
+    drumGain: 0.062,
   },
-  // Sleek late-night broadcast / Gwanghwamun groove (A minor pentatonic synth)
+
+  // 2. Sleek Late-Night Gwanghwamun City-Pop (~110 BPM): Am9 -> Fmaj7 -> Dm9 -> E7sus4
   FIELD_NIGHT: {
-    stepMs: 195,
-    melody: [
-      440.0, 0, 523.25, 587.33, 659.25, 0, 587.33, 523.25,
-      440.0, 523.25, 392.0, 0, 329.63, 392.0, 440.0, 0,
-      523.25, 0, 659.25, 783.99, 880.0, 783.99, 659.25, 523.25,
-      587.33, 523.25, 440.0, 392.0, 440.0, 0, 0, 0,
+    stepMs: 136,
+    chords: [
+      [220.0, 261.63, 329.63, 493.88], // Am9
+      [174.61, 220.0, 261.63, 329.63], // Fmaj7
+      [293.66, 349.23, 440.0, 659.25], // Dm9
+      [164.81, 220.0, 293.66, 392.0],  // E7sus4
     ],
     bass: [
-      110.0, 110.0, 0, 110.0, 130.81, 0, 146.83, 0,
-      98.0, 98.0, 0, 98.0, 110.0, 0, 164.81, 0,
-      130.81, 130.81, 0, 130.81, 146.83, 0, 164.81, 0,
-      146.83, 0, 98.0, 0, 110.0, 110.0, 0, 0,
+      110.0, 0, 0, 110.0, 0, 164.81, 0, 110.0, 0, 0, 130.81, 0, 146.83, 0, 164.81, 0,
+      87.31, 0, 0, 87.31, 0, 130.81, 0, 87.31, 0, 0, 110.0, 0, 130.81, 0, 146.83, 0,
+      146.83, 0, 0, 146.83, 0, 220.0, 0, 146.83, 0, 0, 174.61, 0, 196.0, 0, 174.61, 0,
+      82.41, 0, 0, 123.47, 0, 164.81, 0, 146.83, 0, 123.47, 0, 110.0, 98.0, 0, 0, 0,
     ],
-    leadWave: 'triangle',
-    bassWave: 'triangle',
-    leadVol: 0.022,
-    bassVol: 0.028,
+    melody: [
+      659.25, 0, 0, 783.99, 0, 659.25, 587.33, 0, 523.25, 0, 0, 0, 493.88, 0, 523.25, 0,
+      440.0, 0, 0, 523.25, 0, 659.25, 0, 587.33, 523.25, 0, 0, 0, 0, 0, 440.0, 0,
+      587.33, 0, 659.25, 0, 783.99, 0, 880.0, 0, 783.99, 0, 659.25, 0, 587.33, 0, 0, 0,
+      659.25, 0, 587.33, 0, 493.88, 0, 440.0, 0, 493.88, 0, 0, 0, 0, 0, 0, 0,
+    ],
+    kick:  [1, 0, 0, 0, 0, 0, 0.6, 0, 0.9, 0, 0.65, 0, 0, 0, 0, 0],
+    snare: [0, 0, 0, 0, 0.85, 0, 0, 0.25, 0, 0, 0, 0, 0.9, 0, 0, 0.2],
+    hat:   [0.5, 0.2, 0.5, 0.3, 0.55, 0.2, 0.5, 0.35, 0.5, 0.2, 0.5, 0.3, 0.55, 0.2, 0.65, 0.35],
+    leadCutoff: 1900,
+    leadGain: 0.023,
+    chordGain: 0.019,
+    bassGain: 0.05,
+    drumGain: 0.052,
   },
-  // Urgent high-energy parliamentary Boss / Raid / PvP showdown (D harmonic minor)
+
+  // 3. Urgent Symphonic Rock-Brass Boss Showdown (~136 BPM): Dm -> Bb -> C -> A7
   BOSS_BATTLE: {
-    stepMs: 150,
-    melody: [
-      587.33, 0, 587.33, 698.46, 880.0, 0, 830.61, 880.0,
-      932.33, 880.0, 698.46, 587.33, 659.25, 0, 554.37, 0,
-      587.33, 698.46, 880.0, 932.33, 1046.5, 932.33, 880.0, 698.46,
-      830.61, 698.46, 659.25, 554.37, 587.33, 0, 440.0, 0,
+    stepMs: 110,
+    chords: [
+      [293.66, 349.23, 440.0, 587.33], // Dm
+      [233.08, 293.66, 349.23, 466.16], // Bb
+      [261.63, 329.63, 392.0, 523.25], // C
+      [220.0, 277.18, 329.63, 392.0],  // A7
     ],
     bass: [
-      146.83, 146.83, 220.0, 146.83, 146.83, 146.83, 220.0, 146.83,
-      174.61, 174.61, 233.08, 174.61, 164.81, 164.81, 138.59, 138.59,
-      146.83, 146.83, 220.0, 146.83, 196.0, 196.0, 174.61, 174.61,
-      138.59, 138.59, 164.81, 138.59, 146.83, 220.0, 146.83, 0,
+      146.83, 0, 146.83, 0, 146.83, 0, 220.0, 0, 146.83, 0, 146.83, 0, 174.61, 0, 220.0, 0,
+      116.54, 0, 116.54, 0, 116.54, 0, 174.61, 0, 116.54, 0, 116.54, 0, 146.83, 0, 174.61, 0,
+      130.81, 0, 130.81, 0, 130.81, 0, 196.0, 0, 130.81, 0, 130.81, 0, 164.81, 0, 196.0, 0,
+      110.0, 0, 110.0, 0, 138.59, 0, 164.81, 0, 196.0, 0, 164.81, 0, 138.59, 0, 110.0, 0,
     ],
-    leadWave: 'sawtooth',
-    bassWave: 'triangle',
-    leadVol: 0.016,
-    bassVol: 0.03,
+    melody: [
+      587.33, 0, 587.33, 659.25, 698.46, 0, 880.0, 0, 830.61, 0, 880.0, 0, 698.46, 0, 587.33, 0,
+      932.33, 0, 880.0, 0, 698.46, 0, 587.33, 0, 698.46, 0, 880.0, 0, 932.33, 0, 0, 0,
+      1046.5, 0, 932.33, 0, 880.0, 0, 783.99, 0, 880.0, 0, 783.99, 0, 698.46, 0, 659.25, 0,
+      880.0, 0, 830.61, 0, 698.46, 0, 659.25, 0, 554.37, 0, 659.25, 0, 587.33, 0, 0, 0,
+    ],
+    kick:  [1, 0, 0.85, 0, 0, 0, 0.85, 0, 1, 0, 0.85, 0, 0, 0.65, 0.75, 0],
+    snare: [0, 0, 0, 0, 1, 0, 0, 0.35, 0, 0, 0, 0, 1, 0, 0.4, 0.45],
+    hat:   [0.75, 0.4, 0.75, 0.4, 0.8, 0.4, 0.75, 0.5, 0.75, 0.4, 0.75, 0.4, 0.8, 0.4, 0.85, 0.5],
+    leadCutoff: 3200,
+    leadGain: 0.025,
+    chordGain: 0.018,
+    bassGain: 0.056,
+    drumGain: 0.072,
+  },
+
+  // 4. Cozy Yeouido Plaza Café Bossa/Lounge (~102 BPM): Fmaj7 -> Em7 -> Dm7 -> Cmaj7
+  PLAZA_TOWN: {
+    stepMs: 147,
+    chords: [
+      [174.61, 220.0, 261.63, 329.63], // Fmaj7
+      [164.81, 196.0, 246.94, 293.66], // Em7
+      [146.83, 174.61, 220.0, 261.63], // Dm7
+      [130.81, 164.81, 196.0, 246.94], // Cmaj7
+    ],
+    bass: [
+      87.31, 0, 0, 0, 0, 0, 130.81, 0, 87.31, 0, 0, 0, 130.81, 0, 110.0, 0,
+      82.41, 0, 0, 0, 0, 0, 123.47, 0, 82.41, 0, 0, 0, 123.47, 0, 98.0, 0,
+      73.42, 0, 0, 0, 0, 0, 110.0, 0, 73.42, 0, 0, 0, 110.0, 0, 98.0, 0,
+      65.41, 0, 0, 0, 0, 0, 98.0, 0, 130.81, 0, 0, 0, 98.0, 0, 110.0, 0,
+    ],
+    melody: [
+      523.25, 0, 0, 659.25, 0, 0, 587.33, 0, 523.25, 0, 440.0, 0, 0, 0, 0, 0,
+      493.88, 0, 0, 587.33, 0, 0, 523.25, 0, 493.88, 0, 392.0, 0, 0, 0, 0, 0,
+      440.0, 0, 0, 523.25, 0, 0, 493.88, 0, 440.0, 0, 349.23, 0, 0, 0, 0, 0,
+      392.0, 0, 440.0, 0, 523.25, 0, 659.25, 0, 523.25, 0, 0, 0, 0, 0, 0, 0,
+    ],
+    kick:  [0.8, 0, 0, 0.5, 0, 0, 0.7, 0, 0, 0, 0.6, 0, 0, 0, 0.4, 0],
+    snare: [0, 0, 0, 0.35, 0, 0, 0.45, 0, 0, 0, 0.35, 0, 0, 0.45, 0, 0],
+    hat:   [0.45, 0.2, 0.4, 0.25, 0.45, 0.2, 0.4, 0.25, 0.45, 0.2, 0.4, 0.25, 0.45, 0.2, 0.4, 0.25],
+    leadCutoff: 1550,
+    leadGain: 0.02,
+    chordGain: 0.022,
+    bassGain: 0.044,
+    drumGain: 0.036,
   },
 };
 
@@ -89,8 +159,10 @@ class SoundEngine {
   private masterGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private bgmBus: GainNode | null = null;
+  private bgmReverbSend: GainNode | null = null;
   private sfxBus: GainNode | null = null;
   private sfxFilter: BiquadFilterNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
 
   private enabled = true;
   private bgmEnabled = true;
@@ -140,6 +212,50 @@ class SoundEngine {
     }
   }
 
+  private buildNoiseBuffer(ctx: AudioContext): AudioBuffer | null {
+    if (typeof ctx.createBuffer !== 'function') return null;
+    try {
+      const len = Math.floor(ctx.sampleRate * 0.4);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        ch[i] = Math.random() * 2 - 1;
+      }
+      return buf;
+    } catch {
+      return null;
+    }
+  }
+
+  private buildStudioReverb(ctx: AudioContext, target: AudioNode): GainNode | null {
+    if (typeof ctx.createConvolver !== 'function' || typeof ctx.createBuffer !== 'function') {
+      return null;
+    }
+    try {
+      const seconds = 1.15;
+      const rate = ctx.sampleRate;
+      const len = Math.floor(rate * seconds);
+      const impulse = ctx.createBuffer(2, len, rate);
+      for (let c = 0; c < 2; c++) {
+        const data = impulse.getChannelData(c);
+        for (let i = 0; i < len; i++) {
+          const decay = Math.pow(1 - i / len, 2.8);
+          data[i] = (Math.random() * 2 - 1) * decay * 0.45;
+        }
+      }
+      const convolver = ctx.createConvolver();
+      convolver.buffer = impulse;
+
+      const send = ctx.createGain();
+      send.gain.value = 0.28;
+      send.connect(convolver);
+      convolver.connect(target);
+      return send;
+    } catch {
+      return null;
+    }
+  }
+
   private ensureRawCtx(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
@@ -150,7 +266,7 @@ class SoundEngine {
       const ctx = new AudioCtx();
       this.ctx = ctx;
 
-      // Master Chain: [bgmBus | sfxBus -> sfxFilter] -> DynamicsCompressor -> masterGain -> destination
+      // Master Chain: [bgmBus (+Stereo Reverb) | sfxBus -> sfxFilter] -> DynamicsCompressor -> masterGain -> destination
       const masterGain = ctx.createGain();
       masterGain.gain.value = 0.85;
       masterGain.connect(ctx.destination);
@@ -169,11 +285,16 @@ class SoundEngine {
       }
 
       const bgmBus = ctx.createGain();
-      bgmBus.gain.value = 0.72;
+      bgmBus.gain.value = 0.76;
       bgmBus.connect(mixTarget);
 
+      this.bgmReverbSend = this.buildStudioReverb(ctx, mixTarget);
+      if (this.bgmReverbSend) {
+        bgmBus.connect(this.bgmReverbSend);
+      }
+
       const sfxBus = ctx.createGain();
-      sfxBus.gain.value = 0.78;
+      sfxBus.gain.value = 0.8;
       if (typeof ctx.createBiquadFilter === 'function') {
         const filter = ctx.createBiquadFilter();
         filter.type = 'lowpass';
@@ -186,6 +307,7 @@ class SoundEngine {
         sfxBus.connect(mixTarget);
       }
 
+      this.noiseBuffer = this.buildNoiseBuffer(ctx);
       this.masterGain = masterGain;
       this.bgmBus = bgmBus;
       this.sfxBus = sfxBus;
@@ -278,7 +400,7 @@ class SoundEngine {
   private startBgmLoop() {
     if (typeof window === 'undefined' || !this.bgmEnabled) return;
     if (this.bgmTimerId !== null) return;
-    const pat = BGM_PATTERNS[this.currentTrack];
+    const pat = STUDIO_TRACKS[this.currentTrack];
     this.bgmTimerId = window.setInterval(() => {
       this.tickBgmStep();
     }, pat.stepMs);
@@ -291,59 +413,201 @@ class SoundEngine {
     }
   }
 
+  private playFilteredBgmTone(
+    ctx: AudioContext,
+    dest: AudioNode,
+    freq: number,
+    wave: OscillatorType,
+    startTime: number,
+    durSec: number,
+    peakGain: number,
+    cutoffStart: number,
+    cutoffEnd: number,
+    detuneCents = 0
+  ) {
+    if (typeof ctx.createBiquadFilter !== 'function') return;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = wave;
+    osc.frequency.setValueAtTime(freq, startTime);
+    if (detuneCents !== 0 && osc.detune) {
+      osc.detune.setValueAtTime(detuneCents, startTime);
+    }
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(cutoffStart, startTime);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(120, cutoffEnd), startTime + durSec);
+    filter.Q.setValueAtTime(1.1, startTime);
+
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(peakGain, startTime + Math.min(0.018, durSec * 0.15));
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + durSec);
+
+    osc.connect(filter).connect(gain).connect(dest);
+    osc.start(startTime);
+    osc.stop(startTime + durSec + 0.02);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+  }
+
+  private playDrumKick(ctx: AudioContext, dest: AudioNode, now: number, vel: number) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.085);
+    gain.gain.setValueAtTime(vel, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    osc.connect(gain).connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  private playDrumSnare(ctx: AudioContext, dest: AudioNode, now: number, vel: number) {
+    // Crisp filtered noise snap
+    if (this.noiseBuffer && typeof ctx.createBufferSource === 'function' && typeof ctx.createBiquadFilter === 'function') {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(2100, now);
+      filter.Q.setValueAtTime(0.8, now);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(vel * 0.72, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+      src.connect(filter).connect(gain).connect(dest);
+      src.start(now);
+      src.stop(now + 0.14);
+    }
+    // Warm snare body tone
+    const body = ctx.createOscillator();
+    const bGain = ctx.createGain();
+    body.type = 'triangle';
+    body.frequency.setValueAtTime(210, now);
+    body.frequency.exponentialRampToValueAtTime(125, now + 0.06);
+    bGain.gain.setValueAtTime(vel * 0.45, now);
+    bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+    body.connect(bGain).connect(dest);
+    body.start(now);
+    body.stop(now + 0.08);
+  }
+
+  private playDrumHat(ctx: AudioContext, dest: AudioNode, now: number, vel: number) {
+    if (!this.noiseBuffer || typeof ctx.createBufferSource !== 'function' || typeof ctx.createBiquadFilter !== 'function') {
+      return;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(7400, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(vel * 0.34, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.042);
+    src.connect(hp).connect(gain).connect(dest);
+    src.start(now);
+    src.stop(now + 0.05);
+  }
+
   private tickBgmStep() {
     if (!this.bgmEnabled) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     const ctx = this.ensureRawCtx();
     if (!ctx || ctx.state !== 'running') return;
+    const dest = this.getTargetBus('BGM');
+    if (!dest) return;
 
-    const pat = BGM_PATTERNS[this.currentTrack];
-    const idx = this.bgmStep % pat.melody.length;
+    const pat = STUDIO_TRACKS[this.currentTrack];
+    const step64 = this.bgmStep % 64;
+    const step16 = step64 % 16;
+    const barIdx = Math.floor(step64 / 16) % pat.chords.length;
     this.bgmStep += 1;
 
     const now = ctx.currentTime;
-    const durSec = (pat.stepMs / 1000) * 0.88;
+    const stepSec = pat.stepMs / 1000;
 
-    const melFreq = pat.melody[idx];
+    // 1. Warm Polyphonic Rhodes / Electric Piano Chord Pad (hit on beat 1 & subtle comp on beat 3.5)
+    if (step16 === 0 || step16 === 10) {
+      const chord = pat.chords[barIdx];
+      const dur = step16 === 0 ? stepSec * 9.5 : stepSec * 4.5;
+      const gScale = step16 === 0 ? 1 : 0.62;
+      for (let i = 0; i < chord.length; i++) {
+        this.playFilteredBgmTone(
+          ctx,
+          dest,
+          chord[i],
+          'triangle',
+          now + i * 0.008,
+          dur,
+          pat.chordGain * gScale,
+          1650,
+          480,
+          i % 2 === 0 ? -4 : 4
+        );
+      }
+    }
+
+    // 2. Expressive Brass / Electric Lead Melody (dual detuned filtered oscillators)
+    const melFreq = pat.melody[step64 % pat.melody.length];
     if (melFreq > 0) {
-      const v = this.acquireVoice(ctx, 'BGM', 'NORMAL');
-      if (v) {
-        v.osc.type = pat.leadWave;
-        v.osc.frequency.setValueAtTime(melFreq, now);
-        v.gain.gain.setValueAtTime(0.0001, now);
-        v.gain.gain.linearRampToValueAtTime(pat.leadVol, now + 0.015);
-        v.gain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
-        v.osc.start(now);
-        v.osc.stop(now + durSec + 0.01);
-      }
+      const melDur = stepSec * 1.9;
+      this.playFilteredBgmTone(
+        ctx,
+        dest,
+        melFreq,
+        this.currentTrack === 'PLAZA_TOWN' ? 'triangle' : 'sawtooth',
+        now,
+        melDur,
+        pat.leadGain,
+        pat.leadCutoff,
+        620,
+        -6
+      );
+      this.playFilteredBgmTone(
+        ctx,
+        dest,
+        melFreq,
+        'triangle',
+        now,
+        melDur,
+        pat.leadGain * 0.65,
+        pat.leadCutoff * 0.85,
+        520,
+        6
+      );
     }
 
-    const bassFreq = pat.bass[idx];
+    // 3. Funky Plucked Finger Bass
+    const bassFreq = pat.bass[step64 % pat.bass.length];
     if (bassFreq > 0) {
-      const v = this.acquireVoice(ctx, 'BGM', 'NORMAL');
-      if (v) {
-        v.osc.type = pat.bassWave;
-        v.osc.frequency.setValueAtTime(bassFreq, now);
-        v.gain.gain.setValueAtTime(pat.bassVol, now);
-        v.gain.gain.exponentialRampToValueAtTime(0.0001, now + durSec * 0.95);
-        v.osc.start(now);
-        v.osc.stop(now + durSec);
-      }
+      this.playFilteredBgmTone(
+        ctx,
+        dest,
+        bassFreq,
+        'sawtooth',
+        now,
+        stepSec * 1.65,
+        pat.bassGain,
+        920,
+        210,
+        0
+      );
     }
 
-    // Subtle hi-hat / snare pulse on Boss Battle off-beats
-    if (this.currentTrack === 'BOSS_BATTLE' && idx % 2 === 1) {
-      const v = this.acquireVoice(ctx, 'BGM', 'LOW');
-      if (v) {
-        v.osc.type = 'square';
-        v.osc.frequency.setValueAtTime(idx % 4 === 3 ? 210 : 1200, now);
-        v.osc.frequency.exponentialRampToValueAtTime(75, now + 0.03);
-        v.gain.gain.setValueAtTime(0.008, now);
-        v.gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
-        v.osc.start(now);
-        v.osc.stop(now + 0.035);
-      }
-    }
+    // 4. Studio Acoustic/Funk Drum Groove
+    const kickV = pat.kick[step16];
+    if (kickV > 0) this.playDrumKick(ctx, dest, now, kickV * pat.drumGain);
+    const snareV = pat.snare[step16];
+    if (snareV > 0) this.playDrumSnare(ctx, dest, now, snareV * pat.drumGain);
+    const hatV = pat.hat[step16];
+    if (hatV > 0) this.playDrumHat(ctx, dest, now, hatV * pat.drumGain);
   }
 
   private getCtx(requireRunning = false): AudioContext | null {
@@ -431,7 +695,6 @@ class SoundEngine {
     const ctx = this.getCtx(true);
     if (!ctx) return;
     const nowMs = performance.now();
-    // Prevent 3x-speed 10v10 simultaneous skill bursts from stacking 25+ oscillators on one frame
     if (nowMs - this.lastSkillAt < 115) return;
     this.lastSkillAt = nowMs;
 

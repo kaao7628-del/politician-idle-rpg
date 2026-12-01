@@ -113,7 +113,7 @@ const RelicArtwork: React.FC<{
 
   return (
     <img
-      src={resolvePublicAsset(`/assets/relics/${relicId}.png`)}
+      src={resolvePublicAsset(`/assets/relics/${relicId}.webp`)}
       alt={relic?.name ?? relicId}
       draggable={false}
       onError={() => setImgFailed(true)}
@@ -488,7 +488,7 @@ export const SummonModal: React.FC<SummonModalProps> = ({
           }}
           className="relative w-full h-full max-w-[440px] max-h-[820px] flex flex-col items-center justify-between overflow-hidden bg-ink-950 border border-gold-500/60 rounded-md shadow-[0_0_50px_rgba(0,0,0,0.92)] cursor-pointer select-none"
           style={{
-            backgroundImage: `linear-gradient(180deg, rgba(5,7,13,0.72) 0%, rgba(10,14,26,0.86) 55%, rgba(5,7,13,0.97) 100%), url(${resolvePublicAsset('/assets/bg/bg_plenary.jpg')})`,
+            backgroundImage: `linear-gradient(180deg, rgba(5,7,13,0.72) 0%, rgba(10,14,26,0.86) 55%, rgba(5,7,13,0.97) 100%), url(${resolvePublicAsset('/assets/bg/bg_plenary.webp')})`,
             backgroundSize: 'cover',
             backgroundPosition: 'center',
           }}
@@ -827,7 +827,7 @@ export const SummonModal: React.FC<SummonModalProps> = ({
           onClick={skipCutsceneToGrid}
           className="ui-frame ui-frame--ornate relative w-full max-w-[380px] aspect-[3/4] overflow-hidden flex flex-col items-center justify-center p-6 animate-modal-pop"
           style={{
-            backgroundImage: `linear-gradient(180deg, rgba(7,9,15,0.45) 0%, rgba(13,17,28,0.84) 65%, rgba(7,9,15,0.96) 100%), url(${resolvePublicAsset('/assets/bg/bg_plenary.jpg')})`,
+            backgroundImage: `linear-gradient(180deg, rgba(7,9,15,0.45) 0%, rgba(13,17,28,0.84) 65%, rgba(7,9,15,0.96) 100%), url(${resolvePublicAsset('/assets/bg/bg_plenary.webp')})`,
             backgroundSize: 'cover',
             backgroundPosition: 'center',
           }}

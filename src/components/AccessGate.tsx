@@ -42,7 +42,7 @@ export const AccessGate: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const codeInputRef = useRef<HTMLInputElement>(null);
 
-  const bgUrl = resolvePublicAsset('/assets/bg/bg_yeouido.jpg');
+  const bgUrl = resolvePublicAsset('/assets/bg/bg_yeouido.webp');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

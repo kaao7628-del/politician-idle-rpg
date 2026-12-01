@@ -124,17 +124,17 @@ interface CombatUnit {
 }
 
 const MOB_ASSET_MAP: Record<string, string> = {
-  fake_news_slime: '/assets/mobs/fake_news_slime.png',
-  petition_bomb: '/assets/mobs/petition_bomb.png',
-  budget_cut_golem: '/assets/mobs/budget_cut_golem.png',
-  comment_troll: '/assets/mobs/comment_troll.png',
-  filibuster_dragon: '/assets/mobs/filibuster_dragon.png',
-  audit_overlord: '/assets/mobs/audit_overlord.png',
-  veto_titan: '/assets/mobs/veto_titan.png',
-  golden_treasury: '/assets/mobs/golden_treasury.png',
-  poll_monster: '/assets/mobs/poll_monster.png',
-  supreme_audit_dragon: '/assets/mobs/supreme_audit_dragon.png',
-  press_cartel_mecha: '/assets/mobs/press_cartel_mecha.png',
+  fake_news_slime: '/assets/mobs/fake_news_slime.webp',
+  petition_bomb: '/assets/mobs/petition_bomb.webp',
+  budget_cut_golem: '/assets/mobs/budget_cut_golem.webp',
+  comment_troll: '/assets/mobs/comment_troll.webp',
+  filibuster_dragon: '/assets/mobs/filibuster_dragon.webp',
+  audit_overlord: '/assets/mobs/audit_overlord.webp',
+  veto_titan: '/assets/mobs/veto_titan.webp',
+  golden_treasury: '/assets/mobs/golden_treasury.webp',
+  poll_monster: '/assets/mobs/poll_monster.webp',
+  supreme_audit_dragon: '/assets/mobs/supreme_audit_dragon.webp',
+  press_cartel_mecha: '/assets/mobs/press_cartel_mecha.webp',
 };
 
 const STAGE_BIOME_KEYS = [
@@ -247,14 +247,14 @@ export class BattleScene extends Phaser.Scene {
 
   preload() {
     // Load lush painted 2.5D arena & 5-chapter biome backgrounds
-    this.load.image('bg_yeouido', resolvePublicAsset('/assets/bg/bg_yeouido.jpg'));
-    this.load.image('bg_press_hall', resolvePublicAsset('/assets/bg/bg_press_hall.jpg'));
-    this.load.image('bg_broadcast_studio', resolvePublicAsset('/assets/bg/bg_broadcast_studio.jpg'));
-    this.load.image('bg_night_rally', resolvePublicAsset('/assets/bg/bg_night_rally.jpg'));
-    this.load.image('bg_bluehouse_garden', resolvePublicAsset('/assets/bg/bg_bluehouse_garden.jpg'));
-    this.load.image('bg_plenary', resolvePublicAsset('/assets/bg/bg_plenary.jpg'));
-    this.load.image('bg_vault', resolvePublicAsset('/assets/bg/bg_vault.jpg'));
-    this.load.image('bg_arena', resolvePublicAsset('/assets/bg/bg_arena.jpg'));
+    this.load.image('bg_yeouido', resolvePublicAsset('/assets/bg/bg_yeouido.webp'));
+    this.load.image('bg_press_hall', resolvePublicAsset('/assets/bg/bg_press_hall.webp'));
+    this.load.image('bg_broadcast_studio', resolvePublicAsset('/assets/bg/bg_broadcast_studio.webp'));
+    this.load.image('bg_night_rally', resolvePublicAsset('/assets/bg/bg_night_rally.webp'));
+    this.load.image('bg_bluehouse_garden', resolvePublicAsset('/assets/bg/bg_bluehouse_garden.webp'));
+    this.load.image('bg_plenary', resolvePublicAsset('/assets/bg/bg_plenary.webp'));
+    this.load.image('bg_vault', resolvePublicAsset('/assets/bg/bg_vault.webp'));
+    this.load.image('bg_arena', resolvePublicAsset('/assets/bg/bg_arena.webp'));
 
     // Load illustrated transparent monster & boss sprites
     const uniqueMobAssets = new Set(Object.entries(MOB_ASSET_MAP));
@@ -2189,7 +2189,8 @@ export class BattleScene extends Phaser.Scene {
           this.modeTransitioning = true;
           const clearedStage = this.syncState.stage;
           sound.playSummonFanfare(true, false);
-          this.showCenterBanner(`🎉 스테이지 ${clearedStage} 돌파!`, '#fde047');
+          this.celebrateAllyVictory();
+          this.showCenterBanner(`스테이지 ${clearedStage} 돌파!`, '#fde047');
           EventBus.emit(EVT.STAGE_CLEARED, { clearedStage });
           this.cancelPendingModeReset();
           this.modeResetTimer = this.time.delayedCall(isQaMode() ? 140 : 900, () => {
@@ -2454,15 +2455,23 @@ export class BattleScene extends Phaser.Scene {
         bounds.maxY
       );
 
-      // Elastic Seven-Knights-Idle bouncy squash & stretch gallop!
+      // Elastic Seven-Knights-Idle bouncy squash & stretch gallop + dynamic ground shadow + foot dust!
+      const prevPhase = u.wobblePhase;
       u.wobblePhase += dt * 13;
       const bounce = Math.abs(Math.sin(u.wobblePhase));
-      u.sprite.setAngle(Math.sin(u.wobblePhase) * 7.5);
-      u.sprite.y = -bounce * 7.5;
-      u.sprite.setScale(u.baseScale * (1.06 - bounce * 0.1), u.baseScale * (0.94 + bounce * 0.12));
+      u.sprite.setAngle(Math.sin(u.wobblePhase) * 8.5);
+      u.sprite.y = -bounce * 8.5;
+      u.sprite.setScale(u.baseScale * (1.07 - bounce * 0.11), u.baseScale * (0.93 + bounce * 0.13));
+      u.shadow.setScale(1 - bounce * 0.28, 1 - bounce * 0.2);
+      u.shadow.setAlpha(0.56 - bounce * 0.22);
 
-      // Subtle dash afterimage for fast melee strikers
-      if (u.isHero && u.heroConfig?.activeRole === 'MELEE' && Math.random() < 0.08) {
+      // Emit subtle footstep dust puff on stride touch-down
+      if (Math.floor(prevPhase / Math.PI) !== Math.floor(u.wobblePhase / Math.PI) && Math.random() < 0.45) {
+        this.spawnFootDust(u.container.x, u.container.y + 18);
+      }
+
+      // Dash afterimage trail for fast melee/hero chargers
+      if (u.isHero && u.heroConfig?.activeRole === 'MELEE' && Math.random() < 0.1) {
         this.spawnAfterimage(u);
       }
     } else {
@@ -2479,10 +2488,12 @@ export class BattleScene extends Phaser.Scene {
       );
 
       u.wobblePhase += dt * 5.5;
-      const breath = Math.sin(u.wobblePhase) * 0.035;
-      u.sprite.setAngle(0);
-      u.sprite.y = Math.sin(u.wobblePhase) * 1.8;
+      const breath = Math.sin(u.wobblePhase) * 0.038;
+      u.sprite.setAngle(Math.sin(u.wobblePhase * 0.5) * 1.4);
+      u.sprite.y = Math.sin(u.wobblePhase) * 2.0;
       u.sprite.setScale(u.baseScale * (1 + breath), u.baseScale * (1 - breath));
+      u.shadow.setScale(1 + breath * 0.8, 1);
+      u.shadow.setAlpha(0.52);
 
       const feverAspd = u.team === 'ALLY' && this.feverActiveSec > 0 ? 1.85 : 1;
       const effectiveAspd = u.attackSpeed * (u.aspdBuffSec > 0 ? 1.55 : 1) * feverAspd;
@@ -2491,6 +2502,155 @@ export class BattleScene extends Phaser.Scene {
         u.attackTimer = 1.0;
         this.performBasicAttack(u, target);
       }
+    }
+  }
+
+  private spawnFootDust(x: number, y: number) {
+    if (isQaMode()) return;
+    const dust = this.add.circle(x, y, Phaser.Math.Between(3, 5), 0xfde68a, 0.34);
+    this.vfxLayer.add(dust);
+    this.tweens.add({
+      targets: dust,
+      y: y - 7,
+      scale: 1.65,
+      alpha: 0,
+      duration: 210,
+      ease: 'Quad.easeOut',
+      onComplete: () => dust.destroy(),
+    });
+  }
+
+  private celebrateAllyVictory() {
+    if (isQaMode()) return;
+    const survivors = this.getAliveUnits('ALLY');
+    survivors.forEach((u, idx) => {
+      if (!u.sprite?.scene) return;
+      this.tweens.add({
+        targets: u.sprite,
+        y: -22,
+        scaleX: u.baseScale * 0.92,
+        scaleY: u.baseScale * 1.14,
+        delay: idx * 45,
+        duration: 140,
+        yoyo: true,
+        repeat: 1,
+        ease: 'Quad.easeOut',
+      });
+      this.spawnBurstParticles(u.container.x, u.container.y - 18, 0xfde047, 5);
+    });
+  }
+
+  private playRoleUltSpectacle(
+    caster: CombatUnit,
+    primaryTarget: CombatUnit,
+    opponents: CombatUnit[],
+    allies: CombatUnit[]
+  ) {
+    if (isQaMode()) return;
+    const role = caster.heroConfig?.activeRole || 'MELEE';
+    const auraHex = caster.heroConfig
+      ? Phaser.Display.Color.HexStringToColor(caster.heroConfig.def.visual.auraColor).color
+      : 0xfde047;
+
+    // Dramatic cast levitation + ghost burst on every hero ultimate!
+    this.spawnAfterimage(caster);
+    this.tweens.add({
+      targets: caster.sprite,
+      y: -18,
+      scaleX: caster.baseScale * 1.18,
+      scaleY: caster.baseScale * 1.18,
+      duration: 130,
+      yoyo: true,
+      ease: 'Back.easeOut',
+    });
+
+    if (role === 'TANK') {
+      // Golden hexagonal Filibuster Bastion Dome over ally frontline
+      const dome = this.add
+        .arc(caster.container.x + (caster.team === 'ALLY' ? 16 : -16), caster.container.y - 4, 48, 0, 360, false, 0xfde047, 0.18)
+        .setStrokeStyle(3.5, 0xfef08a, 0.92)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.vfxLayer.add(dome);
+      this.tweens.add({
+        targets: dome,
+        scale: 1.55,
+        alpha: 0,
+        duration: 420,
+        ease: 'Cubic.easeOut',
+        onComplete: () => dome.destroy(),
+      });
+    } else if (role === 'RANGED') {
+      // Triple vertical Parliamentary Hearing Spotlight beams slamming targets
+      const targets = opponents.slice(0, 3);
+      targets.forEach((t, i) => {
+        const beam = this.add
+          .rectangle(t.container.x, t.container.y - 90, 22, 190, auraHex, 0.55)
+          .setStrokeStyle(2, 0xffffff, 0.85)
+          .setBlendMode(Phaser.BlendModes.ADD);
+        this.vfxLayer.add(beam);
+        this.tweens.add({
+          targets: beam,
+          scaleX: 0.15,
+          alpha: 0,
+          delay: i * 45,
+          duration: 280,
+          ease: 'Quad.easeOut',
+          onComplete: () => beam.destroy(),
+        });
+      });
+    } else if (role === 'SUPPORT') {
+      // Expanding emerald-gold mobilization wave + rising chevrons on allies
+      const wave = this.add
+        .circle(caster.container.x, caster.container.y, 18, 0x34d399, 0.22)
+        .setStrokeStyle(3, 0xfde047, 0.9)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.vfxLayer.add(wave);
+      this.tweens.add({
+        targets: wave,
+        scale: 5.5,
+        alpha: 0,
+        duration: 460,
+        ease: 'Cubic.easeOut',
+        onComplete: () => wave.destroy(),
+      });
+      allies.slice(0, 5).forEach((a) => {
+        const chev = this.add
+          .triangle(a.container.x, a.container.y - 10, 0, 12, 8, 0, 16, 12, 0x6ee7b7, 0.9)
+          .setBlendMode(Phaser.BlendModes.ADD);
+        this.vfxLayer.add(chev);
+        this.tweens.add({
+          targets: chev,
+          y: a.container.y - 38,
+          alpha: 0,
+          duration: 380,
+          onComplete: () => chev.destroy(),
+        });
+      });
+    } else {
+      // MELEE / ASSASSIN: Giant crimson/gold X-Slash + ground impact fissure on primary target
+      const tx = primaryTarget?.container?.x ?? caster.container.x + 60;
+      const ty = primaryTarget?.container?.y ?? caster.container.y;
+      const slash1 = this.add
+        .rectangle(tx, ty - 6, 72, 6, 0xfef08a, 0.95)
+        .setAngle(38)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      const slash2 = this.add
+        .rectangle(tx, ty - 6, 72, 6, auraHex, 0.95)
+        .setAngle(-38)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.vfxLayer.add([slash1, slash2]);
+      this.tweens.add({
+        targets: [slash1, slash2],
+        scaleX: 1.5,
+        scaleY: 0.2,
+        alpha: 0,
+        duration: 240,
+        ease: 'Cubic.easeOut',
+        onComplete: () => {
+          slash1.destroy();
+          slash2.destroy();
+        },
+      });
     }
   }
 
@@ -2534,16 +2694,28 @@ export class BattleScene extends Phaser.Scene {
 
   private performBasicAttack(attacker: CombatUnit, target: CombatUnit) {
     const lungeDir = target.container.x >= attacker.container.x ? 1 : -1;
-    // Dynamic squash & forward strike snap!
+    // 2-stage anticipation pull-back -> explosive snap strike!
     this.tweens.add({
       targets: attacker.sprite,
-      x: lungeDir * 14,
-      angle: lungeDir * 14,
-      scaleX: attacker.baseScale * 1.15,
-      scaleY: attacker.baseScale * 0.88,
-      duration: 75,
-      yoyo: true,
-      ease: 'Back.easeOut',
+      x: -lungeDir * 5,
+      angle: -lungeDir * 8,
+      scaleX: attacker.baseScale * 0.92,
+      scaleY: attacker.baseScale * 1.08,
+      duration: 34,
+      ease: 'Quad.easeOut',
+      onComplete: () => {
+        if (attacker.dead || !attacker.sprite?.scene) return;
+        this.tweens.add({
+          targets: attacker.sprite,
+          x: lungeDir * 16,
+          angle: lungeDir * 15,
+          scaleX: attacker.baseScale * 1.18,
+          scaleY: attacker.baseScale * 0.85,
+          duration: 72,
+          yoyo: true,
+          ease: 'Back.easeOut',
+        });
+      },
     });
 
     const auraHex = attacker.heroConfig
@@ -2551,6 +2723,19 @@ export class BattleScene extends Phaser.Scene {
       : 0xf97316;
 
     if (attacker.range >= 120) {
+      // Muzzle flash burst at caster
+      const muzzle = this.add
+        .circle(attacker.container.x + lungeDir * 12, attacker.container.y - 8, 9, 0xfef08a, 0.85)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.vfxLayer.add(muzzle);
+      this.tweens.add({
+        targets: muzzle,
+        scale: 1.8,
+        alpha: 0,
+        duration: 110,
+        onComplete: () => muzzle.destroy(),
+      });
+
       const proj = this.add.circle(attacker.container.x, attacker.container.y - 8, 6.5, auraHex, 1);
       proj.setStrokeStyle(2.5, 0xffffff, 0.95);
       proj.setBlendMode(Phaser.BlendModes.ADD);
@@ -2567,20 +2752,23 @@ export class BattleScene extends Phaser.Scene {
         },
       });
     } else {
+      if (attacker.isHero && Math.random() < 0.35) {
+        this.spawnAfterimage(attacker);
+      }
       // Glowing Weapon Slash Arc on melee hits!
       const slash = this.add
         .image(target.container.x - lungeDir * 10, target.container.y - 4, 'slash_arc')
         .setTint(auraHex)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setFlipX(lungeDir < 0)
-        .setScale(0.75)
-        .setAlpha(0.9);
+        .setScale(0.82)
+        .setAlpha(0.95);
       this.vfxLayer.add(slash);
       this.tweens.add({
         targets: slash,
-        scale: 1.25,
+        scale: 1.32,
         alpha: 0,
-        duration: 170,
+        duration: 175,
         onComplete: () => slash.destroy(),
       });
       this.applyDamage(attacker, target, 1.0, false);
@@ -2600,14 +2788,15 @@ export class BattleScene extends Phaser.Scene {
     const dialogues = getCharacterDialogues(def.id, cfg.variant);
     const activeSkillName = skill.name;
 
-    this.showSpeechBubble(caster, dialogues.ultLine || `⚡ ${activeSkillName}!`, 'SKILL');
+    this.showSpeechBubble(caster, dialogues.ultLine || `${activeSkillName}!`, 'SKILL');
+    this.playRoleUltSpectacle(caster, primaryTarget, opponents, allies);
 
     if (
       caster.team === 'ALLY' &&
-      (def.rarity === 'TRANSCENDENT' || def.rarity === 'MYTHIC') &&
+      (def.rarity === 'TRANSCENDENT' || def.rarity === 'MYTHIC' || def.rarity === 'LEGEND') &&
       this.cutInCooldown <= 0
     ) {
-      this.cutInCooldown = 4.0;
+      this.cutInCooldown = def.rarity === 'LEGEND' ? 5.5 : 4.0;
       EventBus.emit<CutInEvent>(EVT.ULT_CUTIN, {
         heroId: def.id,
         heroName: getHeroDisplayName(def),

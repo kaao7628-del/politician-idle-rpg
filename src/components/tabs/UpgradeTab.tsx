@@ -16,6 +16,8 @@ import {
   UPGRADE_TIER_START,
   UPGRADE_TIER_STEP,
 } from '../../systems/rewards';
+import { getFtueUnlocks } from '../../systems/ftue';
+import { countReadyTownBuildings } from '../../systems/town';
 import { availablePartyPoints } from '../../systems/traits';
 import { GameState, StatUpgrades } from '../../types/game';
 import {
@@ -242,7 +244,7 @@ export interface UpgradeTabProps {
 }
 
 export const UpgradeTab: React.FC<UpgradeTabProps> = ({ initialSubTab = 'UPGRADE' }) => {
-  const { state: rawState, bonuses, upgradeStat } = useGame();
+  const { state: rawState, bonuses, upgradeStat, showToast } = useGame();
   const state = rawState as ExtendedUpgradeState;
   const [subTab, setSubTab] = useState<UpgradeSubTab>(initialSubTab);
   const [bulk, setBulk] = useState<BulkOption>(1);
@@ -251,11 +253,13 @@ export const UpgradeTab: React.FC<UpgradeTabProps> = ({ initialSubTab = 'UPGRADE
     setSubTab(initialSubTab);
   }, [initialSubTab]);
 
+  const ftueUnlocks = getFtueUnlocks(state);
   const traitUnlocked = state.maxStage >= TRAIT_UNLOCK_STAGE;
   const freePartyPoints = availablePartyPoints(state.partyPointsEarned, state.traits);
   const discountPct = bonuses.traitBonuses.upgradeDiscountPct;
   const claimableBonds = countClaimableBonds(state.ownedHeroes, state.claimedBonds ?? []);
   const townTapsLeft = Math.max(0, TOWN_TAP_DAILY_CAP - (state.daily.townTaps ?? 0));
+  const readyTownBuildings = countReadyTownBuildings(state.town, state.maxStage, state.ownedHeroes);
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
@@ -281,18 +285,28 @@ export const UpgradeTab: React.FC<UpgradeTabProps> = ({ initialSubTab = 'UPGRADE
           aria-selected={subTab === 'PLAZA'}
           onClick={() => {
             haptic.tap();
+            if (!ftueUnlocks.plazaUnlocked) {
+              showToast('여의도 광장은 스테이지 4 돌파 시 개장됩니다! (건너뛰기 가능)');
+              return;
+            }
             setSubTab('PLAZA');
           }}
-          className="min-h-[44px] flex items-center justify-center gap-1 px-1"
+          className={`min-h-[44px] flex items-center justify-center gap-1 px-1 ${
+            !ftueUnlocks.plazaUnlocked ? 'opacity-55' : ''
+          }`}
         >
-          <MapPinIcon size={14} />
+          {ftueUnlocks.plazaUnlocked ? <MapPinIcon size={14} /> : <LockIcon size={13} />}
           <span className="whitespace-nowrap">광장</span>
-          {townTapsLeft > 0 && (
+          {ftueUnlocks.plazaUnlocked && readyTownBuildings > 0 ? (
+            <span className="px-1.5 py-0.5 rounded-full bg-gold-500 text-ink-950 text-[10.5px] font-extrabold num leading-none">
+              {readyTownBuildings}
+            </span>
+          ) : ftueUnlocks.plazaUnlocked && townTapsLeft > 0 ? (
             <span
               aria-hidden="true"
               className="w-1.5 h-1.5 rounded-full bg-patina-300 shrink-0"
             />
-          )}
+          ) : null}
         </button>
 
         <button
@@ -301,13 +315,19 @@ export const UpgradeTab: React.FC<UpgradeTabProps> = ({ initialSubTab = 'UPGRADE
           aria-selected={subTab === 'BONDS'}
           onClick={() => {
             haptic.tap();
+            if (!ftueUnlocks.bondsUnlocked) {
+              showToast('인연 도감은 스테이지 4 돌파 시 해금됩니다! (건너뛰기 가능)');
+              return;
+            }
             setSubTab('BONDS');
           }}
-          className="min-h-[44px] flex items-center justify-center gap-1 px-1"
+          className={`min-h-[44px] flex items-center justify-center gap-1 px-1 ${
+            !ftueUnlocks.bondsUnlocked ? 'opacity-55' : ''
+          }`}
         >
-          <BookIcon size={14} />
+          {ftueUnlocks.bondsUnlocked ? <BookIcon size={14} /> : <LockIcon size={13} />}
           <span className="whitespace-nowrap">인연</span>
-          {claimableBonds > 0 && (
+          {ftueUnlocks.bondsUnlocked && claimableBonds > 0 && (
             <span className="px-1.5 py-0.5 rounded-full bg-dan-500 text-tx-hi text-[11px] num leading-none">
               {claimableBonds}
             </span>

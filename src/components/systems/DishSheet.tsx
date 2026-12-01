@@ -247,7 +247,7 @@ export const DishSheet: React.FC<{ open: boolean; onClose: () => void }> = ({
             primaryActiveRecipe ? 'ui-frame--ornate border-gold-400' : 'border-gold-700/60'
           }`}
           style={{
-            backgroundImage: `linear-gradient(180deg, rgba(22,12,8,0.68) 0%, rgba(16,10,8,0.88) 100%), url(${resolvePublicAsset('/assets/bg/bg_yeouido.jpg')})`,
+            backgroundImage: `linear-gradient(180deg, rgba(22,12,8,0.68) 0%, rgba(16,10,8,0.88) 100%), url(${resolvePublicAsset('/assets/bg/bg_yeouido.webp')})`,
             backgroundSize: 'cover',
             backgroundPosition: 'center 40%',
           }}

@@ -8,7 +8,7 @@ export function getHeroAssetPath(heroId: string, variant: HeroVariant = 'ANTI'):
   if (def?.dualForm) {
     return resolvePublicAsset(variant === 'PRO' ? def.dualForm.proAsset : def.dualForm.antiAsset);
   }
-  return resolvePublicAsset(`/assets/heroes/${heroId}.png`);
+  return resolvePublicAsset(`/assets/heroes/${heroId}.webp`);
 }
 
 export function getHeroTextureKey(heroId: string, variant: HeroVariant = 'ANTI'): string {
@@ -77,7 +77,7 @@ export async function renderHeroToCanvas(
 
   let baseImg = await loadImage(getHeroAssetPath(hero.id, variant));
   if (!baseImg) {
-    baseImg = await loadImage(resolvePublicAsset(`/assets/heroes/${hero.id}.png`));
+    baseImg = await loadImage(resolvePublicAsset(`/assets/heroes/${hero.id}.webp`));
   }
   if (!baseImg) {
     baseImg = await loadImage(generateFallbackSvgDataUrl(hero));

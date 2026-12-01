@@ -42,7 +42,7 @@ export const HeroPortrait: React.FC<HeroPortraitProps> = ({
   customFaceUrl = null,
   silhouette = false,
   showRarityFrame = false,
-  loading = 'eager',
+  loading = 'lazy',
   alt,
   dataSkinVersion,
 }) => {
@@ -60,7 +60,7 @@ export const HeroPortrait: React.FC<HeroPortraitProps> = ({
   if (fallbackStage === 0) {
     src = resolvePublicAsset(getHeroAssetPath(def.id, variant));
   } else if (fallbackStage === 1) {
-    src = resolvePublicAsset(`/assets/heroes/${def.id}.png`);
+    src = resolvePublicAsset(`/assets/heroes/${def.id}.webp`);
   } else {
     src = generateFallbackSvgDataUrl(def);
   }
@@ -84,6 +84,7 @@ export const HeroPortrait: React.FC<HeroPortraitProps> = ({
         src={src}
         alt={alt ?? def.name}
         loading={loading}
+        decoding="async"
         draggable={false}
         onError={handleError}
         className={`w-full h-full object-contain transition-[filter,opacity] duration-200 ${

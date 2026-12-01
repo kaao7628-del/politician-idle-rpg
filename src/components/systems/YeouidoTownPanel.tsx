@@ -7,11 +7,24 @@ import { haptic } from '../../hooks/useHoldRepeat';
 import { useGame } from '../../state/gameStore';
 import { pruneExpiredBuffs } from '../../systems/dishes';
 import { getDispatchedHeroIds, isExpeditionComplete } from '../../systems/expedition';
-import { GameState, RARITY_ORDER } from '../../types/game';
 import {
+  computeBuildingPendingHarvest,
+  computeTownBonuses,
+  getTownBuildingUpgradeCost,
+  getWorkerSpeedBonusPct,
+  normalizeTownState,
+  TOWN_BUILDING_MAX_LEVEL,
+  TOWN_BUILDINGS,
+  TOWN_DECOS,
+} from '../../systems/town';
+import { GameState, RARITY_ORDER, TownBuildingId } from '../../types/game';
+import {
+  Button,
   CoinIcon,
+  DiaIcon,
   DishIcon,
   ExpIcon,
+  GavelIcon,
   HeartIcon,
   MapPinIcon,
   SparkleIcon,
@@ -240,6 +253,7 @@ export const YeouidoTownPanel: React.FC = () => {
   const state = ctx.state as TownAwareState;
 
   const [now, setNow] = useState(() => Date.now());
+  const [townView, setTownView] = useState<'PLAZA' | 'BUILDINGS' | 'DECOS'>('PLAZA');
   const [localTapCount, setLocalTapCount] = useState(0);
   const [hopMap, setHopMap] = useState<Record<string, number>>({});
   const [particles, setParticles] = useState<FloatingParticle[]>([]);
@@ -247,10 +261,70 @@ export const YeouidoTownPanel: React.FC = () => {
   const particleIdRef = useRef(1);
   const banterTimerRef = useRef<number | null>(null);
 
+  // Switch to cozy Yeouido Plaza lounge BGM while managing town, restore on exit
+  useEffect(() => {
+    sound.setBgmTrack('PLAZA_TOWN');
+    return () => {
+      sound.setBgmTrack('FIELD_DAY');
+    };
+  }, []);
+
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 5000);
     return () => window.clearInterval(t);
   }, []);
+
+  const townState = useMemo(() => normalizeTownState(state.town, now), [state.town, now]);
+  const townBonuses = useMemo(() => computeTownBonuses(townState), [townState]);
+  const buildingHarvests = useMemo(
+    () =>
+      TOWN_BUILDINGS.map((def) => ({
+        def,
+        state: townState.buildings[def.id],
+        pending: computeBuildingPendingHarvest(
+          townState,
+          def.id,
+          state.maxStage,
+          state.ownedHeroes,
+          now,
+          false
+        ),
+      })),
+    [townState, state.maxStage, state.ownedHeroes, now]
+  );
+  const readyBuildingCount = useMemo(
+    () => buildingHarvests.filter((b) => b.pending.ready).length,
+    [buildingHarvests]
+  );
+
+  // Owned hero list sorted by rarity for 1-tap worker assignment
+  const assignableHeroIds = useMemo(() => {
+    return Object.keys(state.ownedHeroes)
+      .filter((id) => Boolean(CHARACTER_MAP[id]))
+      .sort((a, b) => {
+        const ra = RARITY_ORDER.indexOf(CHARACTER_MAP[a].rarity);
+        const rb = RARITY_ORDER.indexOf(CHARACTER_MAP[b].rarity);
+        return rb - ra;
+      });
+  }, [state.ownedHeroes]);
+
+  const handleCycleWorker = (buildingId: TownBuildingId) => {
+    const current = townState.buildings[buildingId].workerHeroId;
+    const assignedElsewhere = new Set(
+      TOWN_BUILDINGS.filter((b) => b.id !== buildingId)
+        .map((b) => townState.buildings[b.id].workerHeroId)
+        .filter((x): x is string => Boolean(x))
+    );
+    const pool = assignableHeroIds.filter((id) => !assignedElsewhere.has(id) || id === current);
+    if (pool.length === 0) return;
+    if (!current) {
+      ctx.assignTownWorker(buildingId, pool[0]);
+      return;
+    }
+    const idx = pool.indexOf(current);
+    const next = idx >= 0 && idx + 1 < pool.length ? pool[idx + 1] : null;
+    ctx.assignTownWorker(buildingId, next);
+  };
 
   const activeBuffs = useMemo(
     () => pruneExpiredBuffs(state.activeBuffs, now),
@@ -546,39 +620,247 @@ export const YeouidoTownPanel: React.FC = () => {
 
   return (
     <div className="h-full flex flex-col overflow-hidden px-2.5 pt-1.5 pb-1.5 gap-1.5">
-      {/* Compact Plaza Header Bar (>=11px typography throughout) */}
-      <div className="shrink-0 flex items-center justify-between gap-1.5">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="w-2 h-2 rounded-full bg-patina-400 shadow-[0_0_8px_#56b8a1] shrink-0" />
-          <span className="font-display text-label text-gold-200 truncate">
-            여의도 의사당 광장
-          </span>
-          {primaryDish && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-gold-500/20 border border-gold-500/55 text-[11px] font-extrabold text-gold-200 leading-none shrink-0">
-              <DishIcon size={11} /> 포차
-            </span>
-          )}
-          {activeExpeditions.length > 0 && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-patina-800/80 border border-patina-500/60 text-[11px] font-extrabold text-patina-200 leading-none shrink-0">
-              <MapPinIcon size={11} /> 유세 {activeExpeditions.length}
-            </span>
-          )}
+      {/* Compact Plaza Management Header Bar (View Switch + 1-Tap Harvest All + Tap Counter) */}
+      <div className="shrink-0 flex items-center justify-between gap-1">
+        <div className="inline-flex items-center rounded-xs bg-ink-900 border border-gold-700/45 p-0.5 gap-0.5">
+          {(
+            [
+              { id: 'PLAZA', label: '광장' },
+              { id: 'BUILDINGS', label: `건물${readyBuildingCount > 0 ? `(${readyBuildingCount})` : ''}` },
+              { id: 'DECOS', label: `꾸미기 ${townState.placedDecos.length}/${TOWN_DECOS.length}` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                sound.playClick();
+                setTownView(tab.id);
+              }}
+              className={`min-h-[28px] px-2 rounded-xs text-[11px] font-extrabold whitespace-nowrap transition-colors ${
+                townView === tab.id
+                  ? 'bg-gold-500/25 text-gold-100 border border-gold-400/70'
+                  : 'text-tx-lo hover:text-tx-hi'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
-        <div className="ui-slot px-2 py-0.5 flex items-center gap-1 shrink-0 border border-gold-700/45">
-          <HeartIcon size={12} />
-          <span className="text-[11px] font-bold text-tx-md leading-none">민심</span>
-          <span
-            className={`text-[11px] num leading-none ${
-              tapsRemaining > 0 ? 'text-gold-200' : 'text-tx-lo'
-            }`}
-          >
-            {Math.min(tapsUsed, TOWN_TAP_DAILY_CAP)}/{TOWN_TAP_DAILY_CAP}
-          </span>
+        <div className="flex items-center gap-1 shrink-0">
+          {readyBuildingCount > 0 && (
+            <button
+              type="button"
+              aria-label="여의도 건물 전체 수확"
+              onClick={() => {
+                haptic.celebrate();
+                ctx.harvestAllTown();
+                setNow(Date.now());
+              }}
+              className="min-h-[28px] px-2 rounded-xs bg-gradient-to-b from-gold-400 to-gold-600 text-ink-950 border border-gold-200 text-[11px] font-extrabold whitespace-nowrap shadow-sm active:scale-95 transition-transform animate-pulse"
+            >
+              전체 수확 ({readyBuildingCount})
+            </button>
+          )}
+          <div className="ui-slot px-1.5 py-0.5 flex items-center gap-1 shrink-0 border border-gold-700/45">
+            <HeartIcon size={11} />
+            <span
+              className={`text-[11px] num leading-none ${
+                tapsRemaining > 0 ? 'text-gold-200' : 'text-tx-lo'
+              }`}
+            >
+              {Math.min(tapsUsed, TOWN_TAP_DAILY_CAP)}/{TOWN_TAP_DAILY_CAP}
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Main 2D Interactive Yeouido Sunset Cherry-Blossom Plaza Diorama */}
+      {/* VIEW 2: Building Management, Upgrades & Hero Worker Assignment */}
+      {townView === 'BUILDINGS' && (
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden game-scroll space-y-1.5 pr-0.5">
+          {buildingHarvests.map(({ def, state: bState, pending }) => {
+            const upgCost = getTownBuildingUpgradeCost(def.id, bState.level);
+            const isMax = bState.level >= TOWN_BUILDING_MAX_LEVEL;
+            const canUpg = !isMax && state.gold >= upgCost;
+            const workerDef = bState.workerHeroId ? CHARACTER_MAP[bState.workerHeroId] : null;
+            const workerPct = getWorkerSpeedBonusPct(bState.workerHeroId, state.ownedHeroes);
+
+            return (
+              <div
+                key={def.id}
+                className="ui-frame p-2 border-gold-700/50 space-y-1.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-display text-label text-gold-100 truncate">
+                        {def.name}
+                      </span>
+                      <span className="px-1.5 py-[1px] rounded-xs bg-ink-950 border border-gold-500/55 text-[10.5px] font-extrabold num text-gold-200 shrink-0">
+                        Lv.{bState.level}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-tx-lo truncate">{def.tagline}</p>
+                    <div className="mt-1 flex items-center gap-2 text-[10.5px]">
+                      <span className="text-patina-300 font-bold">
+                        속도 ×{pending.speedMult.toFixed(2)}
+                      </span>
+                      <span className={pending.ready ? 'text-gold-200 font-extrabold' : 'text-tx-lo'}>
+                        {pending.summaryText}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1 shrink-0">
+                    <Button
+                      variant={pending.ready ? 'gold' : 'ink'}
+                      size="sm"
+                      disabled={!pending.ready}
+                      onClick={() => {
+                        haptic.tap();
+                        ctx.harvestTownBuilding(def.id);
+                        setNow(Date.now());
+                      }}
+                      className="!min-h-[30px] !px-2.5 text-[11px]"
+                    >
+                      {pending.ready ? '수확하기' : '생산 중'}
+                    </Button>
+                    <Button
+                      variant={canUpg ? 'patina' : 'ink'}
+                      size="sm"
+                      disabled={!canUpg}
+                      onClick={() => {
+                        haptic.upgrade();
+                        ctx.upgradeTownBuilding(def.id);
+                      }}
+                      className="!min-h-[28px] !px-2 text-[10.5px]"
+                    >
+                      {isMax ? 'MAX' : `증축 ${formatNum(upgCost)}`}
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Worker Assignment Bar */}
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-ink-700/60">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {workerDef ? (
+                      <>
+                        <HeroAvatar heroId={workerDef.id} showRarityFrame className="w-6 h-6 p-[1px]" />
+                        <span className="text-[11px] font-bold text-tx-hi truncate">
+                          담당: {workerDef.name}
+                        </span>
+                        <span className="px-1.5 py-[1px] rounded-xs bg-patina-800/85 border border-patina-400/60 text-[10px] font-extrabold text-patina-200 shrink-0">
+                          +{workerPct}%
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-[11px] text-tx-lo">
+                        담당 영웅 없음 (배치 시 생산속도 +15~65%)
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic.tap();
+                      handleCycleWorker(def.id);
+                    }}
+                    className="shrink-0 min-h-[28px] px-2 rounded-xs bg-ink-850 border border-gold-600/55 text-[11px] font-bold text-gold-200 active:scale-95"
+                  >
+                    {workerDef ? '교체/해제' : '영웅 배치'}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* VIEW 3: Plaza Decoration Shop & Placement */}
+      {townView === 'DECOS' && (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden gap-1.5">
+          <div className="shrink-0 ui-slot px-2 py-1 border border-gold-700/45 flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-gold-200 font-extrabold shrink-0">광장 꾸미기 영구 효과</span>
+            <span className="text-tx-md truncate">
+              공+{townBonuses.atkPct}% · 체+{townBonuses.hpPct}% · 치피+{townBonuses.critDmgPct}% · 생산+{townBonuses.townSpeedPct}%
+            </span>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden game-scroll grid grid-cols-2 gap-1.5 pr-0.5">
+            {TOWN_DECOS.map((deco) => {
+              const owned = townState.ownedDecos.includes(deco.id);
+              const placed = townState.placedDecos.includes(deco.id);
+              const canBuy = !owned && state.diamonds >= deco.costDia;
+
+              return (
+                <div
+                  key={deco.id}
+                  className={`ui-frame p-2 flex flex-col justify-between gap-1.5 ${
+                    placed ? 'border-gold-400/80' : 'border-ink-700'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-display text-[12px] text-gold-100 leading-tight truncate">
+                        {deco.name}
+                      </span>
+                      {placed && (
+                        <span className="px-1 py-[1px] rounded-xs bg-patina-700/90 text-[9.5px] font-extrabold text-patina-100 shrink-0">
+                          배치됨
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10.5px] text-tx-lo leading-snug mt-0.5 line-clamp-2">
+                      {deco.desc}
+                    </p>
+                    <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-gold-500/15 border border-gold-500/45 text-[10.5px] font-extrabold text-gold-200">
+                      <SparkleIcon size={10} />
+                      <span>{deco.bonusLabel}</span>
+                    </div>
+                  </div>
+
+                  {owned ? (
+                    <Button
+                      variant={placed ? 'ink' : 'patina'}
+                      size="sm"
+                      fullWidth
+                      onClick={() => {
+                        haptic.tap();
+                        ctx.togglePlaceTownDeco(deco.id);
+                      }}
+                      className="!min-h-[30px] text-[11px]"
+                    >
+                      {placed ? '광장에서 치우기' : '광장에 배치'}
+                    </Button>
+                  ) : (
+                    <Button
+                      variant={canBuy ? 'gold' : 'ink'}
+                      size="sm"
+                      fullWidth
+                      disabled={!canBuy}
+                      onClick={() => {
+                        haptic.celebrate();
+                        ctx.buyTownDeco(deco.id);
+                      }}
+                      className="!min-h-[30px] text-[11px]"
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        <DiaIcon size={11} />
+                        <span>{formatNum(deco.costDia)} 설치</span>
+                      </span>
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* VIEW 1: Main 2D Interactive Yeouido Sunset Cherry-Blossom Plaza Diorama */}
+      {townView === 'PLAZA' && (
       <div
         id="yeouido-town-diorama"
         className="relative flex-1 min-h-[158px] ui-frame ui-frame--ornate overflow-hidden select-none"
@@ -587,11 +869,52 @@ export const YeouidoTownPanel: React.FC = () => {
         <div
           className="absolute inset-x-0 top-0 h-[38%]"
           style={{
-            backgroundImage: `linear-gradient(180deg, rgba(28,18,32,0.18) 0%, rgba(74,44,46,0.34) 64%, rgba(75,56,56,0.92) 100%), url(${resolvePublicAsset('/assets/bg/bg_yeouido.jpg')})`,
+            backgroundImage: `linear-gradient(180deg, rgba(28,18,32,0.18) 0%, rgba(74,44,46,0.34) 64%, rgba(75,56,56,0.92) 100%), url(${resolvePublicAsset('/assets/bg/bg_yeouido.webp')})`,
             backgroundSize: 'cover',
             backgroundPosition: 'center 30%',
           }}
         />
+
+        {/* Interactive Miniature Production Buildings along the Assembly Skyline */}
+        <div className="absolute inset-x-1.5 top-[6%] z-[18] grid grid-cols-4 gap-1 pointer-events-auto">
+          {buildingHarvests.map(({ def, state: bState, pending }) => (
+            <button
+              key={def.id}
+              type="button"
+              aria-label={`${def.shortName} Lv.${bState.level} ${pending.ready ? '수확 가능' : '생산 중'}`}
+              onClick={() => {
+                haptic.tap();
+                if (pending.ready) {
+                  ctx.harvestTownBuilding(def.id);
+                  setNow(Date.now());
+                  spawnTapFeedback(def.posX, 24, `${def.shortName} 수확!`);
+                } else {
+                  setTownView('BUILDINGS');
+                }
+              }}
+              className={`relative rounded-xs border bg-gradient-to-b px-1 py-1 text-center shadow-md active:scale-95 transition-transform ${def.accentClass}`}
+            >
+              {pending.ready && (
+                <span className="absolute -top-2 right-0.5 px-1 py-[1px] rounded-full bg-gold-400 text-ink-950 border border-paper-100 text-[9px] font-extrabold leading-none shadow animate-bounce">
+                  수확!
+                </span>
+              )}
+              <div className="flex items-center justify-center gap-0.5">
+                {bState.workerHeroId ? (
+                  <HeroAvatar heroId={bState.workerHeroId} className="w-4 h-4 shrink-0" />
+                ) : (
+                  <GavelIcon size={11} />
+                )}
+                <span className="text-[10px] font-extrabold text-paper-100 truncate leading-tight">
+                  {def.shortName}
+                </span>
+              </div>
+              <div className="text-[9px] font-bold text-gold-200/90 leading-none mt-0.5 num">
+                Lv.{bState.level}
+              </div>
+            </button>
+          ))}
+        </div>
 
         {/* Soft Golden-Hour & Cherry Blossom Horizon Atmospheric Glow */}
         <div
@@ -773,6 +1096,47 @@ export const YeouidoTownPanel: React.FC = () => {
             );
           })}
 
+          {/* Placed Interactive Plaza Decorations (tap triggers hero deco banter!) */}
+          {townState.placedDecos.map((decoId) => {
+            const dDef = TOWN_DECOS.find((d) => d.id === decoId);
+            if (!dDef) return null;
+            return (
+              <button
+                key={`deco_${decoId}`}
+                type="button"
+                aria-label={`${dDef.name} 상호작용`}
+                onClick={() => {
+                  haptic.tap();
+                  sound.playClick();
+                  const speakerId = residentHeroIds[0] || 'rookie_mp';
+                  const speakerDef = CHARACTER_MAP[speakerId];
+                  spawnTapFeedback(dDef.posX, Math.max(20, dDef.posY - 12), dDef.bonusLabel);
+                  setBanter({
+                    heroId: speakerId,
+                    name: `${speakerDef?.name || '의원'} · ${dDef.name}`,
+                    line: dDef.banterLine,
+                    rewardText: dDef.bonusLabel,
+                    key: Date.now(),
+                  });
+                  if (banterTimerRef.current) window.clearTimeout(banterTimerRef.current);
+                  banterTimerRef.current = window.setTimeout(() => setBanter(null), 3200);
+                }}
+                style={{
+                  left: `${dDef.posX}%`,
+                  top: `${Math.min(86, Math.max(12, dDef.posY - 40))}%`,
+                  zIndex: 8,
+                  transform: 'translate(-50%, -50%)',
+                }}
+                className="absolute px-1.5 py-0.5 rounded-full bg-gold-950/90 border border-gold-400/80 text-[9.5px] font-extrabold text-gold-200 shadow-md active:scale-95 transition-transform whitespace-nowrap"
+              >
+                <span className="inline-flex items-center gap-0.5">
+                  <SparkleIcon size={9} />
+                  <span>{dDef.name.split(' ').slice(-1)[0]}</span>
+                </span>
+              </button>
+            );
+          })}
+
           {/* Tap Floating Particles (Hearts, Sparkles & 민심 Bonus) */}
           {particles.map((pt) => (
             <div
@@ -823,8 +1187,10 @@ export const YeouidoTownPanel: React.FC = () => {
           </div>
         )}
       </div>
+      )}
 
       {/* Bottom One-Thumb Quick Resident Cheer Dock (Zero Clipping on 360x740, >=11px!) */}
+      {townView === 'PLAZA' && (
       <div className="shrink-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
         {residentHeroIds.map((hid) => {
           const def = CHARACTER_MAP[hid];
@@ -854,6 +1220,7 @@ export const YeouidoTownPanel: React.FC = () => {
           </span>
         )}
       </div>
+      )}
     </div>
   );
 };

@@ -446,7 +446,7 @@ export const BondsCodexPanel: React.FC = () => {
             <div
               className="shrink-0 px-3.5 py-3 border-b border-gold-700/55 flex items-center justify-between gap-2"
               style={{
-                backgroundImage: `linear-gradient(180deg, rgba(13,17,28,0.68) 0%, rgba(7,9,15,0.92) 100%), url(${resolvePublicAsset('/assets/bg/bg_yeouido.jpg')})`,
+                backgroundImage: `linear-gradient(180deg, rgba(13,17,28,0.68) 0%, rgba(7,9,15,0.92) 100%), url(${resolvePublicAsset('/assets/bg/bg_yeouido.webp')})`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
               }}

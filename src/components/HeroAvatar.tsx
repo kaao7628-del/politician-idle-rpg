@@ -26,7 +26,7 @@ export const HeroAvatar: React.FC<HeroAvatarProps> = ({
   imgClassName,
   silhouette = false,
   showRarityFrame = false,
-  loading = 'eager',
+  loading = 'lazy',
   alt,
 }) => {
   const { skinVersion, getHeroVariant } = useGame();

@@ -171,7 +171,7 @@ const RelicArtThumb: React.FC<{ relic: RelicDef }> = ({ relic }) => {
   }
   return (
     <img
-      src={resolvePublicAsset(`/assets/relics/${relic.id}.png`)}
+      src={resolvePublicAsset(`/assets/relics/${relic.id}.webp`)}
       alt={relic.name}
       loading="lazy"
       onError={() => setImgFailed(true)}

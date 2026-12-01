@@ -173,6 +173,19 @@ import {
   mergeRewardBundles,
 } from '../systems/rewards';
 import {
+  computeBuildingPendingHarvest,
+  computeTownBonuses,
+  getTownBuildingUpgradeCost,
+  makeDefaultTownState,
+  normalizeTownState,
+  TOWN_BUILDING_MAP,
+  TOWN_BUILDING_MAX_LEVEL,
+  TOWN_BUILDINGS,
+  TOWN_DECO_MAP,
+  TownAccountBonuses,
+} from '../systems/town';
+import { getFtueUnlockNoticeForStage } from '../systems/ftue';
+import {
   canLevelTrait,
   computeTraitBonuses,
   TraitBonuses,
@@ -200,10 +213,13 @@ import {
   RewardBundle,
   StatUpgrades,
   SummonPullResult,
+  TownBuildingId,
+  TownDecoId,
   UnlockBannerNotice,
 } from '../types/game';
 import { isQaMode, publishQaGameState } from '../utils/qaMode';
 import { sound } from '../utils/sound';
+import { voice } from '../utils/voice';
 
 export {
   formatHeroStarText,
@@ -335,6 +351,9 @@ function makeDefaultState(): GameState {
     achievements: {},
     equippedTitle: null,
     unlockedMilestones: [],
+    town: makeDefaultTownState(),
+    ftueSkipped: false,
+    ftueCompleted: false,
     questStep: 0,
     lastSavedAt: Date.now(),
   };
@@ -452,6 +471,7 @@ export interface ComputedBonuses {
   traitBonuses: TraitBonuses;
   dishBonuses: DishBonuses;
   bondBonuses: Required<BondStatBonus>;
+  townBonuses: TownAccountBonuses;
   formationMap: Record<string, FormationCoord>;
   deckGearGoldPct: number;
   codexAtkPct: number;
@@ -552,6 +572,13 @@ export interface GameContextValue {
     remaining: number;
     capped: boolean;
   };
+  harvestTownBuilding: (buildingId: TownBuildingId) => RewardBundle | null;
+  harvestAllTown: () => RewardBundle | null;
+  upgradeTownBuilding: (buildingId: TownBuildingId) => boolean;
+  assignTownWorker: (buildingId: TownBuildingId, heroId: string | null) => void;
+  buyTownDeco: (decoId: TownDecoId) => boolean;
+  togglePlaceTownDeco: (decoId: TownDecoId) => void;
+  skipFtue: () => void;
   abandonBattle: () => void;
   refreshRankings: () => Promise<void>;
   resetSaveData: () => void;
@@ -691,6 +718,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     const formationMap = normalizeFormation(state.deck, state.formation, resolveHeroRole);
     const deckGearGoldPct = computeDeckGearGoldPct(state.deck, state.gearInventory);
+    const townBonuses = computeTownBonuses(state.town);
 
     // 정계 인맥 도감 (Collection Codex permanent stats from ALL owned heroes)
     let codexAtkPct = 0;
@@ -757,10 +785,11 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       synergies.goldPct +
       relicGoldPct +
       bondBonuses.goldPct +
+      townBonuses.goldPct +
       deckGearGoldPct +
       (state.vipPassActive ? 50 : 0);
     const rawExpBonusPct =
-      relicExpPct + bondBonuses.expPct + (state.vipPassActive ? 50 : 0);
+      relicExpPct + bondBonuses.expPct + townBonuses.expPct + (state.vipPassActive ? 50 : 0);
 
     const autoHuntEconMult = hasAutoHuntPkg ? 1.5 : 1;
     const baseGoldMult =
@@ -777,8 +806,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // v1.4.0: Exponential tier jump every 25 levels from Lv.100+ (atk x4.55, hp x1.90) keeps pace past Stage 1,500+
     const upgAtkMult = getUpgradeAtkMultiplier(state.upgrades.atk);
     const upgHpMult = getUpgradeHpMultiplier(state.upgrades.hp);
-    const addAtkPct = codexAtkPct + relicAtkPct + synergies.atkPct + bondBonuses.atkPct;
-    const addHpPct = codexHpPct + relicHpPct + synergies.hpPct + bondBonuses.hpPct;
+    const addAtkPct = codexAtkPct + relicAtkPct + synergies.atkPct + bondBonuses.atkPct + townBonuses.atkPct;
+    const addHpPct = codexHpPct + relicHpPct + synergies.hpPct + bondBonuses.hpPct + townBonuses.hpPct;
 
     const globalAtkMult =
       upgAtkMult *
@@ -850,6 +879,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         synergies.critDmgPct +
         relicCritDmg +
         bondBonuses.critDmgPct +
+        townBonuses.critDmgPct +
         traitBonuses.critDmgPct +
         dishBonuses.critDmgPct +
         P.critDmgPct +
@@ -937,6 +967,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       traitBonuses,
       dishBonuses,
       bondBonuses,
+      townBonuses,
       formationMap,
       deckGearGoldPct,
       codexAtkPct,
@@ -962,6 +993,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     state.formation,
     state.gearInventory,
     state.claimedBonds,
+    state.town,
     state.ownedHeroes,
     state.heroPotentials,
     state.ownedRelics,
@@ -1033,6 +1065,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Sound & BGM preference sync
   useEffect(() => {
     sound.setEnabled(state.sfxEnabled);
+    voice.setEnabled(state.sfxEnabled);
     sound.setBgmEnabled(state.bgmEnabled ?? true);
   }, [state.sfxEnabled, state.bgmEnabled]);
 
@@ -1174,10 +1207,15 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }),
       EventBus.on<BossWarningEvent>(EVT.BOSS_WARNING, (ev) => {
         setBossWarning(ev);
+        voice.playBossWarning();
         window.setTimeout(() => setBossWarning((cur) => (cur === ev ? null : cur)), 1750);
       }),
       EventBus.on<CutInEvent>(EVT.ULT_CUTIN, (ev) => {
         setCutIn(ev);
+        const def = CHARACTER_MAP[ev.heroId];
+        if (def) {
+          voice.playHeroUlt(ev.heroId, def.role, ev.rarity);
+        }
         window.setTimeout(() => setCutIn((cur) => (cur === ev ? null : cur)), 1200);
       }),
       EventBus.on<{ clearedStage: number }>(EVT.STAGE_CLEARED, ({ clearedStage }) => {
@@ -1198,6 +1236,23 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             bonusPartyPoints = nextMax - prevMax;
             for (let s = prevMax + 1; s <= nextMax; s++) {
               if (s % 3 === 0) bonusDice += 1;
+            }
+
+            // v1.6 FTUE Stage 2~5 progressive unlock notices & completion reward
+            const ftueNotice = !prev.ftueSkipped
+              ? getFtueUnlockNoticeForStage(prevMax, nextMax)
+              : null;
+            if (ftueNotice && !milestones.has(`ftue_${ftueNotice.stage}`)) {
+              milestones.add(`ftue_${ftueNotice.stage}`);
+              if (ftueNotice.stage === 5) {
+                bonusDice += 3;
+              }
+              newlyUnlocked.push({
+                id: `ftue_${ftueNotice.stage}`,
+                title: ftueNotice.title,
+                subtitle: ftueNotice.subtitle,
+                rewardText: ftueNotice.stage === 5 ? '특활비 +3,000 · 주사위 +3' : undefined,
+              });
             }
 
             if (nextMax >= 10 && !milestones.has('stage_10')) {
@@ -1243,15 +1298,19 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
 
+          const ftueFinishDia =
+            !prev.ftueSkipped && prevMax < 5 && nextMax >= 5 ? 3000 : 0;
           const stageClearDia =
             600 +
             Math.min(4400, clearedStage * 100) +
-            (nextMax > prevMax ? 900 + Math.min(2600, clearedStage * 80) : 0);
+            (nextMax > prevMax ? 900 + Math.min(2600, clearedStage * 80) : 0) +
+            ftueFinishDia;
 
           return {
             ...prev,
             stage: nextStage,
             maxStage: nextMax,
+            ftueCompleted: Boolean(prev.ftueCompleted || nextMax >= 5),
             diamonds: prev.diamonds + stageClearDia,
             pollDice: prev.pollDice + bonusDice,
             partyPointsEarned: prev.partyPointsEarned + bonusPartyPoints,
@@ -1261,7 +1320,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
 
         if (newlyUnlocked.length > 0) {
+          voice.playUnlock();
           setUnlockQueue((q) => [...q, ...newlyUnlocked]);
+        } else if (clearedStage % 5 === 0) {
+          voice.playVictory();
         }
       }),
       EventBus.on<BattleModeCompleteEvent>(EVT.MODE_COMPLETE, (ev) => {
@@ -1934,7 +1996,16 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           r.rarity === 'LEGEND' || r.rarity === 'MYTHIC' || r.rarity === 'TRANSCENDENT'
       );
       sound.playSummonFanfare(hasHigh, hasUltra);
-      if (hasHigh) vibrate(hasUltra ? [30, 40, 60] : 25);
+      if (hasHigh) {
+        vibrate(hasUltra ? [30, 40, 60] : 25);
+        const topPull =
+          results.find((r) => r.rarity === 'TRANSCENDENT') ||
+          results.find((r) => r.rarity === 'MYTHIC') ||
+          results.find((r) => r.rarity === 'LEGEND');
+        if (topPull) {
+          voice.playSummonReveal(topPull.rarity, topPull.id);
+        }
+      }
 
       setState((prev) => ({
         ...prev,
@@ -2364,6 +2435,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const triggerFever = useCallback(() => {
+    voice.playFever();
     EventBus.emit(EVT.TRIGGER_FEVER, undefined);
   }, []);
 
@@ -3015,6 +3087,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const expGain = Math.max(30, Math.floor(stageStats.expReward * 3.5));
     const nextUsed = used + 1;
     sound.playCoin();
+    voice.playPlazaGreeting(heroId);
     vibrate(8);
     setState((prev) => {
       const prevUsed = prev.daily.townTaps || 0;
@@ -3037,6 +3110,231 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       capped: nextUsed >= TOWN_TAP_DAILY_CAP,
     };
   }, []);
+
+  // ==================== v1.6 Yeouido Plaza Town Management & FTUE Actions ====================
+  const harvestTownBuilding = useCallback(
+    (buildingId: TownBuildingId): RewardBundle | null => {
+      const cur = stateRef.current;
+      const now = Date.now();
+      const town = normalizeTownState(cur.town, now);
+      const pending = computeBuildingPendingHarvest(
+        town,
+        buildingId,
+        cur.maxStage,
+        cur.ownedHeroes,
+        now,
+        true
+      );
+      if (!pending.ready) {
+        showToast(`${TOWN_BUILDING_MAP[buildingId].shortName}: 아직 생산 중입니다.`);
+        return null;
+      }
+      setState((prev) => {
+        const t = normalizeTownState(prev.town, now);
+        const { nextState } = applyRewardBundle(prev, pending.reward);
+        return {
+          ...nextState,
+          town: {
+            ...t,
+            buildings: {
+              ...t.buildings,
+              [buildingId]: {
+                ...t.buildings[buildingId],
+                lastHarvestAt: now,
+              },
+            },
+          },
+        };
+      });
+      sound.playCoin();
+      voice.playHarvest();
+      vibrate(14);
+      showToast(`${TOWN_BUILDING_MAP[buildingId].shortName} 수확: ${formatRewardSummary(pending.reward)}`);
+      return pending.reward;
+    },
+    [showToast]
+  );
+
+  const harvestAllTown = useCallback((): RewardBundle | null => {
+    const cur = stateRef.current;
+    const now = Date.now();
+    const town = normalizeTownState(cur.town, now);
+    const bundles: RewardBundle[] = [];
+    const harvestedIds: TownBuildingId[] = [];
+    for (const def of TOWN_BUILDINGS) {
+      const p = computeBuildingPendingHarvest(town, def.id, cur.maxStage, cur.ownedHeroes, now, true);
+      if (p.ready) {
+        bundles.push(p.reward);
+        harvestedIds.push(def.id);
+      }
+    }
+    if (bundles.length === 0) {
+      showToast('수확할 수 있는 건물이 아직 없습니다.');
+      return null;
+    }
+    const merged = mergeRewardBundles(bundles);
+    setState((prev) => {
+      const t = normalizeTownState(prev.town, now);
+      const nextBuildings = { ...t.buildings };
+      for (const bid of harvestedIds) {
+        nextBuildings[bid] = { ...nextBuildings[bid], lastHarvestAt: now };
+      }
+      const { nextState } = applyRewardBundle(prev, merged);
+      return {
+        ...nextState,
+        town: { ...t, buildings: nextBuildings },
+      };
+    });
+    sound.playSummonFanfare(true, false);
+    voice.playHarvest();
+    vibrate([15, 25, 35]);
+    showToast(`여의도 광장 ${harvestedIds.length}개 건물 일괄 수확! ${formatRewardSummary(merged)}`);
+    return merged;
+  }, [showToast]);
+
+  const upgradeTownBuilding = useCallback(
+    (buildingId: TownBuildingId): boolean => {
+      const cur = stateRef.current;
+      const now = Date.now();
+      const town = normalizeTownState(cur.town, now);
+      const st = town.buildings[buildingId];
+      if (st.level >= TOWN_BUILDING_MAX_LEVEL) {
+        showToast('이미 최대 레벨(Lv.10)입니다.');
+        return false;
+      }
+      const cost = getTownBuildingUpgradeCost(buildingId, st.level);
+      if (cur.gold < cost) {
+        showToast(`세비가 부족합니다. (필요: ${cost.toLocaleString()})`);
+        return false;
+      }
+      setState((prev) => {
+        const t = normalizeTownState(prev.town, now);
+        const curLv = t.buildings[buildingId].level;
+        const c = getTownBuildingUpgradeCost(buildingId, curLv);
+        if (curLv >= TOWN_BUILDING_MAX_LEVEL || prev.gold < c) return prev;
+        return {
+          ...prev,
+          gold: prev.gold - c,
+          town: {
+            ...t,
+            buildings: {
+              ...t.buildings,
+              [buildingId]: {
+                ...t.buildings[buildingId],
+                level: curLv + 1,
+              },
+            },
+          },
+        };
+      });
+      sound.playUpgrade();
+      vibrate(12);
+      showToast(`${TOWN_BUILDING_MAP[buildingId].shortName} Lv.${st.level + 1} 증축 완료!`);
+      return true;
+    },
+    [showToast]
+  );
+
+  const assignTownWorker = useCallback(
+    (buildingId: TownBuildingId, heroId: string | null) => {
+      const now = Date.now();
+      setState((prev) => {
+        const t = normalizeTownState(prev.town, now);
+        const nextBuildings = { ...t.buildings };
+        // Ensure a hero is assigned to at most one building at a time
+        if (heroId) {
+          for (const def of TOWN_BUILDINGS) {
+            if (nextBuildings[def.id].workerHeroId === heroId) {
+              nextBuildings[def.id] = { ...nextBuildings[def.id], workerHeroId: null };
+            }
+          }
+        }
+        nextBuildings[buildingId] = {
+          ...nextBuildings[buildingId],
+          workerHeroId: heroId && prev.ownedHeroes[heroId] ? heroId : null,
+        };
+        return {
+          ...prev,
+          town: { ...t, buildings: nextBuildings },
+        };
+      });
+      sound.playClick();
+      if (heroId) {
+        voice.playPlazaGreeting(heroId);
+        const name = CHARACTER_MAP[heroId]?.name || heroId;
+        showToast(`${name} → ${TOWN_BUILDING_MAP[buildingId].shortName} 배치 완료!`);
+      } else {
+        showToast(`${TOWN_BUILDING_MAP[buildingId].shortName} 담당 영웅 해제`);
+      }
+    },
+    [showToast]
+  );
+
+  const buyTownDeco = useCallback(
+    (decoId: TownDecoId): boolean => {
+      const cur = stateRef.current;
+      const def = TOWN_DECO_MAP[decoId];
+      if (!def) return false;
+      const now = Date.now();
+      const town = normalizeTownState(cur.town, now);
+      if (town.ownedDecos.includes(decoId)) {
+        showToast('이미 보유 중인 광장 꾸미기입니다.');
+        return false;
+      }
+      if (cur.diamonds < def.costDia) {
+        showToast(`특활비가 부족합니다. (필요: ${def.costDia.toLocaleString()})`);
+        return false;
+      }
+      setState((prev) => {
+        const t = normalizeTownState(prev.town, now);
+        if (t.ownedDecos.includes(decoId) || prev.diamonds < def.costDia) return prev;
+        return {
+          ...prev,
+          diamonds: prev.diamonds - def.costDia,
+          town: {
+            ...t,
+            ownedDecos: [...t.ownedDecos, decoId],
+            placedDecos: [...t.placedDecos, decoId],
+          },
+        };
+      });
+      sound.playSummonFanfare(true, false);
+      voice.playUnlock();
+      vibrate([15, 30, 40]);
+      showToast(`「${def.name}」 설치 완료! (${def.bonusLabel})`);
+      return true;
+    },
+    [showToast]
+  );
+
+  const togglePlaceTownDeco = useCallback((decoId: TownDecoId) => {
+    const now = Date.now();
+    setState((prev) => {
+      const t = normalizeTownState(prev.town, now);
+      if (!t.ownedDecos.includes(decoId)) return prev;
+      const isPlaced = t.placedDecos.includes(decoId);
+      return {
+        ...prev,
+        town: {
+          ...t,
+          placedDecos: isPlaced
+            ? t.placedDecos.filter((id) => id !== decoId)
+            : [...t.placedDecos, decoId],
+        },
+      };
+    });
+    sound.playClick();
+  }, []);
+
+  const skipFtue = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      ftueSkipped: true,
+      ftueCompleted: true,
+    }));
+    sound.playClick();
+    showToast('튜토리얼을 건너뛰고 모든 메뉴를 즉시 개방했습니다.');
+  }, [showToast]);
 
   // ==================== v1.0 Potential Actions (§2.1) ====================
   const rerollPotential = useCallback(
@@ -3922,6 +4220,13 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         dismantleRareGear,
         claimBond,
         tapTownHero,
+        harvestTownBuilding,
+        harvestAllTown,
+        upgradeTownBuilding,
+        assignTownWorker,
+        buyTownDeco,
+        togglePlaceTownDeco,
+        skipFtue,
         abandonBattle,
         refreshRankings,
         resetSaveData,

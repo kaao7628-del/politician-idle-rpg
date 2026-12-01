@@ -9,6 +9,7 @@ import { buildOptimalFormation, normalizeFormation } from '../systems/formation'
 import { createStarterGearKit, normalizeGearInventory } from '../systems/gear';
 import { normalizePotential } from '../systems/potential';
 import { PVP_DAILY_TICKETS } from '../systems/pvp';
+import { normalizeTownState } from '../systems/town';
 import { computeTraitBonuses } from '../systems/traits';
 import { WORLD_BOSS_DAILY_ATTEMPTS } from '../systems/worldBoss';
 import { GameState, OfflineRewardSummary, RankingEntry } from '../types/game';
@@ -329,6 +330,18 @@ export function migrateSave(raw: Partial<GameState>, def: GameState): GameState 
     },
     townTaps: typeof raw.daily?.townTaps === 'number' ? Math.max(0, Math.floor(raw.daily.townTaps)) : 0,
   };
+
+  // v1.6 Yeouido Plaza Town Management & FTUE Progressive Disclosure
+  s.town = normalizeTownState(raw.town, Date.now());
+  // Clear workerHeroId if hero is no longer owned
+  for (const bKey of Object.keys(s.town.buildings) as Array<keyof typeof s.town.buildings>) {
+    const wid = s.town.buildings[bKey].workerHeroId;
+    if (wid && !s.ownedHeroes[wid]) {
+      s.town.buildings[bKey] = { ...s.town.buildings[bKey], workerHeroId: null };
+    }
+  }
+  s.ftueSkipped = Boolean(raw.ftueSkipped);
+  s.ftueCompleted = Boolean(raw.ftueCompleted || s.maxStage >= 5);
 
   s.saveVersion = SAVE_VERSION;
   return s;

@@ -50,7 +50,7 @@ export const LandingPage: React.FC = () => {
   }, []);
 
   const playHref = getPlayHref(true);
-  const bgUrl = resolvePublicAsset('/assets/bg/bg_yeouido.jpg');
+  const bgUrl = resolvePublicAsset('/assets/bg/bg_yeouido.webp');
 
   return (
     <div>

@@ -2,6 +2,7 @@ import React from 'react';
 import { DISH_UNLOCK_STAGE } from '../data/dishes';
 import { haptic } from '../hooks/useHoldRepeat';
 import { useGame } from '../state/gameStore';
+import { getFtueUnlocks } from '../systems/ftue';
 import {
   AutoIcon,
   CalendarIcon,
@@ -33,6 +34,8 @@ export const SideRailLeft: React.FC<SideRailLeftProps> = ({
   onOpenDish,
 }) => {
   const { state, badges } = useGame();
+  const ftueUnlocks = getFtueUnlocks(state);
+  if (!ftueUnlocks.leftRailUnlocked) return null;
   const hasActiveBuff = state.activeBuffs.some((b) => b.endsAt > Date.now());
   const dishUnlocked = state.maxStage >= DISH_UNLOCK_STAGE;
 
@@ -164,8 +167,9 @@ export const SideRailLeft: React.FC<SideRailLeftProps> = ({
  */
 export const SideRailRight: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { state, hud, toggleAutoBoss, challengeBossNow } = useGame();
+  const ftueUnlocks = getFtueUnlocks(state);
 
-  if (hud.mode !== 'IDLE_STAGE') return null;
+  if (hud.mode !== 'IDLE_STAGE' || !ftueUnlocks.rightRailUnlocked) return null;
 
   if (compact) {
     return (

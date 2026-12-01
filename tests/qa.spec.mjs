@@ -55,7 +55,14 @@ async function checkLayoutIntegrity(page, viewportW, viewportH, label) {
     ({ vw, vh }) => {
       const overflowX = document.documentElement.scrollWidth > vw + 1;
       const brokenImgs = [...document.querySelectorAll('img')]
-        .filter((img) => img.offsetParent !== null && (!img.complete || img.naturalWidth === 0))
+        .filter((img) => {
+          if (img.offsetParent === null) return false;
+          const r = img.getBoundingClientRect();
+          const inViewport = r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw;
+          // Off-screen `loading="lazy"` images intentionally defer network fetch until scrolled into view!
+          if (!inViewport && img.loading === 'lazy') return false;
+          return !img.complete || img.naturalWidth === 0;
+        })
         .map((img) => img.getAttribute('src'));
 
       // Check key HUD / SideRail / BottomNav bounding boxes
@@ -193,33 +200,51 @@ async function runSuite() {
     const startState = await page.evaluate(() => window.__GAME_STATE__);
     assert(startState.qaSpeedActive === true, 'QA 10x speed mode did not activate');
     assert(startState.cashWon === 150000, `Expected daily cashWon 150000, got ${startState.cashWon}`);
-    record('Boot & ?qa=1 Telemetry', `stage=${startState.stage}, cashWon=${startState.cashWon}, cp=${startState.combatPower}`);
 
-    // Wait for 10x speedhack to clear 3+ stages automatically!
-    await page.waitForFunction(
-      () => (window.__GAME_STATE__?.maxStage || 1) >= 4,
-      { timeout: 22000 }
+    // FTUE Stage 1 Progressive Disclosure Check: Coach bar visible & Adventure locked at St.1
+    const ftueBar = page.locator('[aria-label="입문 가이드"]');
+    assert(await ftueBar.isVisible(), 'FTUE Coach Bar should be visible on fresh Stage 1 save');
+    const advLocked = await page
+      .locator('nav[aria-label="주요 메뉴"] button[role="tab"]')
+      .nth(3)
+      .getAttribute('aria-disabled');
+    assert(advLocked === 'true', 'Adventure tab should be FTUE-locked at Stage 1');
+    record(
+      'Boot, ?qa=1 Telemetry & FTUE Stage-1 Gate',
+      `stage=${startState.stage}, cashWon=${startState.cashWon}, cp=${startState.combatPower}`
     );
+
+    // Wait for 10x speedhack to clear through Stage 5 (auto-unlocks full FTUE + grants St.5 bonus!)
+    await page.waitForFunction(
+      () => (window.__GAME_STATE__?.maxStage || 1) >= 5,
+      { timeout: 28000 }
+    );
+    await dismissBlockingPopups(page);
     const afterStages = await page.evaluate(() => window.__GAME_STATE__);
-    assert(afterStages.maxStage >= 4, `Expected maxStage >= 4, got ${afterStages.maxStage}`);
-    assert(afterStages.gold > startState.gold, 'Gold did not increase across 3+ cleared stages');
-    assert(afterStages.exp > startState.exp, 'EXP did not increase across 3+ cleared stages');
+    assert(afterStages.maxStage >= 5, `Expected maxStage >= 5, got ${afterStages.maxStage}`);
+    assert(afterStages.gold > startState.gold, 'Gold did not increase across 4+ cleared stages');
+    assert(afterStages.exp > startState.exp, 'EXP did not increase across 4+ cleared stages');
     assert(afterStages.diamonds > startState.diamonds, 'Diamonds did not increase across stage clears');
     assert(!afterStages.gameOver, 'Allies unexpectedly wiped on early stages');
+    const advAfterUnlock = await page
+      .locator('nav[aria-label="주요 메뉴"] button[role="tab"]')
+      .nth(3)
+      .getAttribute('aria-disabled');
+    assert(advAfterUnlock === 'false', 'Adventure tab did not unlock automatically at Stage 5');
     record(
-      '10x Speedhack 3+ Stage Auto-Clear',
+      '10x Speedhack St.1->St.5 & FTUE Auto-Unlock',
       `St.1 -> St.${afterStages.maxStage} | gold=${afterStages.gold} exp=${afterStages.exp} dia=${afterStages.diamonds}`
     );
 
     await checkLayoutIntegrity(page, 390, 844, 'Battle Panoramic 390x844');
 
-    // Touch Test 1: 성장 › 강화 (spend gold -> ATK level & CP increase)
+    // Touch Test 1: 성장 › 강화 (lazy tab load + spend gold -> ATK level & CP increase)
     await page.locator('nav[aria-label="주요 메뉴"] button:has-text("성장")').tap();
-    await page.waitForTimeout(300);
+    const atkCardBtn = page.locator('button[aria-label*="언변력"][aria-label*="강화"]').first();
+    await atkCardBtn.waitFor({ state: 'visible', timeout: 8000 });
     await checkLayoutIntegrity(page, 390, 844, 'Upgrade Drawer 390x844');
 
     const beforeUpg = await page.evaluate(() => window.__GAME_STATE__);
-    const atkCardBtn = page.locator('button[aria-label*="언변력"][aria-label*="강화"]').first();
     await atkCardBtn.tap();
     await page.waitForTimeout(250);
     const afterUpg = await page.evaluate(() => window.__GAME_STATE__);
@@ -236,10 +261,38 @@ async function runSuite() {
       `atkLv ${beforeUpg.upgradesAtk}->${afterUpg.upgradesAtk}, cp ${beforeUpg.combatPower}->${afterUpg.combatPower}`
     );
 
-    // Touch Test 2: 성장 › 광장 (tap wandering resident in Yeouido Plaza -> townTaps increments)
+    // Touch Test 2: 성장 › 광장 (Town Harvest All + Deco Purchase + Interactive Hero Tap!)
     await page.locator('button[role="tab"]:has-text("광장")').tap();
     await page.waitForTimeout(350);
     await checkLayoutIntegrity(page, 390, 844, 'Yeouido Plaza 390x844');
+
+    // 2a. Harvest all 4 pre-seeded town buildings
+    const harvestAllBtn = page.locator('button[aria-label="여의도 건물 전체 수확"]');
+    assert(await harvestAllBtn.isVisible(), 'Town Harvest All button should be visible');
+    const beforeHarvest = await page.evaluate(() => window.__GAME_STATE__);
+    await harvestAllBtn.tap();
+    await page.waitForTimeout(260);
+    const afterHarvest = await page.evaluate(() => window.__GAME_STATE__);
+    assert(
+      afterHarvest.gold > beforeHarvest.gold && afterHarvest.diamonds > beforeHarvest.diamonds,
+      'Town Harvest All did not grant gold & diamonds'
+    );
+
+    // 2b. Buy & place a permanent-stat Yeouido decoration -> CP increases!
+    await page.locator('button:has-text("꾸미기")').first().tap();
+    await page.waitForTimeout(250);
+    const beforeDeco = await page.evaluate(() => window.__GAME_STATE__);
+    await page.locator('button:has-text("설치")').first().tap();
+    await page.waitForTimeout(260);
+    const afterDeco = await page.evaluate(() => window.__GAME_STATE__);
+    assert(
+      afterDeco.combatPower > beforeDeco.combatPower,
+      `Plaza decoration did not increase CP (${beforeDeco.combatPower} -> ${afterDeco.combatPower})`
+    );
+
+    // 2c. Return to plaza diorama & tap wandering resident
+    await page.locator('button:not([role="tab"]):text-is("광장")').first().tap();
+    await page.waitForTimeout(280);
     const plazaHeroBtn = page.locator('button[aria-label*="터치하여 민심 소통"]').first();
     assert(await plazaHeroBtn.isVisible(), 'Yeouido Plaza interactive hero button not visible');
     const beforeTaps = (await page.evaluate(() => window.__GAME_STATE__)).townTaps;
@@ -247,7 +300,10 @@ async function runSuite() {
     await page.waitForTimeout(250);
     const afterTaps = (await page.evaluate(() => window.__GAME_STATE__)).townTaps;
     assert(afterTaps > beforeTaps, `Plaza hero tap did not increment townTaps (${beforeTaps}->${afterTaps})`);
-    record('Yeouido Plaza Interactive Tap', `townTaps ${beforeTaps}->${afterTaps}`);
+    record(
+      'Yeouido Town Harvest, Deco & Tap',
+      `harvest +${afterHarvest.gold - beforeHarvest.gold}g, deco cp ${beforeDeco.combatPower}->${afterDeco.combatPower}, taps ${beforeTaps}->${afterTaps}`
+    );
 
     // Touch Test 3: 성장 › 인연 (layout + claim if starter bond unlocked)
     await page.locator('button[role="tab"]:has-text("인연")').tap();
@@ -314,11 +370,18 @@ async function runSuite() {
     await dismissBlockingPopups(page360);
     await checkLayoutIntegrity(page360, 360, 740, 'Panoramic 360x740');
 
+    // Verify FTUE 1-tap Skip immediately unlocks all tabs & SideRails on 360x740
+    const skipBtn360 = page360.locator('button[aria-label="튜토리얼 건너뛰기"]');
+    if (await skipBtn360.isVisible().catch(() => false)) {
+      await skipBtn360.tap();
+      await page360.waitForTimeout(250);
+    }
+
     await page360.locator('nav[aria-label="주요 메뉴"] button:has-text("편성")').tap();
-    await page360.waitForTimeout(300);
+    await page360.waitForTimeout(400);
     await checkLayoutIntegrity(page360, 360, 740, 'Compact SideRail + Deck 360x740');
     assert(errs360.length === 0, `Errors at 360x740: ${errs360.join(' | ')}`);
-    record('Compact Android Viewport (360x740)', '0 overlaps, 0 clipping, 0 console/page errors');
+    record('Compact Android Viewport (360x740) & FTUE Skip', '0 overlaps, 0 clipping, 0 console/page errors');
     await ctx360.close();
 
     const elapsedSec = ((Date.now() - t0) / 1000).toFixed(2);

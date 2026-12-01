@@ -8,7 +8,11 @@ import {
   PvPDeckSnapshotItem,
   RankingEntry,
 } from '../types/game';
-import { getHeroLevelMultiplier, getHeroStarMultiplier } from './rewards';
+import {
+  getHeroLevelMultiplier,
+  getHeroStarMultiplier,
+  RARITY_COMBAT_MULT,
+} from './rewards';
 
 export const PVP_DAILY_TICKETS = 5;
 export const PVP_REFILL_DAILY_LIMIT = 1;
@@ -127,9 +131,10 @@ export function buildPvPRivalSquad(
     const form = resolveHeroCombatForm(def, variant);
     const levelMult = getHeroLevelMultiplier(Math.max(1, item.level || 1));
     const starMult = getHeroStarMultiplier(Math.max(0, item.stars || 0));
-    const rawAtk = form.baseAtk * levelMult * starMult;
-    const rawHp = form.baseHp * levelMult * starMult * 2.2;
-    const rawDef = form.baseDef * levelMult * starMult;
+    const rarityMult = RARITY_COMBAT_MULT[def.rarity];
+    const rawAtk = form.baseAtk * rarityMult * levelMult * starMult;
+    const rawHp = form.baseHp * rarityMult * levelMult * starMult * 2.2;
+    const rawDef = form.baseDef * rarityMult * levelMult * starMult;
 
     const baseCp = computeHeroCombatPower({
       atk: rawAtk,

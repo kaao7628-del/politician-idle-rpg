@@ -165,7 +165,7 @@ export const LandingPage: React.FC = () => {
                   </button>
                 </div>
                 <p className="text-body text-tx-md leading-relaxed mb-3">
-                  초월·신화·전설 상위 43인 전원 두 가지 폼 완비! 아래 초상화를 눌러 일러스트와 칭호가 즉시 바뀌는 모습을
+                  초월·신화·전설 상위 {CHARACTERS.filter((c) => Boolean(c.dualForm)).length}인 전원 두 가지 폼 완비! 아래 초상화를 눌러 일러스트와 칭호가 즉시 바뀌는 모습을
                   체험해 보세요.
                 </p>
 

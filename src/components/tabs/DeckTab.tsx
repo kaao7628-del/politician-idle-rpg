@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CHARACTER_MAP } from '../../data/characters';
 import { resolveHeroCombatForm } from '../../data/dualFormCombat';
-import { KFA_TRIO_IDS, MEME_AVENGERS_IDS, SYNERGIES } from '../../data/synergies';
+import {
+  GLOBAL_TYCOON_IDS,
+  KFA_TRIO_IDS,
+  MEME_AVENGERS_IDS,
+  SYNERGIES,
+} from '../../data/synergies';
 import { haptic } from '../../hooks/useHoldRepeat';
 import { useGame } from '../../state/gameStore';
 import { getDispatchedHeroIds } from '../../systems/expedition';
@@ -128,9 +133,17 @@ function getSynergyProgress(
     case 'transcendent_four': {
       const n = heroes.filter((h) => h.rarity === 'TRANSCENDENT').length;
       return {
-        chipLabel: `4대초월 ${n}/3`,
+        chipLabel: `초월의회 ${n}/3`,
         ratioText: `${n} / 3명`,
         pct: Math.min(100, (n / 3) * 100),
+      };
+    }
+    case 'global_tycoons': {
+      const n = heroes.filter((h) => GLOBAL_TYCOON_IDS.has(h.id)).length;
+      return {
+        chipLabel: `글로벌 ${n}/2`,
+        ratioText: `${n} / 2명`,
+        pct: Math.min(100, (n / 2) * 100),
       };
     }
     case 'yeouido_underdog_strike': {
@@ -383,7 +396,7 @@ export const DeckTab: React.FC = () => {
       <div className="shrink-0 px-2.5 pt-2 pb-1.5">
         <SectionHeader
           title={`3열 전술 진형 (${state.deck.length}/10)`}
-          subtitle={`발동 시너지 ${bonuses.synergies.active.length}개 · 탭하여 전·중·후열 자유 배치`}
+          subtitle={`오라 ${bonuses.teamPassives.active.length} · 시너지 ${bonuses.synergies.active.length}${bonuses.resonanceLevel > 1 ? ` · 공명 Lv.${bonuses.resonanceLevel}` : ''}`}
           icon={<ShieldIcon size={18} />}
           right={
             <div className="flex items-center gap-1">
@@ -562,10 +575,18 @@ export const DeckTab: React.FC = () => {
                                 : ''
                           }`}
                         >
-                          {/* Top Compact Meta Row: Lv & Role */}
+                          {/* Top Compact Meta Row: Lv (with Resonance boost) & Role */}
                           <div className="w-full flex items-center justify-between px-0.5 leading-none">
-                            <span className="text-[10.5px] font-bold num text-tx-md">
-                              Lv.{owned.level}
+                            <span
+                              className={`text-[10.5px] font-bold num ${
+                                owned.level < bonuses.resonanceLevel
+                                  ? 'text-patina-300'
+                                  : 'text-tx-md'
+                              }`}
+                            >
+                              {owned.level < bonuses.resonanceLevel
+                                ? `공명${bonuses.resonanceLevel}`
+                                : `Lv.${owned.level}`}
                             </span>
                             <span className="w-4 h-4 rounded-xs bg-ink-950/90 flex items-center justify-center shrink-0">
                               <RoleIcon role={effRole} size={11} />
@@ -655,6 +676,59 @@ export const DeckTab: React.FC = () => {
             </div>
           )}
         </div>
+
+        {/* Active Mythic/Transcendent Battlefield Team Passives (v1.8.0) */}
+        {bonuses.teamPassives.active.length > 0 && (
+          <div className="ui-frame ui-frame--ornate p-2.5 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <SparkleIcon size={14} className="text-gold-300" />
+                <span className="font-display text-label text-gold-200">
+                  신화 · 초월 전장 오라 ({bonuses.teamPassives.active.length}개 발동중)
+                </span>
+              </div>
+              {bonuses.resonanceLevel > 1 && (
+                <span className="px-1.5 py-0.5 rounded-xs bg-patina-900/90 border border-patina-400/70 text-[10px] font-extrabold text-patina-200 num">
+                  국회 공명 Lv.{bonuses.resonanceLevel}
+                </span>
+              )}
+            </div>
+            <div className="space-y-1">
+              {bonuses.teamPassives.active.map((p) => {
+                const hero = CHARACTER_MAP[p.heroId];
+                return (
+                  <div
+                    key={p.heroId}
+                    className="ui-slot px-2 py-1.5 flex items-center justify-between gap-2 border border-gold-700/40"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1">
+                        <span
+                          className={`text-[10px] font-extrabold ${
+                            p.rarity === 'TRANSCENDENT' ? 'text-gold-200' : 'text-rose-300'
+                          }`}
+                        >
+                          [{p.rarity === 'TRANSCENDENT' ? '초월' : '신화'}]
+                        </span>
+                        <span className="text-cap font-extrabold text-tx-hi truncate">
+                          {hero?.name} · {p.name}
+                        </span>
+                      </div>
+                      <div className="text-[10.5px] font-bold text-patina-200 truncate">
+                        {p.effectText}
+                      </div>
+                    </div>
+                    {p.starScale > 1 && (
+                      <span className="shrink-0 px-1 py-0.5 rounded-xs bg-gold-900/80 border border-gold-500/60 text-[10px] font-extrabold text-gold-200 num">
+                        ×{p.starScale.toFixed(2)}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Synergy Progress Strip + Ornate Synergy Cards */}
         <div className="space-y-1.5">

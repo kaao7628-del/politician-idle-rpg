@@ -2,9 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { HeroPortrait } from '../components/HeroPortrait';
 import { CHARACTERS, CHARACTER_MAP } from '../data/characters';
 import { resolveHeroCombatForm } from '../data/dualFormCombat';
+import { resolveHeroPassive } from '../data/heroPassives';
 import { getEffectLabel } from '../data/effectLabels';
 import { SUMMON_LEVELS } from '../data/summonRates';
-import { KFA_TRIO_IDS, MEME_AVENGERS_IDS, SYNERGIES } from '../data/synergies';
+import { GLOBAL_TYCOON_IDS, KFA_TRIO_IDS, MEME_AVENGERS_IDS, SYNERGIES } from '../data/synergies';
 import { getPlayHref, hrefFor, WikiFormParam } from '../router';
 import {
   CharacterDef,
@@ -101,6 +102,8 @@ function heroContributesTo(syn: SynergyDef, hero: CharacterDef): boolean {
       return MEME_AVENGERS_IDS.has(hero.id);
     case 'transcendent_four':
       return hero.rarity === 'TRANSCENDENT';
+    case 'global_tycoons':
+      return GLOBAL_TYCOON_IDS.has(hero.id);
     case 'yeouido_underdog_strike':
       return hero.rarity === 'NORMAL' || hero.rarity === 'RARE';
     default:
@@ -398,6 +401,31 @@ export const WikiHeroDetail: React.FC<WikiHeroDetailProps> = ({ heroId, initialF
               })}
             </div>
           </section>
+
+          {/* Mythic / Transcendent Team Passive Card */}
+          {(() => {
+            const passive = resolveHeroPassive(hero.id, 0);
+            if (!passive) return null;
+            return (
+              <section className="ui-frame ui-frame--patina p-4 sm:p-5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-patina-600/40">
+                  <div>
+                    <span className="text-badge text-patina-300 tracking-wider">
+                      고유 팀 패시브 (전장 오라 · 명함 ★0 즉시 발동)
+                    </span>
+                    <h2 className="font-display text-h2 text-gold-100 mt-0.5">{passive.name}</h2>
+                  </div>
+                  <span className="text-badge px-2 py-0.5 rounded-xs bg-gold-900/80 border border-gold-500/60 text-gold-200">
+                    최대 ×2.4 (🌙5)
+                  </span>
+                </div>
+                <p className="text-body text-tx-md">{passive.tagline}</p>
+                <div className="ui-slot px-3 py-2 border border-patina-500/50 text-body font-extrabold text-patina-200">
+                  {passive.effectText}
+                </div>
+              </section>
+            );
+          })()}
 
           {/* Ultimate Skill Card */}
           <section className="ui-frame ui-frame--ornate p-4 sm:p-5 space-y-3">

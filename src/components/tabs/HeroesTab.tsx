@@ -11,6 +11,7 @@ import {
 } from '../../data/cashPackages';
 import { getEffectLabel } from '../../data/effectLabels';
 import { resolveHeroCombatForm } from '../../data/dualFormCombat';
+import { resolveHeroPassive } from '../../data/heroPassives';
 import {
   GEAR_RARITY_META,
   GEAR_RARITY_ORDER,
@@ -993,10 +994,15 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
 
                   {selectedOwned ? (
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-h2 num text-gold-200 leading-none">
                           Lv.{selectedOwned.level}
                         </span>
+                        {bonuses.resonanceLevel > selectedOwned.level && (
+                          <span className="px-1.5 py-0.5 rounded-xs bg-patina-900 border border-patina-400/80 text-badge num text-patina-200 leading-none">
+                            공명 Lv.{bonuses.resonanceLevel}
+                          </span>
+                        )}
                         <StarStrip stars={selectedOwned.stars} size={13} />
                         {(selectedOwned.breakthrough || 0) > 0 && (
                           <span className="px-1.5 py-0.5 rounded-xs bg-patina-900 border border-patina-400 text-badge num text-patina-200 leading-none">
@@ -1212,6 +1218,35 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                       )}
                     </div>
                   </div>
+
+                  {/* Mythic & Transcendent Unique Battlefield Team Passive (v1.8.0) */}
+                  {(() => {
+                    const passive = resolveHeroPassive(selectedDef.id, selectedOwned?.stars ?? 0);
+                    if (!passive) return null;
+                    return (
+                      <div className="ui-frame border-patina-400/75 bg-gradient-to-br from-[#0e2022] via-ink-950 to-[#1e170a] p-3 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <SparkleIcon size={14} className="text-gold-300 shrink-0" />
+                            <span className="text-badge text-patina-200 shrink-0">
+                              고유 팀 패시브 (명함 즉시 발동)
+                            </span>
+                          </div>
+                          <span className="px-1.5 py-0.5 rounded-xs bg-gold-900/80 border border-gold-500/60 text-[10px] font-extrabold text-gold-200 num shrink-0">
+                            현재 ×{passive.starScale.toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="font-display text-label text-gold-100">{passive.name}</div>
+                        <p className="text-cap text-tx-md leading-snug">{passive.tagline}</p>
+                        <div className="ui-slot px-2.5 py-1.5 border border-patina-500/50 text-cap font-extrabold text-patina-200">
+                          {passive.effectText}
+                        </div>
+                        <div className="text-[10.5px] text-tx-lo">
+                          승급 강화: ★3 ×1.25 · ★6 ×1.55 · 🌙1 ×2.0 · 🌙5 ×2.4 (덱 출전 시 10인 전원 적용)
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Signature Ultimate Skill Card */}
                   <div className="ui-frame ui-frame--ornate p-3 space-y-2">

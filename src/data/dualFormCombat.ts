@@ -1566,6 +1566,338 @@ export const DUAL_FORM_COMBAT: Record<string, DualFormCombatPair> = {
       },
     },
   },
+
+  // ==================== [v1.8.0 신규 초월/신화/전설 9인 듀얼 폼] ====================
+  shin_cs: {
+    PRO: {
+      skill: {
+        name: '긴급 쇼케이스 대격변 · 여의도 정상화',
+        description:
+          '황금 패치노트와 정상화 망치로 적 방어력을 영구 분쇄하고 전장에 절대 극딜 폭격',
+        cooldownSec: 7.2,
+        damageMultiplier: 5.5,
+        vfx: 'GAVEL_SMASH',
+        effectType: 'TEAM_ATK_ASPD_DEF_SHRED',
+      },
+      statBias: {
+        hpMult: 1.12,
+        defMult: 1.12,
+        atkMult: 1.06,
+        biasLabel: '정상화 지휘 · 체력+12% · 방어+12% · 공격+6%',
+      },
+    },
+    ANTI: {
+      skill: {
+        name: '리선족 척결! 기가창섭 절대 정상화 철퇴',
+        description:
+          '회색 맨투맨 기가창섭 각성! 체력 20%를 불태워 8초간 공격력 300%·공속 폭주 정상화 폭격',
+        cooldownSec: 6.8,
+        damageMultiplier: 6.1,
+        vfx: 'SHAVED_BERSERK',
+        effectType: 'HP_COST_BERSERK',
+      },
+      statBias: {
+        atkMult: 1.24,
+        aspdMult: 1.16,
+        defMult: 0.9,
+        biasLabel: '기가창섭 폭주 · 공격+24% · 공속+16% · 방어-10%',
+      },
+    },
+  },
+
+  ahn_sj: {
+    PRO: {
+      skill: {
+        name: '완벽한 이븐 밸런스 · 3스타 정밀 컷',
+        description:
+          '완벽한 화력 계산으로 다수 적의 방어를 무시하고 미슐랭 3스타 정밀 연타',
+        cooldownSec: 7.0,
+        damageMultiplier: 4.3,
+        vfx: 'GAVEL_SMASH',
+        effectType: 'MULTI_TARGET_DEF_IGNORE',
+      },
+      statBias: {
+        atkMult: 1.08,
+        hpMult: 1.1,
+        biasLabel: '이븐 밸런스 · 공격+8% · 체력+10%',
+      },
+    },
+    ANTI: {
+      skill: {
+        name: '보류입니다! 이븐하지 않은 적 확정 처형',
+        description:
+          '최저 체력 적에게 순간이동해 붉은 보류 도장을 찍어 확정 치명타로 단숨에 처형!',
+        cooldownSec: 6.2,
+        damageMultiplier: 5.1,
+        vfx: 'MIGRATORY_BLINK',
+        effectType: 'BLINK_GUARANTEED_CRIT',
+      },
+      statBias: {
+        atkMult: 1.22,
+        aspdMult: 1.14,
+        hpMult: 0.9,
+        biasLabel: '보류 처형 · 공격+22% · 공속+14% · 체력-10%',
+      },
+    },
+  },
+
+  trump: {
+    PRO: {
+      skill: {
+        name: '아메리카 퍼스트 · 빅딜 일제 포격',
+        description:
+          '적 방어력을 분쇄하는 관세 폭격과 함께 아군 전원 공격력·공속 60% 증폭',
+        cooldownSec: 7.6,
+        damageMultiplier: 4.4,
+        vfx: 'TURTLE_SHIP_VOLLEY',
+        effectType: 'TEAM_ATK_ASPD_DEF_SHRED',
+      },
+      statBias: {
+        hpMult: 1.12,
+        atkMult: 1.06,
+        biasLabel: '빅딜 지휘 · 체력+12% · 공격+6%',
+      },
+    },
+    ANTI: {
+      skill: {
+        name: '보복 관세 500% 폭탄! 유어 파이어드',
+        description:
+          '빨간 모자 관세 폭탄 연쇄 투하! 다수 적의 방어력을 무시하고 극딜 폭격',
+        cooldownSec: 7.0,
+        damageMultiplier: 4.9,
+        vfx: 'DUAL_PISTOL_BOMB',
+        effectType: 'MULTI_TARGET_DEF_IGNORE',
+      },
+      statBias: {
+        atkMult: 1.2,
+        aspdMult: 1.1,
+        defMult: 0.9,
+        biasLabel: '관세 극딜 · 공격+20% · 공속+10% · 방어-10%',
+      },
+    },
+  },
+
+  elon_musk: {
+    PRO: {
+      skill: {
+        name: '스타쉽 궤도 폭격 · 화성 갈끄니까',
+        description:
+          '회피율을 90%로 끌어올리며 화성 스타쉽 궤도 레이저 5연타 폭격',
+        cooldownSec: 6.9,
+        damageMultiplier: 4.2,
+        vfx: 'ASTRAL_MISSILES',
+        effectType: 'EVASION_MISSILES',
+      },
+      statBias: {
+        atkMult: 1.08,
+        aspdMult: 1.12,
+        biasLabel: '궤도 기동 · 공격+8% · 공속+12%',
+      },
+    },
+    ANTI: {
+      skill: {
+        name: 'DOGE 황금 전기톱! 예산·버프 90% 해고',
+        description:
+          '황금 전기톱 난동으로 적 전체의 강화 버프를 즉시 해제하고 아군 방어막 전개',
+        cooldownSec: 7.1,
+        damageMultiplier: 4.7,
+        vfx: 'SHAVED_BERSERK',
+        effectType: 'AOE_DISPEL_DEF_BUFF',
+      },
+      statBias: {
+        role: 'MELEE',
+        attackRange: 76,
+        atkMult: 1.22,
+        hpMult: 1.12,
+        biasLabel: '근딜 전환 · 공격+22% · 체력+12%',
+      },
+    },
+  },
+
+  lee_jy: {
+    PRO: {
+      skill: {
+        name: '초격차 웨이퍼 광휘 · 전군 회복·배당',
+        description:
+          '황금 반도체 웨이퍼 광휘로 적 광역 타격 + 아군 전원 체력 회복 및 세비 대폭 증폭',
+        cooldownSec: 7.4,
+        damageMultiplier: 3.6,
+        vfx: 'FUND_SUPPLY',
+        effectType: 'TEAM_HEAL_GOLD',
+      },
+      statBias: {
+        hpMult: 1.16,
+        defMult: 1.14,
+        biasLabel: '초격차 보급 · 체력+16% · 방어+14%',
+      },
+    },
+    ANTI: {
+      skill: {
+        name: '쉿! 어묵 꼬치 떡상 슈퍼챗 융단폭격',
+        description:
+          '빨간 패딩 어묵 랠리! 적 방어력을 깎으며 황금 배당 슈퍼챗을 융단폭격',
+        cooldownSec: 6.8,
+        damageMultiplier: 4.5,
+        vfx: 'SUPERCHAT_RAIN',
+        effectType: 'AOE_DOT_BARRAGE',
+      },
+      statBias: {
+        role: 'RANGED',
+        attackRange: 186,
+        atkMult: 1.24,
+        aspdMult: 1.12,
+        biasLabel: '원딜 전환 · 공격+24% · 공속+12%',
+      },
+    },
+  },
+
+  kim_sg: {
+    PRO: {
+      skill: {
+        name: '야신 데이터 수비 시프트 · 절대 철벽',
+        description:
+          '완벽한 데이터 수비 시프트로 상태이상을 정화하고 6초 피해감소·도발·자가 치유',
+        cooldownSec: 7.6,
+        damageMultiplier: 3.7,
+        vfx: 'BULLETPROOF_DOME',
+        effectType: 'SELF_DMG_REDUCE_TAUNT',
+      },
+      statBias: {
+        hpMult: 1.18,
+        defMult: 1.22,
+        biasLabel: '야신 철벽 · 체력+18% · 방어+22%',
+      },
+    },
+    ANTI: {
+      skill: {
+        name: '야간 지옥 펑고 1,000구 불꽃 운석우',
+        description:
+          '불꽃 펑고 야구공 폭풍으로 적 방어력을 분쇄하고 아군 전원 공격력·공속 60% 특훈 각성',
+        cooldownSec: 7.2,
+        damageMultiplier: 4.8,
+        vfx: 'OVERTIME_METEOR',
+        effectType: 'TEAM_ATK_ASPD_DEF_SHRED',
+      },
+      statBias: {
+        role: 'MELEE',
+        attackRange: 74,
+        atkMult: 1.26,
+        aspdMult: 1.14,
+        defMult: 0.9,
+        biasLabel: '근딜 전환 · 공격+26% · 공속+14% · 방어-10%',
+      },
+    },
+  },
+
+  shuka_world: {
+    PRO: {
+      skill: {
+        name: '강세장 개막 · 펀더멘털 치명 버프',
+        description:
+          '거시경제 상승 차트를 전개해 아군 전원 치명타 확률과 치명타 피해를 대폭 증폭',
+        cooldownSec: 7.4,
+        damageMultiplier: 2.9,
+        vfx: 'BIG_TENT_BUFF',
+        effectType: 'AOE_STUN_CRIT_BUFF',
+      },
+      statBias: {
+        hpMult: 1.12,
+        defMult: 1.1,
+        biasLabel: '강세장 버퍼 · 체력+12% · 방어+10%',
+      },
+    },
+    ANTI: {
+      skill: {
+        name: '서킷브레이커 발동! 적 체력 떡락 관통 빔',
+        description:
+          '인간 지표 역배팅! 시뻘건 떡락 차트 레이저로 적 전체를 관통해 극딜 + 출혈 폭발',
+        cooldownSec: 6.8,
+        damageMultiplier: 4.1,
+        vfx: 'HEARING_LASER',
+        effectType: 'PIERCE_LASER_BLEED',
+      },
+      statBias: {
+        role: 'RANGED',
+        attackRange: 186,
+        atkMult: 1.22,
+        aspdMult: 1.1,
+        biasLabel: '원딜 전환 · 공격+22% · 공속+10%',
+      },
+    },
+  },
+
+  moon_sh: {
+    PRO: {
+      skill: {
+        name: '별표 세 개 밑줄! 칠판 숙면 & 쿨타임 단축',
+        description:
+          '분필 판서 마법으로 적 전체를 3.2초 숙면시키고 아군 스킬 쿨타임을 대폭 단축',
+        cooldownSec: 7.8,
+        damageMultiplier: 2.8,
+        vfx: 'SLEEP_FILIBUSTER',
+        effectType: 'AOE_SLEEP_CDR',
+      },
+      statBias: {
+        hpMult: 1.12,
+        defMult: 1.12,
+        biasLabel: '문쌤 쿨감 · 체력+12% · 방어+12%',
+      },
+    },
+    ANTI: {
+      skill: {
+        name: '극사실주의 킹받는 마이크 · 보스 4초 침묵',
+        description:
+          '천연덕스러운 페이크다큐 질문 폭격으로 적 전체에 광역 타격 + 4초 침묵 부여',
+        cooldownSec: 7.0,
+        damageMultiplier: 3.7,
+        vfx: 'BRIEFING_WAVE',
+        effectType: 'AOE_SILENCE',
+      },
+      statBias: {
+        role: 'RANGED',
+        attackRange: 180,
+        atkMult: 1.18,
+        aspdMult: 1.12,
+        biasLabel: '원딜 전환 · 공격+18% · 공속+12%',
+      },
+    },
+  },
+
+  jeon_hg: {
+    PRO: {
+      skill: {
+        name: '2.0 올인원 한국사 연표 운석우 · 침묵',
+        description:
+          '압축 한국사 연표 운석을 퍼부어 적 전체 극딜 + 4초 침묵 부여',
+        cooldownSec: 7.2,
+        damageMultiplier: 3.6,
+        vfx: 'HANGUL_METEOR',
+        effectType: 'AOE_SILENCE',
+      },
+      statBias: {
+        atkMult: 1.08,
+        hpMult: 1.08,
+        biasLabel: '올인원 균형 · 공격+8% · 체력+8%',
+      },
+    },
+    ANTI: {
+      skill: {
+        name: '정신 차리라고!! 핵직구 사자후 기절·치명 각성',
+        description:
+          '고막을 뚫는 핵직구 잔소리 충격파로 적 전체를 2.2초 기절시키고 아군 치명타 피해 증폭',
+        cooldownSec: 6.7,
+        damageMultiplier: 4.2,
+        vfx: 'GOAT_SHOCKWAVE',
+        effectType: 'AOE_STUN_CRIT_BUFF',
+      },
+      statBias: {
+        atkMult: 1.2,
+        aspdMult: 1.12,
+        defMult: 0.9,
+        biasLabel: '핵직구 폭격 · 공격+20% · 공속+12% · 방어-10%',
+      },
+    },
+  },
 };
 
 export interface ResolvedHeroCombatForm {

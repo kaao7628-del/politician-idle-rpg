@@ -1,9 +1,50 @@
 import { CHARACTER_MAP } from '../data/characters';
 import { INGREDIENT_META } from '../data/dishes';
-import { GameState, GearItem, IngredientId, RewardBundle, StatUpgrades } from '../types/game';
+import {
+  GameState,
+  GearItem,
+  IngredientId,
+  OwnedHero,
+  Rarity,
+  RewardBundle,
+  StatUpgrades,
+} from '../types/game';
 import { formatNum } from '../utils/format';
 import { getDispatchedHeroIds } from './expedition';
 import { getGearDismantleGold, MAX_GEAR_INVENTORY } from './gear';
+
+/**
+ * Combat tier multiplier applied to hero ATK / HP / DEF so high-rarity heroes
+ * (especially ★0 Mythic & Transcendent) genuinely outclass mid-tier duplicates.
+ * Same-level baseline: ★0 Mythic (297×2.75=817) > ★4 Epic (156×1.35×2.8=590),
+ * and ★0 Transcendent (405×4.2=1,701) > ★2 Mythic (1,552).
+ */
+export const RARITY_COMBAT_MULT: Record<Rarity, number> = {
+  NORMAL: 1.0,
+  RARE: 1.15,
+  EPIC: 1.35,
+  LEGEND: 1.8,
+  MYTHIC: 2.75,
+  TRANSCENDENT: 4.2,
+};
+
+/**
+ * Assembly Resonance (국회 공명 — 자동 레벨 동기화):
+ * Computes the 4th-highest owned hero level (or lowest of owned if <4 heroes)
+ * so newly pulled ★0 Lv.1 Mythic/Transcendent heroes immediately deploy at squad level!
+ */
+export function computeResonanceLevel(ownedHeroes: Record<string, OwnedHero>): number {
+  const levels = Object.values(ownedHeroes)
+    .map((h) => Math.max(1, Math.floor(h.level || 1)))
+    .sort((a, b) => b - a);
+  if (levels.length === 0) return 1;
+  if (levels.length >= 4) return levels[3];
+  return levels[levels.length - 1];
+}
+
+export function getEffectiveHeroLevel(ownedLevel: number, resonanceLevel: number): number {
+  return Math.max(1, Math.floor(ownedLevel || 1), Math.floor(resonanceLevel || 1));
+}
 
 const UPGRADE_BASE_COST: Record<keyof StatUpgrades, number> = {
   atk: 40,

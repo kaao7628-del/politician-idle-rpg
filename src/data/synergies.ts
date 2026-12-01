@@ -5,7 +5,15 @@ const hasFaction = (hero: CharacterDef, f: CharacterDef['faction']) =>
 
 export const KFA_TRIO_IDS = new Set(['hong_mb', 'klinsmann', 'chung_mg']);
 
+export const GLOBAL_TYCOON_IDS = new Set(['trump', 'elon_musk', 'lee_jy']);
+
 export const MEME_AVENGERS_IDS = new Set([
+  'shin_cs',
+  'ahn_sj',
+  'elon_musk',
+  'shuka_world',
+  'moon_sh',
+  'jeon_hg',
   'min_hj',
   'gwajeup_sy',
   'lucky_vicky',
@@ -135,24 +143,34 @@ export const SYNERGIES: SynergyDef[] = [
   },
   {
     id: 'transcendent_four',
-    name: '여의도 4대 초월',
-    subtitle: '세종대왕 · 박정희 · 노무현 · 이순신 강림',
+    name: '여의도 초월 의회',
+    subtitle: '세종대왕 · 박정희 · 노무현 · 이순신 · 신창섭 강림',
     conditionText: '초월 등급 영웅 3인 이상 편성',
-    effectText: '최종 피해량 +45%, 공격력 +35%, 스킬 피해 +45%',
+    effectText: '최종 피해량 +48%, 공격력 +38%, 스킬 피해 +48%',
     color: 'from-yellow-300 via-amber-500 to-indigo-700',
     check: (heroes) => heroes.filter((h) => h.rarity === 'TRANSCENDENT').length >= 3,
-    bonuses: { finalDmgPct: 45, atkPct: 35, skillDmgPct: 45 },
+    bonuses: { finalDmgPct: 48, atkPct: 38, skillDmgPct: 48 },
+  },
+  {
+    id: 'global_tycoons',
+    name: '글로벌 빅딜 · 재계 정상회담',
+    subtitle: '도널드 트럼프 × 일론 머스크 × 이재용 회장',
+    conditionText: '트럼프 · 일론 머스크 · 이재용 중 2인 이상 편성',
+    effectText: '최종 피해량 +24%, 스킬 쿨타임 -12%, 세비 획득 +45%',
+    color: 'from-amber-400 via-sky-500 to-indigo-600',
+    check: (heroes) => heroes.filter((h) => GLOBAL_TYCOON_IDS.has(h.id)).length >= 2,
+    bonuses: { finalDmgPct: 24, cdrPct: 12, goldPct: 45 },
   },
   {
     id: 'yeouido_underdog_strike',
     name: '여의도 잡캐 총파업',
-    subtitle: '알바·인턴·소시민이 멈추면 국회도 멈춘다!',
+    subtitle: '초반 세비 파밍 특화! 알바·인턴·소시민 연대',
     conditionText: '노말 또는 레어 등급 영웅 4인 이상 편성',
-    effectText: '최종 피해량 +40%, 공격속도 +30%, 세비 획득 +50%',
+    effectText: '최종 피해량 +12%, 공격속도 +20%, 세비 획득 +55%',
     color: 'from-slate-500 via-sky-500 to-teal-500',
     check: (heroes) =>
       heroes.filter((h) => h.rarity === 'NORMAL' || h.rarity === 'RARE').length >= 4,
-    bonuses: { finalDmgPct: 40, aspdPct: 30, goldPct: 50 },
+    bonuses: { finalDmgPct: 12, aspdPct: 20, goldPct: 55 },
   },
 ];
 

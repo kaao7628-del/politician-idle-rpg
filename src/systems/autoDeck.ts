@@ -1,16 +1,27 @@
 import { CHARACTER_MAP } from '../data/characters';
 import { resolveHeroCombatForm } from '../data/dualFormCombat';
-import { evaluateSynergies, KFA_TRIO_IDS, MEME_AVENGERS_IDS } from '../data/synergies';
+import { computeTeamPassiveBonuses } from '../data/heroPassives';
+import {
+  evaluateSynergies,
+  GLOBAL_TYCOON_IDS,
+  KFA_TRIO_IDS,
+  MEME_AVENGERS_IDS,
+} from '../data/synergies';
 import {
   CharacterDef,
   HeroPotential,
   HeroVariant,
   OwnedHero,
-  RARITY_META,
   Role,
 } from '../types/game';
 import { computePotentialBonuses } from './potential';
-import { getHeroLevelMultiplier, getHeroStarMultiplier } from './rewards';
+import {
+  computeResonanceLevel,
+  getEffectiveHeroLevel,
+  getHeroLevelMultiplier,
+  getHeroStarMultiplier,
+  RARITY_COMBAT_MULT,
+} from './rewards';
 
 export interface SmartDeckResult {
   deck: string[];
@@ -46,6 +57,7 @@ export function buildSmartBestDeck(params: {
   maxSize?: number;
 }): SmartDeckResult {
   const maxSize = params.maxSize ?? 10;
+  const resonanceLevel = computeResonanceLevel(params.ownedHeroes);
   const allCandidates: CandidateEntry[] = [];
 
   for (const oh of Object.values(params.ownedHeroes)) {
@@ -57,13 +69,15 @@ export function buildSmartBestDeck(params: {
     const pot = oh.potential ?? params.heroPotentials?.[oh.id];
     const P = computePotentialBonuses(pot);
 
-    const levelMult = getHeroLevelMultiplier(oh.level);
+    const effLevel = getEffectiveHeroLevel(oh.level, resonanceLevel);
+    const levelMult = getHeroLevelMultiplier(effLevel);
     const starMult =
       getHeroStarMultiplier(oh.stars) * (1 + (oh.breakthrough || 0) * 0.3);
-    const rarityBoost = Math.pow(RARITY_META[def.rarity].powerMult, 0.25);
+    const rarityMult = RARITY_COMBAT_MULT[def.rarity];
 
-    const effAtk = form.baseAtk * levelMult * starMult * (1 + P.atkPct / 100);
-    const effHp = form.baseHp * levelMult * starMult * (1 + P.hpPct / 100);
+    const effAtk = form.baseAtk * rarityMult * levelMult * starMult * (1 + P.atkPct / 100);
+    const effHp = form.baseHp * rarityMult * levelMult * starMult * (1 + P.hpPct / 100);
+    const effDef = form.baseDef * rarityMult * levelMult * starMult;
     const skillFactor =
       1 + (form.skill.damageMultiplier / Math.max(4, form.skill.cooldownSec)) * 1.15;
     const potMult =
@@ -73,8 +87,7 @@ export function buildSmartBestDeck(params: {
       (1 + P.cdrPct / 160);
 
     const rawPower =
-      (effAtk * form.attackSpeed * skillFactor * 4.0 + effHp * 0.34 + form.baseDef * levelMult * starMult * 2.5) *
-      rarityBoost *
+      (effAtk * form.attackSpeed * skillFactor * 4.0 + effHp * 0.34 + effDef * 2.5) *
       potMult;
 
     allCandidates.push({
@@ -111,19 +124,31 @@ export function buildSmartBestDeck(params: {
 
   const evaluateTeam = (team: CandidateEntry[]): number => {
     const syn = evaluateSynergies(team.map((t) => t.effectiveDef));
+    const passives = computeTeamPassiveBonuses(
+      team.map((t) => t.id),
+      params.ownedHeroes
+    );
     const totalRaw = team.reduce((s, t) => s + t.rawPower, 0);
 
-    const atkFactor = (baseAtkMult + syn.atkPct / 100) / baseAtkMult;
-    const finalFactor = 1 + syn.finalDmgPct / 100;
-    const critRate = Math.min(95, baseCritRate + syn.critRatePct);
-    const critDmg = baseCritDmg + syn.critDmgPct;
+    const atkFactor = (baseAtkMult + (syn.atkPct + passives.atkPct) / 100) / baseAtkMult;
+    const finalFactor = (1 + syn.finalDmgPct / 100) * (1 + passives.finalDmgPct / 100);
+    const critRate = Math.min(95, baseCritRate + syn.critRatePct + passives.critRatePct);
+    const critDmg = baseCritDmg + syn.critDmgPct + passives.critDmgPct;
     const baseCritExpected = 1 + (Math.min(95, baseCritRate) / 100) * (baseCritDmg / 100);
     const critFactor = (1 + (critRate / 100) * (critDmg / 100)) / baseCritExpected;
-    const aspdFactor = (baseAspdMult + syn.aspdPct / 100) / baseAspdMult;
+    const aspdFactor =
+      (baseAspdMult + (syn.aspdPct + passives.aspdPct) / 100) / baseAspdMult;
     const skillAndCdrFactor =
-      (1 + syn.skillDmgPct / 260) * (1 + Math.min(55, syn.cdrPct) / 140);
-    const survFactor =
-      1 + syn.hpPct / 380 + syn.defPct / 420 + syn.evasionPct / 220;
+      (1 + (syn.skillDmgPct + passives.skillDmgPct) / 240) *
+      (1 + Math.min(60, syn.cdrPct + passives.cdrPct) / 130);
+    const bossAndSurvFactor =
+      (1 + passives.bossDmgPct / 180) *
+      (1 +
+        (syn.hpPct + passives.hpPct) / 360 +
+        (syn.defPct + passives.defPct) / 400 +
+        (syn.evasionPct + passives.evasionPct) / 200 +
+        passives.dmgReducePct / 140) *
+      (1 + (passives.goldPct + passives.expPct) / 900);
 
     // Role balance multiplier: reward 1~2 TANK + 1~2 SUPPORT + solid DPS core
     const roles = countRoles(team);
@@ -147,7 +172,7 @@ export function buildSmartBestDeck(params: {
       critFactor *
       aspdFactor *
       skillAndCdrFactor *
-      survFactor *
+      bossAndSurvFactor *
       roleMult
     );
   };
@@ -181,7 +206,9 @@ export function buildSmartBestDeck(params: {
   addTop(allCandidates.filter((c) => c.def.faction === 'THIRD_PARTY'), 3);
   addTop(allCandidates.filter((c) => c.def.isSejong), 1);
   addTop(allCandidates.filter((c) => c.def.isPresident), 3);
-  addTop(allCandidates.filter((c) => c.def.rarity === 'TRANSCENDENT'), 4);
+  addTop(allCandidates.filter((c) => c.def.rarity === 'TRANSCENDENT'), 5);
+  addTop(allCandidates.filter((c) => c.def.rarity === 'MYTHIC'), 12);
+  addTop(allCandidates.filter((c) => GLOBAL_TYCOON_IDS.has(c.id)), 3);
   addTop(allCandidates.filter((c) => MEME_AVENGERS_IDS.has(c.id)), 4);
   addTop(allCandidates.filter((c) => KFA_TRIO_IDS.has(c.id)), 3);
 
@@ -261,6 +288,20 @@ export function buildSmartBestDeck(params: {
       const sup = byRole('SUPPORT')[0];
       if (tank && !picked.includes(tank)) picked.push(tank);
       if (sup && !picked.includes(sup)) picked.push(sup);
+      seeds.push(fillToSize(picked));
+    }
+  }
+  // Seed 6: Transcendent & Mythic Aura Core (guarantees ★0 high-tier passives are evaluated!)
+  {
+    const auraCore = pool.filter(
+      (c) => c.def.rarity === 'TRANSCENDENT' || c.def.rarity === 'MYTHIC'
+    );
+    if (auraCore.length > 0) {
+      const picked: CandidateEntry[] = [...auraCore.slice(0, maxSize)];
+      const tank = byRole('TANK')[0];
+      const sup = byRole('SUPPORT')[0];
+      if (tank && !picked.includes(tank) && picked.length < maxSize) picked.push(tank);
+      if (sup && !picked.includes(sup) && picked.length < maxSize) picked.push(sup);
       seeds.push(fillToSize(picked));
     }
   }

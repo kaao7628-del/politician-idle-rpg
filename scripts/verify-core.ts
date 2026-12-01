@@ -10,6 +10,12 @@ import {
   DAILY_CASH_STIPEND_WON,
 } from '../src/data/cashPackages';
 import { DUAL_FORM_COMBAT, resolveHeroCombatForm } from '../src/data/dualFormCombat';
+import {
+  computeTeamPassiveBonuses,
+  getPassiveStarScale,
+  HERO_PASSIVES,
+  resolveHeroPassive,
+} from '../src/data/heroPassives';
 import { getEffectLabel } from '../src/data/effectLabels';
 import { GEAR_SETS, GEAR_SLOTS } from '../src/data/gear';
 import { getStageEnemyStats } from '../src/data/monsters';
@@ -67,8 +73,10 @@ import {
 } from '../src/systems/pvp';
 import {
   applyRewardBundle,
+  computeResonanceLevel,
   getBulkHeroLevelUpCost,
   getBulkUpgradeCost,
+  getEffectiveHeroLevel,
   getHeroLevelMultiplier,
   getHeroLevelUpCost,
   getNextMilestoneLevel,
@@ -79,6 +87,7 @@ import {
   HERO_BREAK_START,
   HERO_BREAK_STEP,
   HERO_LEVEL_TIER_MULT,
+  RARITY_COMBAT_MULT,
   UPGRADE_ATK_TIER_MULT,
   UPGRADE_HP_TIER_MULT,
   UPGRADE_TIER_START,
@@ -386,14 +395,14 @@ test('P2: Summon level thresholds & probability sums match 100%', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 3. Pillar 3: 43/43 Dual Form Combat Swap & Smart Auto-Deck
+// 3. Pillar 3: 52/52 Dual Form Combat Swap & Smart Auto-Deck
 // ---------------------------------------------------------------------------
-test('P3: All 43 dual-form heroes have distinct PRO vs ANTI real combat forms', () => {
+test('P3: All 52 dual-form heroes have distinct PRO vs ANTI real combat forms', () => {
   const dualHeroes = CHARACTERS.filter((c) => Boolean(c.dualForm));
-  assert.equal(dualHeroes.length, 43, `Expected 43 dual-form heroes, got ${dualHeroes.length}`);
+  assert.equal(dualHeroes.length, 52, `Expected 52 dual-form heroes, got ${dualHeroes.length}`);
 
   const combatIds = Object.keys(DUAL_FORM_COMBAT);
-  assert.equal(combatIds.length, 43, `Expected 43 DUAL_FORM_COMBAT entries, got ${combatIds.length}`);
+  assert.equal(combatIds.length, 52, `Expected 52 DUAL_FORM_COMBAT entries, got ${combatIds.length}`);
 
   for (const id of combatIds) {
     assert.ok(CHARACTER_MAP[id], `Orphan DUAL_FORM_COMBAT key: ${id}`);
@@ -1403,6 +1412,96 @@ test('v1.7.2 Screen Shake Prevention: BattleScene guarded helpers & save persist
   assert.equal(decoded.ok, true);
   if (decoded.ok) {
     assert.equal(decoded.state.screenShakeEnabled, false);
+  }
+});
+
+test('v1.8.0 Roster(117), Mythic/Transcendent Passives(26), Resonance & Auto-Deck Guarantee', () => {
+  assert.equal(CHARACTERS.length, 117, `Expected 117 total heroes, got ${CHARACTERS.length}`);
+  assert.ok(CHARACTER_MAP.shin_cs?.rarity === 'TRANSCENDENT', '신창섭 must be TRANSCENDENT');
+  assert.ok(CHARACTER_MAP.ahn_sj?.rarity === 'MYTHIC', '안성재 셰프 must be MYTHIC');
+  assert.ok(CHARACTER_MAP.trump?.rarity === 'MYTHIC', '도널드 트럼프 must be MYTHIC');
+  assert.ok(CHARACTER_MAP.elon_musk?.rarity === 'MYTHIC', '일론 머스크 must be MYTHIC');
+  assert.ok(CHARACTER_MAP.lee_jy?.rarity === 'MYTHIC', '이재용 회장 must be MYTHIC');
+  assert.ok(CHARACTER_MAP.kim_sg?.rarity === 'MYTHIC', '김성근 감독 must be MYTHIC');
+  assert.ok(CHARACTER_MAP.shuka_world?.rarity === 'LEGEND', '슈카월드 must be LEGEND');
+  assert.ok(CHARACTER_MAP.moon_sh?.rarity === 'LEGEND', '문상훈 must be LEGEND');
+  assert.ok(CHARACTER_MAP.jeon_hg?.rarity === 'LEGEND', '전한길 must be LEGEND');
+
+  // Every single MYTHIC and TRANSCENDENT hero MUST have a unique team passive aura
+  const topTier = CHARACTERS.filter(
+    (c) => c.rarity === 'MYTHIC' || c.rarity === 'TRANSCENDENT'
+  );
+  assert.equal(topTier.length, 26, `Expected 26 MYTHIC+TRANSCENDENT heroes, got ${topTier.length}`);
+  for (const h of topTier) {
+    assert.ok(HERO_PASSIVES[h.id], `Missing team passive aura for ${h.id} (${h.name})`);
+    const p0 = resolveHeroPassive(h.id, 0)!;
+    const p15 = resolveHeroPassive(h.id, 15)!;
+    assert.ok(p0.effectText.length > 0, `Empty passive effectText for ${h.id}`);
+    assert.ok(getPassiveStarScale(15) > getPassiveStarScale(0), 'Passive must scale with stars');
+    assert.ok(p15.starScale >= 2.0, `Expected max star scale >= 2.0 for ${h.id}`);
+  }
+
+  // Live-Player Bug Regression Guard:
+  // A player with 12 leveled ★4 Lv.35 Epics/Rares/Normals pulls a fresh ★0 Lv.1 Mythic & ★0 Lv.1 Transcendent.
+  // Resonance + Rarity Combat Mult + Team Passive Aura MUST put BOTH into the Smart Auto-Deck top 10!
+  const midGameOwned: Record<string, OwnedHero> = {
+    shin_cs: { id: 'shin_cs', level: 1, stars: 0, copies: 0 },
+    ahn_sj: { id: 'ahn_sj', level: 1, stars: 0, copies: 0 },
+    trump: { id: 'trump', level: 1, stars: 0, copies: 0 },
+  };
+  const midPool = CHARACTERS.filter(
+    (c) => c.rarity === 'EPIC' || c.rarity === 'RARE' || c.rarity === 'NORMAL'
+  ).slice(0, 14);
+  for (const c of midPool) {
+    midGameOwned[c.id] = { id: c.id, level: 35, stars: 4, copies: 0 };
+  }
+
+  const resLv = computeResonanceLevel(midGameOwned);
+  assert.equal(resLv, 35, `Resonance level should be 35 (4th highest), got ${resLv}`);
+  assert.equal(getEffectiveHeroLevel(1, resLv), 35);
+  assert.ok(RARITY_COMBAT_MULT.TRANSCENDENT > RARITY_COMBAT_MULT.MYTHIC);
+  assert.ok(RARITY_COMBAT_MULT.MYTHIC > RARITY_COMBAT_MULT.LEGEND);
+
+  const smart = buildSmartBestDeck({
+    ownedHeroes: midGameOwned,
+    dispatchedIds: new Set(),
+    satireMode: 'ANTI',
+    heroVariants: {},
+  });
+  assert.ok(
+    smart.deck.includes('shin_cs'),
+    `Fresh ★0 Lv.1 TRANSCENDENT 신창섭 MUST be selected by autoDeck! Got: ${smart.deck.join(',')}`
+  );
+  assert.ok(
+    smart.deck.includes('ahn_sj'),
+    `Fresh ★0 Lv.1 MYTHIC 안성재 MUST be selected by autoDeck! Got: ${smart.deck.join(',')}`
+  );
+  assert.ok(
+    smart.deck.includes('trump'),
+    `Fresh ★0 Lv.1 MYTHIC 트럼프 MUST be selected by autoDeck! Got: ${smart.deck.join(',')}`
+  );
+
+  const passives = computeTeamPassiveBonuses(smart.deck, midGameOwned);
+  assert.ok(passives.active.length >= 3, 'At least 3 Mythic/Transcendent passives must activate');
+  assert.ok(passives.finalDmgPct >= 30, `Combined finalDmgPct should be >= 30, got ${passives.finalDmgPct}`);
+
+  // Honest Marketing Copy Guard: Zero inflated "195인" / "195종" claims in user-facing source files
+  for (const rel of ['src/systems/ftue.ts', 'src/data/patchNotes.ts', 'src/portal/LandingPage.tsx', 'src/portal/WikiPage.tsx']) {
+    const src = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    assert.ok(!src.includes('195인') && !src.includes('195종'), `Inflated 195 count found in ${rel}`);
+  }
+
+  // Asset Completeness Guard: Every single one of the 117 heroes (+ all 52 PRO/ANTI dual forms) must exist on disk
+  for (const h of CHARACTERS) {
+    if (h.dualForm) {
+      const proFile = path.resolve(process.cwd(), 'public', h.dualForm.proAsset.replace(/^\//, ''));
+      const antiFile = path.resolve(process.cwd(), 'public', h.dualForm.antiAsset.replace(/^\//, ''));
+      assert.ok(fs.existsSync(proFile), `Missing PRO asset: ${proFile}`);
+      assert.ok(fs.existsSync(antiFile), `Missing ANTI asset: ${antiFile}`);
+    } else {
+      const baseFile = path.resolve(process.cwd(), 'public', 'assets', 'heroes', `${h.id}.webp`);
+      assert.ok(fs.existsSync(baseFile), `Missing hero asset: ${baseFile}`);
+    }
   }
 });
 

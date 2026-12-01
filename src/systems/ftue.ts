@@ -1,4 +1,5 @@
 import type { BottomTabId } from '../components/BottomNav';
+import { CHARACTERS } from '../data/characters';
 import type { GameState } from '../types/game';
 
 /**
@@ -146,7 +147,7 @@ export function getFtueUnlockNoticeForStage(prevMax: number, nextMax: number): F
     return {
       stage: 2,
       title: '공천 소환 · 상점 해금!',
-      subtitle: '특활비로 195인의 정치인을 소환하고 매일 15만원 후원금 패키지를 열어보세요.',
+      subtitle: `특활비로 ${CHARACTERS.length}인의 영웅을 소환하고 매일 15만원 후원금 패키지를 열어보세요.`,
     };
   }
   if (prevMax < 3 && nextMax >= 3) {

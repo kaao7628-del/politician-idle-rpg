@@ -30,6 +30,10 @@ import {
   SHARD_SOULSTONE_YIELD,
 } from '../data/cashPackages';
 import { resolveHeroCombatForm } from '../data/dualFormCombat';
+import {
+  AggregatedTeamPassives,
+  computeTeamPassiveBonuses,
+} from '../data/heroPassives';
 import { DISH_RECIPE_MAP, DISH_UNLOCK_STAGE } from '../data/dishes';
 import {
   EXPEDITION_INSTANT_DAILY_LIMIT,
@@ -156,10 +160,12 @@ import {
 } from '../systems/pvp';
 import {
   applyRewardBundle,
+  computeResonanceLevel,
   formatHeroStarText,
   formatRewardSummary,
   getBulkHeroLevelUpCost,
   getBulkUpgradeCost,
+  getEffectiveHeroLevel,
   getHeroAscendRequirement,
   getHeroLevelMultiplier,
   getHeroLevelUpCost,
@@ -171,6 +177,7 @@ import {
   getUpgradeHpMultiplier,
   getUpgradeMaxLevel,
   mergeRewardBundles,
+  RARITY_COMBAT_MULT,
 } from '../systems/rewards';
 import {
   computeBuildingPendingHarvest,
@@ -492,6 +499,8 @@ export const GUIDE_QUESTS: GuideQuest[] = [
 
 export interface ComputedBonuses {
   synergies: AggregatedSynergyBonuses;
+  teamPassives: AggregatedTeamPassives;
+  resonanceLevel: number;
   traitBonuses: TraitBonuses;
   dishBonuses: DishBonuses;
   bondBonuses: Required<BondStatBonus>;
@@ -737,6 +746,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return form.roleChanged ? { ...def, role: form.role } : def;
     });
     const synergies = evaluateSynergies(effectiveDeckDefs);
+    const teamPassives = computeTeamPassiveBonuses(state.deck, state.ownedHeroes);
+    const resonanceLevel = computeResonanceLevel(state.ownedHeroes);
     const traitBonuses = computeTraitBonuses(state.traits);
     const dishBonuses = computeDishBonuses(state.activeBuffs, now);
     const bondBonuses = computeBondBonuses(state.claimedBonds ?? []);
@@ -814,6 +825,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const rawGoldBonusPct =
       (state.upgrades.goldGain - 1) * 12 +
       synergies.goldPct +
+      teamPassives.goldPct +
       relicGoldPct +
       bondBonuses.goldPct +
       townBonuses.goldPct +
@@ -821,6 +833,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       deckGearGoldPct +
       (state.vipPassActive ? 50 : 0);
     const rawExpBonusPct =
+      teamPassives.expPct +
       relicExpPct +
       bondBonuses.expPct +
       townBonuses.expPct +
@@ -843,9 +856,21 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const upgAtkMult = getUpgradeAtkMultiplier(state.upgrades.atk);
     const upgHpMult = getUpgradeHpMultiplier(state.upgrades.hp);
     const addAtkPct =
-      codexAtkPct + relicAtkPct + synergies.atkPct + bondBonuses.atkPct + townBonuses.atkPct + weeklyAgenda.atkPct;
+      codexAtkPct +
+      relicAtkPct +
+      synergies.atkPct +
+      teamPassives.atkPct +
+      bondBonuses.atkPct +
+      townBonuses.atkPct +
+      weeklyAgenda.atkPct;
     const addHpPct =
-      codexHpPct + relicHpPct + synergies.hpPct + bondBonuses.hpPct + townBonuses.hpPct + weeklyAgenda.hpPct;
+      codexHpPct +
+      relicHpPct +
+      synergies.hpPct +
+      teamPassives.hpPct +
+      bondBonuses.hpPct +
+      townBonuses.hpPct +
+      weeklyAgenda.hpPct;
 
     const globalAtkMult =
       upgAtkMult *
@@ -857,9 +882,13 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       (1 + addHpPct / 100) *
       (1 + traitBonuses.hpPct / 100) *
       dishBonuses.hpMult;
-    const globalDefMult = (1 + synergies.defPct / 100) * (1 + traitBonuses.defPct / 100);
+    const globalDefMult =
+      (1 + (synergies.defPct + teamPassives.defPct) / 100) *
+      (1 + traitBonuses.defPct / 100);
 
-    const bossDmgMult = 1 + (traitBonuses.bossDmgPct + (hasDmg20xPkg ? 35 : 0)) / 100;
+    const bossDmgMult =
+      1 +
+      (traitBonuses.bossDmgPct + teamPassives.bossDmgPct + (hasDmg20xPkg ? 35 : 0)) / 100;
     const pkgFinalMult = (hasDmg12xPkg ? 1.2 : 1) * (hasDmg20xPkg ? 2.0 : 1);
     const pkgAspdPct = hasDmg12xPkg ? 15 : 0;
     const pkgCdrPct = hasAutoHuntPkg ? 10 : 0;
@@ -873,12 +902,15 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const formPos = formationMap[def.id];
       const F = formPos ? getFormationColumnBonus(formPos.col) : null;
 
-      // v1.4.0: Hero 10-level breakthrough exponential jump from Lv.60+ (x2.75 per 10 levels)
-      const levelMult = getHeroLevelMultiplier(owned.level);
+      // v1.8.0: True Rarity Tier Multiplier + Assembly Resonance (국회 공명) level floor
+      const effLevel = getEffectiveHeroLevel(owned.level, resonanceLevel);
+      const levelMult = getHeroLevelMultiplier(effLevel);
       const starMult = getHeroStarMultiplier(owned.stars) * (1 + (owned.breakthrough || 0) * 0.3);
+      const rarityMult = RARITY_COMBAT_MULT[def.rarity];
 
       const atk = Math.floor(
         form.baseAtk *
+          rarityMult *
           levelMult *
           starMult *
           globalAtkMult *
@@ -886,6 +918,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       const maxHp = Math.floor(
         form.baseHp *
+          rarityMult *
           levelMult *
           starMult *
           globalHpMult *
@@ -894,6 +927,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       const defStat = Math.floor(
         form.baseDef *
+          rarityMult *
           levelMult *
           starMult *
           globalDefMult *
@@ -905,6 +939,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         12 +
           (state.upgrades.critRate - 1) * 0.5 +
           synergies.critRatePct +
+          teamPassives.critRatePct +
           relicCritRate +
           bondBonuses.critRatePct +
           P.critRatePct +
@@ -915,6 +950,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         160 +
         (state.upgrades.critDmg - 1) * 8 +
         synergies.critDmgPct +
+        teamPassives.critDmgPct +
         relicCritDmg +
         bondBonuses.critDmgPct +
         townBonuses.critDmgPct +
@@ -927,6 +963,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (1 +
           ((state.upgrades.aspd - 1) * 1 +
             synergies.aspdPct +
+            teamPassives.aspdPct +
             relicAspdPct +
             bondBonuses.aspdPct +
             pkgAspdPct +
@@ -937,6 +974,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const skillDmgMult =
         (1 +
           (synergies.skillDmgPct +
+            teamPassives.skillDmgPct +
             relicSkillDmgPct +
             bondBonuses.skillDmgPct +
             weeklyAgenda.skillDmgPct +
@@ -947,13 +985,22 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (1 + traitBonuses.skillDmgPct / 100);
       const finalDmgMult =
         (1 + synergies.finalDmgPct / 100) *
+        (1 + teamPassives.finalDmgPct / 100) *
         (1 + (P.finalDmgPct + G.finalDmgPct) / 100) *
         dishBonuses.finalMult *
         pkgFinalMult;
-      const cdrPct = Math.min(60, synergies.cdrPct + pkgCdrPct + P.cdrPct + G.cdrPct);
+      const cdrPct = Math.min(
+        60,
+        synergies.cdrPct + teamPassives.cdrPct + pkgCdrPct + P.cdrPct + G.cdrPct
+      );
       const heroDmgTakenMult = Math.max(
-        0.1,
-        1 - (traitBonuses.dmgReducePct + G.dmgReducePct + (F?.dmgReducePct || 0)) / 100
+        0.15,
+        1 -
+          (traitBonuses.dmgReducePct +
+            teamPassives.dmgReducePct +
+            G.dmgReducePct +
+            (F?.dmgReducePct || 0)) /
+            100
       );
 
       return {
@@ -967,7 +1014,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         formationCol: formPos?.col,
         formationRow: formPos?.row,
         formationRangeBonus: F?.rangeBonus || 0,
-        level: owned.level,
+        level: effLevel,
         stars: owned.stars,
         atk,
         maxHp,
@@ -978,7 +1025,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         cdrPct,
         skillDmgMult,
         finalDmgMult,
-        evasionPct: synergies.evasionPct,
+        evasionPct: Math.min(60, synergies.evasionPct + teamPassives.evasionPct),
         bossDmgMult,
         dmgTakenMult: heroDmgTakenMult,
       };
@@ -1004,6 +1051,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return {
       synergies,
+      teamPassives,
+      resonanceLevel,
       traitBonuses,
       dishBonuses,
       bondBonuses,

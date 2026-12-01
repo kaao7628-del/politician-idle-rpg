@@ -304,6 +304,7 @@ function makeDefaultState(): GameState {
     vipPassActive: false,
     sfxEnabled: true,
     bgmEnabled: true,
+    screenShakeEnabled: true,
     ownedPackages: {},
     monthlyPassDaysLeft: 0,
     summonLevel: 1,
@@ -562,6 +563,7 @@ export interface GameContextValue {
   cycleGameSpeed: () => void;
   toggleSfx: () => void;
   toggleBgm: () => void;
+  toggleScreenShake: () => void;
   buyCashPackage: (pkgId: string) => SummonPullResult[] | null;
   breakthroughHero: (heroId: string) => boolean;
   salvageOverflowShards: (heroId?: string) => number;
@@ -1150,6 +1152,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       gameSpeed: s.gameSpeed,
       autoBoss: s.autoBoss,
       autoSkill: s.autoSkill ?? true,
+      screenShakeEnabled: s.screenShakeEnabled ?? true,
       vipPassActive: s.vipPassActive,
       goldBonusPct: b.totalGoldBonusPct,
       expBonusPct: b.totalExpBonusPct,
@@ -1172,6 +1175,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     state.gameSpeed,
     state.autoBoss,
     state.autoSkill,
+    state.screenShakeEnabled,
     state.vipPassActive,
     bonuses,
     buildSyncPayload,
@@ -2520,6 +2524,14 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const toggleBgm = useCallback(() => {
     setState((prev) => ({ ...prev, bgmEnabled: !(prev.bgmEnabled ?? true) }));
+  }, []);
+
+  const toggleScreenShake = useCallback(() => {
+    sound.playClick();
+    setState((prev) => ({
+      ...prev,
+      screenShakeEnabled: !(prev.screenShakeEnabled ?? true),
+    }));
   }, []);
 
   const claimGuideQuest = useCallback(() => {
@@ -4361,6 +4373,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       totalSummons: state.totalSummons,
       pickupPity: state.pickupPity || 0,
       seasonPassXp: state.seasonPass?.xp || 0,
+      screenShakeEnabled: state.screenShakeEnabled ?? true,
     });
   }, [
     state.stage,
@@ -4382,6 +4395,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     state.totalSummons,
     state.pickupPity,
     state.seasonPass?.xp,
+    state.screenShakeEnabled,
   ]);
 
   return (
@@ -4426,6 +4440,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         cycleGameSpeed,
         toggleSfx,
         toggleBgm,
+        toggleScreenShake,
         buyCashPackage,
         breakthroughHero,
         salvageOverflowShards,

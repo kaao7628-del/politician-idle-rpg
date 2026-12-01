@@ -61,6 +61,7 @@
 3. **Tailwind v3 가드**: 무효 투명도 수식어(`/98`, `/92`, `/88`, `/18` 등) 사용 금지 (`90`/`95` 또는 100% 단색만 사용 — `test:core`에서 자동 검사).
 4. **모바일 레이아웃**: `360×740` & `390×844` 기준 가로 오버플로우 0, `15px` 미만 텍스트에 `Black Han Sans` 금지(`Pretendard` 사용), UI 생이모지 0, 컴팩트 `SideRail` 좌/우 비충돌 유지.
 5. **오디오**: `src/utils/sound.ts` 마스터 컴프레서 + 6.8kHz 로우패스 + 우선순위 보이스 캡(`6 / 9 / 14`) 및 `suspended` 자동전투 SFX 무시 유지.
+6. **화면 흔들림 방지 (`v1.7.2`)**: `state.screenShakeEnabled` (`SettingsModal` › `화면 흔들림 방지`, 기본 흔들림 ON / `방지 ON` 시 `false`). `BattleScene.ts`의 모든 카메라 진동·섬광은 `shakeCamera`/`flashCamera` 헬퍼로 게이트되며 `GameApp.tsx`의 `data-no-shake="true"`로 가챠 문 흔들림·사이렌 점멸·섬광까지 일괄 차단.
 
 ---
 

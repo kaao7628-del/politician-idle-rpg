@@ -247,6 +247,20 @@ export class BattleScene extends Phaser.Scene {
     cam.centerOn(this.viewW / 2, this.viewH / 2);
   }
 
+  private get isScreenShakeEnabled(): boolean {
+    return this.syncState?.screenShakeEnabled !== false;
+  }
+
+  private shakeCamera(duration: number, intensity: number) {
+    if (!this.isScreenShakeEnabled) return;
+    this.cameras?.main?.shake(duration, intensity);
+  }
+
+  private flashCamera(duration: number, r: number, g: number, b: number) {
+    if (!this.isScreenShakeEnabled) return;
+    this.cameras?.main?.flash(duration, r, g, b);
+  }
+
   preload() {
     // Load lush painted 2.5D arena & 5-chapter biome backgrounds
     this.load.image('bg_yeouido', resolvePublicAsset('/assets/bg/bg_yeouido.webp'));
@@ -506,6 +520,11 @@ export class BattleScene extends Phaser.Scene {
         const prevStage = this.syncState?.stage;
         this.syncState = payload;
 
+        if (payload.screenShakeEnabled === false) {
+          this.cameras?.main?.shakeEffect?.reset();
+          this.cameras?.main?.flashEffect?.reset();
+        }
+
         if (!this.texturesReady) {
           if (isInitialSync || prevStage !== payload.stage) {
             this.layoutArenaBackground();
@@ -695,7 +714,7 @@ export class BattleScene extends Phaser.Scene {
 
     const enemies = this.getAliveUnits('ENEMY');
     sound.playHit(true);
-    this.cameras.main.shake(70, 0.004);
+    this.shakeCamera(70, 0.004);
 
     // Glowing Golden Gavel Slam Shockwave VFX!
     const ring = this.add.circle(x, y, 14, 0xfde047, 0.25);
@@ -753,8 +772,8 @@ export class BattleScene extends Phaser.Scene {
     this.feverPct = 0;
     this.feverActiveSec = 10 + (this.syncState?.feverBonusSec || 0);
     sound.playSummonFanfare(true, true);
-    this.cameras.main.shake(320, 0.012);
-    this.cameras.main.flash(260, 255, 224, 110);
+    this.shakeCamera(320, 0.012);
+    this.flashCamera(260, 255, 224, 110);
     this.showCenterBanner('FEVER! 여의도 광폭화 발동!', '#fde047');
 
     // Burst golden rings on all allies!
@@ -1358,7 +1377,7 @@ export class BattleScene extends Phaser.Scene {
       mode: 'IDLE_STAGE',
     });
     sound.playBossSiren();
-    this.cameras.main.shake(280, 0.011);
+    this.shakeCamera(280, 0.011);
 
     const bounds = this.getArenaBounds();
     const bossX = Math.min(bounds.maxX - 18, this.viewW * 0.72);
@@ -1540,7 +1559,7 @@ export class BattleScene extends Phaser.Scene {
     }
 
     sound.playBossSiren();
-    this.cameras.main.shake(220, 0.009);
+    this.shakeCamera(220, 0.009);
     this.emitHudNow();
   }
 
@@ -1786,7 +1805,7 @@ export class BattleScene extends Phaser.Scene {
       mode: 'WORLD_BOSS',
     });
     sound.playBossSiren();
-    this.cameras.main.shake(280, 0.011);
+    this.shakeCamera(280, 0.011);
     this.emitHudNow();
   }
 
@@ -1795,8 +1814,8 @@ export class BattleScene extends Phaser.Scene {
     if (allies.length === 0) return;
 
     sound.playSkill('HEAVY');
-    this.cameras.main.flash(160, 220, 38, 38);
-    this.cameras.main.shake(170, 0.008);
+    this.flashCamera(160, 220, 38, 38);
+    this.shakeCamera(170, 0.008);
     this.spawnStatusTag(boss, '단독 보도 미사일!', '#fb7185');
 
     allies.forEach((ally, idx) => {
@@ -1852,8 +1871,8 @@ export class BattleScene extends Phaser.Scene {
       boss.wbEnrageOverlay?.setVisible(true);
       this.restoreUnitTint(boss);
       sound.playBossSiren();
-      this.cameras.main.flash(220, 244, 63, 94);
-      this.cameras.main.shake(260, 0.011);
+      this.flashCamera(220, 244, 63, 94);
+      this.shakeCamera(260, 0.011);
       this.showCenterBanner('속보 폭주! 피해 +50% · 총공격!', '#fde047');
       this.spawnStatusTag(boss, '받는 피해 +50%!', '#fde047');
     }
@@ -2085,8 +2104,8 @@ export class BattleScene extends Phaser.Scene {
         warnRing.destroy();
         if (boss.dead || this.mode !== 'DUNGEON_RAID' || this.modeTransitioning) return;
         sound.playSkill('HEAVY');
-        this.cameras.main.shake(220, 0.01);
-        this.cameras.main.flash(150, 220, 38, 38);
+        this.shakeCamera(220, 0.01);
+        this.flashCamera(150, 220, 38, 38);
         const curAllies = this.getAliveUnits('ALLY');
         const mult = this.raidEnraged ? 1.85 : 1.45;
         curAllies.forEach((a) => {
@@ -2158,8 +2177,8 @@ export class BattleScene extends Phaser.Scene {
         boss.raidEnrageOverlay?.setVisible(true);
         this.restoreUnitTint(boss);
         sound.playBossSiren();
-        this.cameras.main.shake(260, 0.011);
-        this.cameras.main.flash(200, 244, 63, 94);
+        this.shakeCamera(260, 0.011);
+        this.flashCamera(200, 244, 63, 94);
         this.showCenterBanner('🔥 심판룡 광폭화! 탱커·힐러 생존 총력전!', '#fb7185');
         this.spawnStatusTag(boss, '국감 광폭화!', '#fb7185');
       }
@@ -2888,7 +2907,7 @@ export class BattleScene extends Phaser.Scene {
         skillName: activeSkillName,
         quote: dialogues.ultLine,
       });
-      this.cameras.main.shake(220, 0.009);
+      this.shakeCamera(220, 0.009);
     }
 
     const mult = skill.damageMultiplier * caster.skillDmgMult;
@@ -2896,8 +2915,8 @@ export class BattleScene extends Phaser.Scene {
     switch (skill.vfx) {
       case 'HANGUL_METEOR': {
         sound.playSkill('ROYAL');
-        this.cameras.main.shake(300, 0.012);
-        this.cameras.main.flash(180, 255, 236, 150);
+        this.shakeCamera(300, 0.012);
+        this.flashCamera(180, 255, 236, 150);
         this.spawnRingVfx(caster.container.x, caster.container.y, 0xfef08a);
         const jamo = ['훈', '민', '정', '음', 'ㄱ', 'ㄴ', 'ㄷ', 'ㅎ', 'ㅏ', 'ㅓ'];
         for (let i = 0; i < 9; i++) {
@@ -2938,8 +2957,8 @@ export class BattleScene extends Phaser.Scene {
 
       case 'OVERTIME_METEOR': {
         sound.playSkill('ROYAL');
-        this.cameras.main.shake(320, 0.013);
-        this.cameras.main.flash(180, 244, 63, 94);
+        this.shakeCamera(320, 0.013);
+        this.flashCamera(180, 244, 63, 94);
         const stamps = ['야근', '철야', '결재', '퇴근X', '집현전', '초과근무', '기각', '재작성'];
         for (let i = 0; i < 8; i++) {
           const tx = Phaser.Math.FloatBetween(this.viewW * 0.42, this.viewW * 0.9);
@@ -2990,7 +3009,7 @@ export class BattleScene extends Phaser.Scene {
       case 'DUAL_PISTOL_BOMB': {
         // 치하포 무신 '킬구' 전용 시그니처 VFX: 쌍권총 6연사 + 포물선 도시락 폭탄 대폭발!
         sound.playSkill('HEAVY');
-        this.cameras.main.shake(260, 0.011);
+        this.shakeCamera(260, 0.011);
         this.spawnRingVfx(caster.container.x, caster.container.y, 0xf43f5e);
         for (let i = 0; i < 6; i++) {
           const tgt = opponents[i % opponents.length];
@@ -3050,8 +3069,8 @@ export class BattleScene extends Phaser.Scene {
                   const blastX = !bombTarget.dead && bombTarget.container?.scene ? bombTarget.container.x : landX;
                   const blastY = !bombTarget.dead && bombTarget.container?.scene ? bombTarget.container.y : landY;
                   sound.playSkill('HEAVY');
-                  this.cameras.main.shake(260, 0.012);
-                  this.cameras.main.flash(140, 255, 224, 110);
+                  this.shakeCamera(260, 0.012);
+                  this.flashCamera(140, 255, 224, 110);
                   this.spawnRingVfx(blastX, blastY, 0xfde047);
                   this.spawnRingVfx(blastX, blastY, 0xf43f5e);
                   this.spawnBurstParticles(blastX, blastY, 0xf97316, 16);
@@ -3072,7 +3091,7 @@ export class BattleScene extends Phaser.Scene {
       case 'TURTLE_SHIP_VOLLEY': {
         // 충무공 이순신 전용 시그니처 VFX: 황금 학익진 12척 거북선 방벽 + 함포 6발 일제 포격!
         sound.playSkill('ROYAL');
-        this.cameras.main.shake(260, 0.01);
+        this.shakeCamera(260, 0.01);
         caster.stunSec = 0;
         caster.sleepSec = 0;
         caster.silenceSec = 0;
@@ -3145,7 +3164,7 @@ export class BattleScene extends Phaser.Scene {
 
       case 'BULLDOZER': {
         sound.playSkill('HEAVY');
-        this.cameras.main.shake(270, 0.011);
+        this.shakeCamera(270, 0.011);
         const arena = this.getArenaBounds();
         const yMid = arena.minY + (arena.maxY - arena.minY) * 0.55;
         const dozer = this.add.container(-60, yMid);
@@ -3196,7 +3215,7 @@ export class BattleScene extends Phaser.Scene {
 
       case 'GUITAR_WAVE': {
         sound.playSkill('WAVE');
-        this.cameras.main.shake(230, 0.01);
+        this.shakeCamera(230, 0.01);
         for (let i = 0; i < 3; i++) {
           const ring = this.add.circle(caster.container.x, caster.container.y, 20, 0xfacc15, 0.16);
           ring.setStrokeStyle(5, 0xfde047, 0.95);
@@ -3480,7 +3499,7 @@ export class BattleScene extends Phaser.Scene {
       case 'GAVEL_SMASH':
       default: {
         sound.playSkill('HEAVY');
-        this.cameras.main.shake(180, 0.008);
+        this.shakeCamera(180, 0.008);
         this.spawnRingVfx(primaryTarget.container.x, primaryTarget.container.y, 0xfbbf24);
         const isDispel = skill.effectType === 'AOE_DISPEL_DEF_BUFF';
         opponents.slice(0, 4).forEach((e) => {
@@ -3533,8 +3552,8 @@ export class BattleScene extends Phaser.Scene {
       target.stunSec = Math.max(target.stunSec, 4.5);
       target.shieldBrokenSec = 6.0;
       sound.playSummonFanfare(true, false);
-      this.cameras.main.shake(260, 0.011);
-      this.cameras.main.flash(180, 125, 211, 252);
+      this.shakeCamera(260, 0.011);
+      this.flashCamera(180, 125, 211, 252);
       this.spawnRingVfx(target.container.x, target.container.y, 0x38bdf8);
       this.spawnBurstParticles(target.container.x, target.container.y, 0x7dd3fc, 18);
       this.showCenterBanner('💥 여론조작 실드 파괴! 기절 & 피해 2배!', '#38bdf8');
@@ -3734,7 +3753,7 @@ export class BattleScene extends Phaser.Scene {
       }
       sound.playHit(isCrit);
       if (isCrit && (isSkill || Math.random() < 0.35)) {
-        this.cameras.main.shake(90, 0.005);
+        this.shakeCamera(90, 0.005);
       }
       if (isCrit && isSkill && target.isBoss) {
         this.hitstopMs = 50; // Crisp 50ms commercial impact hitstop!
@@ -3859,7 +3878,7 @@ export class BattleScene extends Phaser.Scene {
 
       if (u.isBoss) {
         this.hitstopMs = 55;
-        this.cameras.main.shake(300, 0.012);
+        this.shakeCamera(300, 0.012);
         this.spawnRingVfx(u.container.x, u.container.y, 0xfde047);
       }
 

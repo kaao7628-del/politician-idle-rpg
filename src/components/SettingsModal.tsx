@@ -38,6 +38,7 @@ import {
   LockIcon,
   ScrollIcon,
   ShareIcon,
+  ShieldIcon,
   SoundIcon,
   SparkleIcon,
 } from '../ui';
@@ -75,6 +76,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     toggleGlobalSatireMode,
     toggleSfx,
     toggleBgm,
+    toggleScreenShake,
     exportSaveCode,
     importSaveCode,
     saveNow,
@@ -439,6 +441,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="min-w-[74px]"
                 >
                   {state.sfxEnabled ? '켜짐' : '꺼짐'}
+                </Button>
+              </div>
+
+              <div className="p-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldIcon size={18} className="text-patina-300" />
+                  <div>
+                    <div className="text-label text-tx-hi">화면 흔들림 방지</div>
+                    <div className="text-cap text-tx-lo">
+                      {state.screenShakeEnabled === false
+                        ? '카메라 진동 · 섬광 비활성화됨 (눈 편한 모드)'
+                        : '전투 카메라 진동 · 섬광 · 소환문 흔들림 끄기'}
+                    </div>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant={state.screenShakeEnabled === false ? 'patina' : 'ink'}
+                  aria-pressed={state.screenShakeEnabled === false}
+                  aria-label="화면 흔들림 방지 토글"
+                  onClick={toggleScreenShake}
+                  hapticTap
+                  className="min-w-[74px]"
+                >
+                  {state.screenShakeEnabled === false ? '방지 ON' : '방지 OFF'}
                 </Button>
               </div>
 

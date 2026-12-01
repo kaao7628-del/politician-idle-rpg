@@ -575,6 +575,7 @@ export interface GameState {
   vipPassActive: boolean;  // 광고제거 · 3배속 영구 패스
   sfxEnabled: boolean;
   bgmEnabled: boolean;
+  screenShakeEnabled: boolean;
   ownedPackages: Record<string, number>;
   monthlyPassDaysLeft: number;
   summonLevel: number;     // 1 ~ 30

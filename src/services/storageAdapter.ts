@@ -242,6 +242,8 @@ export function migrateSave(raw: Partial<GameState>, def: GameState): GameState 
   s.cashWon = typeof raw.cashWon === 'number' ? raw.cashWon : 0;
   s.soulStones = typeof raw.soulStones === 'number' ? raw.soulStones : 0;
   s.bgmEnabled = typeof raw.bgmEnabled === 'boolean' ? raw.bgmEnabled : true;
+  s.screenShakeEnabled =
+    typeof raw.screenShakeEnabled === 'boolean' ? raw.screenShakeEnabled : true;
   s.ownedPackages = raw.ownedPackages ? { ...raw.ownedPackages } : {};
   if (s.vipPassActive && !s.ownedPackages.pkg_ad_remove_vip) {
     s.ownedPackages.pkg_ad_remove_vip = 1;

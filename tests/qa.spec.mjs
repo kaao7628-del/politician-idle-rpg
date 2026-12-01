@@ -406,6 +406,31 @@ async function runSuite() {
     record('10x Speed Infinite Tower Clear', `towerFloor ${beforeTower}->${afterTower}`);
     await dismissBlockingPopups(page);
 
+    // Touch Test 6: Settings -> Screen Shake Prevention ("화면 흔들림 방지") toggle + DOM attribute + state
+    const settingsBtn = page.locator('button[aria-label="메뉴 및 설정"]').first();
+    await settingsBtn.tap();
+    await page.waitForTimeout(300);
+    const shakeToggle = page.locator('button[aria-label="화면 흔들림 방지 토글"]').first();
+    await shakeToggle.scrollIntoViewIfNeeded();
+    assert(await shakeToggle.isVisible(), 'Screen Shake Prevention toggle not visible in Settings');
+    await shakeToggle.tap();
+    await page.waitForTimeout(200);
+    const afterShakeToggle = await page.evaluate(() => ({
+      screenShakeEnabled: window.__GAME_STATE__?.screenShakeEnabled,
+      noShakeAttr: document.querySelector('.game-root')?.getAttribute('data-no-shake'),
+    }));
+    assert(
+      afterShakeToggle.screenShakeEnabled === false,
+      `Expected screenShakeEnabled=false after toggle, got ${afterShakeToggle.screenShakeEnabled}`
+    );
+    assert(
+      afterShakeToggle.noShakeAttr === 'true',
+      `Expected .game-root[data-no-shake="true"], got ${afterShakeToggle.noShakeAttr}`
+    );
+    await checkLayoutIntegrity(page, 390, 844, 'Settings Screen Shake Prevention 390x844');
+    await dismissBlockingPopups(page);
+    record('Screen Shake Prevention Toggle', 'screenShakeEnabled true->false, data-no-shake="true"');
+
     assert(consoleErrors.length === 0, `Console errors (390x844): ${consoleErrors.join(' | ')}`);
     assert(pageErrors.length === 0, `Page errors (390x844): ${pageErrors.join(' | ')}`);
     await ctx.close();

@@ -44,6 +44,7 @@ export interface BattleSyncPayload {
   gameSpeed: 1 | 2 | 3;
   autoBoss: boolean;
   autoSkill: boolean;
+  screenShakeEnabled: boolean;
   vipPassActive: boolean;
   goldBonusPct: number;
   expBonusPct: number;

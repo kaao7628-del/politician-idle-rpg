@@ -454,7 +454,10 @@ const GameShell: React.FC = () => {
   }
 
   return (
-    <div className="game-root w-full h-[100dvh] flex justify-center">
+    <div
+      className="game-root w-full h-[100dvh] flex justify-center"
+      data-no-shake={state.screenShakeEnabled === false ? 'true' : undefined}
+    >
       {/* 9:16 Mobile Portrait Frame — ALL overlays/sheets render strictly inside here */}
       <div className="relative w-full max-w-[460px] h-full flex flex-col overflow-hidden border-x border-gold-700/45 bg-ink-950 shadow-[0_0_60px_rgba(0,0,0,0.92)]">
         {/* TOP: Seven-Knights-Idle Style Panoramic 60FPS Phaser 3 Battle Arena (75~82% open by default!) */}

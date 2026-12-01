@@ -508,3 +508,24 @@
 .animate-door-spark {
   animation: doorSparkRise 1.05s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
+
+/* =========================================================
+ * Screen Shake Prevention Mode (Settings -> 화면 흔들림 방지)
+ * Suppresses camera/door shaking and jarring strobe flashes
+ * while keeping doors, warning text, and hero reveals visible.
+ * ========================================================= */
+.game-root[data-no-shake='true'] .animate-door-shake {
+  animation: none !important;
+}
+
+.game-root[data-no-shake='true'] .animate-siren {
+  animation: none !important;
+  background-color: rgba(126, 29, 20, 0.34);
+  box-shadow: inset 0 0 48px rgba(192, 57, 43, 0.72);
+}
+
+.game-root[data-no-shake='true'] .animate-lightning,
+.game-root[data-no-shake='true'] .animate-cutscene-flash {
+  display: none !important;
+  animation: none !important;
+}

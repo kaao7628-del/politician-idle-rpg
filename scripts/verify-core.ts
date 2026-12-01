@@ -131,6 +131,7 @@ function makeDefaultState(): GameState {
     vipPassActive: false,
     sfxEnabled: true,
     bgmEnabled: true,
+    screenShakeEnabled: true,
     ownedPackages: {},
     monthlyPassDaysLeft: 0,
     summonLevel: 1,
@@ -1373,6 +1374,36 @@ test('v1.7 30-Day Monthly Season Pass & Friend-Room Weekly Co-op Raid', () => {
   assert.equal(coop.combinedWbDamage, 5_500_000);
   assert.equal(coop.mvpStageName, '민수');
   assert.equal(coop.claimableCount, 2, 'Combined St.57 & 5.5M WB should unlock Tiers 1 & 2');
+});
+
+test('v1.7.2 Screen Shake Prevention: BattleScene guarded helpers & save persistence', () => {
+  const battleSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/game/scenes/BattleScene.ts'),
+    'utf8'
+  );
+  // Every camera shake/flash call must go through shakeCamera() / flashCamera() helpers
+  const rawShakeCalls = battleSrc.match(/this\.cameras\.main\.shake\(/g) || [];
+  const rawFlashCalls = battleSrc.match(/this\.cameras\.main\.flash\(/g) || [];
+  assert.equal(rawShakeCalls.length, 0, 'BattleScene must route all shakes through shakeCamera()');
+  assert.equal(rawFlashCalls.length, 0, 'BattleScene must route all flashes through flashCamera()');
+  assert.ok(battleSrc.includes('private shakeCamera('), 'shakeCamera() helper missing');
+  assert.ok(battleSrc.includes('private flashCamera('), 'flashCamera() helper missing');
+  assert.ok(battleSrc.includes('this.cameras?.main?.shakeEffect?.reset()'), 'Mid-shake reset missing');
+
+  // Legacy save defaults to true; explicit false persists across migrateSave & save-code roundtrip
+  const def = makeDefaultState();
+  const legacyRaw: Partial<GameState> = { ...def };
+  delete legacyRaw.screenShakeEnabled;
+  assert.equal(migrateSave(legacyRaw, def).screenShakeEnabled, true);
+
+  const disabled: GameState = { ...makeDefaultState(), screenShakeEnabled: false };
+  assert.equal(migrateSave(disabled, def).screenShakeEnabled, false);
+  const code = encodeSaveCode(disabled);
+  const decoded = decodeSaveCode(code, def);
+  assert.equal(decoded.ok, true);
+  if (decoded.ok) {
+    assert.equal(decoded.state.screenShakeEnabled, false);
+  }
 });
 
 console.log(`\nResult: ${passed} passed, ${failed} failed`);

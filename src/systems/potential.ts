@@ -12,6 +12,7 @@ import {
   PotentialGrade,
   PotentialLine,
   PotentialStat,
+  Rarity,
 } from '../types/game';
 
 export { POTENTIAL_GRADE_RATES, POTENTIAL_VALUES };
@@ -27,11 +28,15 @@ export interface PotentialBonuses {
   finalDmgPct: number;
 }
 
-export function unlockedLineCount(stars: number): 0 | 1 | 2 | 3 {
-  if (stars >= 5) return 3;
-  if (stars >= 3) return 2;
-  if (stars >= 1) return 1;
-  return 0;
+/**
+ * Unlocked potential lines:
+ * - Base by star rank: ★1 -> 1 line, ★3 -> 2 lines, ★5 -> 3 lines
+ * - High-tier ★0 floor (v1.8.1): MYTHIC opens 1 line immediately at ★0, TRANSCENDENT opens 2 lines immediately at ★0!
+ */
+export function unlockedLineCount(stars: number, rarity?: Rarity): 0 | 1 | 2 | 3 {
+  const byStar = stars >= 5 ? 3 : stars >= 3 ? 2 : stars >= 1 ? 1 : 0;
+  const byRarity = rarity === 'TRANSCENDENT' ? 2 : rarity === 'MYTHIC' ? 1 : 0;
+  return Math.max(byStar, byRarity) as 0 | 1 | 2 | 3;
 }
 
 export function createEmptyPotential(): HeroPotential {
@@ -67,9 +72,10 @@ export function countLockedLines(lines: HeroPotential['lines']): number {
 export function canLockLine(
   lines: HeroPotential['lines'],
   lineIdx: 0 | 1 | 2,
-  stars: number
+  stars: number,
+  rarity?: Rarity
 ): boolean {
-  const unlocked = unlockedLineCount(stars);
+  const unlocked = unlockedLineCount(stars, rarity);
   if (lineIdx >= unlocked) return false;
   const line = lines[lineIdx];
   if (!line) return false;
@@ -119,7 +125,8 @@ export function rollPotential(
   cur: HeroPotential | undefined,
   stars: number,
   pity: number,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  rarity?: Rarity
 ): {
   pending: Array<PotentialLine | null>;
   nextPity: number;
@@ -127,7 +134,7 @@ export function rollPotential(
   hitSOrAbove: boolean;
   pityTriggered: boolean;
 } {
-  const unlocked = unlockedLineCount(stars);
+  const unlocked = unlockedLineCount(stars, rarity);
   const base = normalizePotential(cur).lines;
   const pityTriggered = pity >= POTENTIAL_PITY_MAX;
   let pityConsumed = false;

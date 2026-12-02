@@ -1958,21 +1958,25 @@ export class BattleScene extends Phaser.Scene {
 
     const speed = qaActive ? QA_SPEED_MULTIPLIER : this.syncState.gameSpeed || 1;
     const feverTimeBoost = this.feverActiveSec > 0 ? 1.35 : 1.0;
-    const maxStepDt = qaActive ? 0.095 : 0.05;
-    const subSteps = qaActive ? 4 : 1;
-    const dt = Math.min(maxStepDt, ((deltaMs / 1000) * speed * feverTimeBoost) / subSteps);
+    const clampedFrameSec = Math.min(0.05, deltaMs / 1000);
+    // Split 2x/3x into substeps so 30FPS mobile never loses DPS to a single-step clamp
+    const subSteps = qaActive ? 4 : Math.max(1, Math.ceil(speed));
+    const simDtPerStep = (clampedFrameSec * speed) / subSteps;
+    const dt = simDtPerStep * feverTimeBoost;
+    // Speed-synced non-fever simulation delta for timers, boss patterns & fever duration (fixes 3x timer exploit!)
+    const simDt = simDtPerStep * subSteps;
     const rawDt = Math.min(0.05, (deltaMs / 1000) * (qaActive ? 4 : 1));
 
     if (this.tapStrikeCooldown > 0) this.tapStrikeCooldown -= rawDt;
     if (this.cutInCooldown > 0) this.cutInCooldown -= rawDt;
 
-    // Combo decay & Fever countdown
+    // Combo decay & Fever countdown (speed-synced so 3x speed doesn't grant 3x fever attacks)
     if (this.comboDecaySec > 0) {
-      this.comboDecaySec -= rawDt;
+      this.comboDecaySec -= simDt;
       if (this.comboDecaySec <= 0) this.comboCount = 0;
     }
     if (this.feverActiveSec > 0) {
-      this.feverActiveSec = Math.max(0, this.feverActiveSec - rawDt);
+      this.feverActiveSec = Math.max(0, this.feverActiveSec - simDt);
       // Sparkling golden embers during Fever!
       if (Math.random() < 0.35) {
         this.spawnBurstParticles(
@@ -2050,7 +2054,7 @@ export class BattleScene extends Phaser.Scene {
       }
     }
 
-    this.handleModeLifecycle(dt, rawDt);
+    this.handleModeLifecycle(dt, simDt);
 
     // Batch flush rewards to React store
     this.rewardFlushAcc += rawDt;
@@ -2240,6 +2244,14 @@ export class BattleScene extends Phaser.Scene {
           this.ensureIdleWaveEnemies();
         } else if (this.mode === 'WORLD_BOSS') {
           this.finishWorldBossMode();
+        } else if (this.mode === 'PVP_ARENA') {
+          const allyRatio =
+            allies.reduce((s, u) => s + Math.max(0, u.hp), 0) /
+            Math.max(1, allies.reduce((s, u) => s + Math.max(1, u.maxHp), 0));
+          const enemyRatio =
+            enemies.reduce((s, u) => s + Math.max(0, u.hp), 0) /
+            Math.max(1, enemies.reduce((s, u) => s + Math.max(1, u.maxHp), 0));
+          this.finishSpecialMode(allyRatio >= enemyRatio);
         } else {
           this.finishSpecialMode(false);
         }
@@ -2576,7 +2588,7 @@ export class BattleScene extends Phaser.Scene {
       const effectiveAspd = u.attackSpeed * (u.aspdBuffSec > 0 ? 1.55 : 1) * feverAspd;
       u.attackTimer -= dt * effectiveAspd;
       if (u.attackTimer <= 0) {
-        u.attackTimer = 1.0;
+        u.attackTimer = Math.max(0.05, u.attackTimer + 1.0);
         this.performBasicAttack(u, target);
       }
     }

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { CHARACTER_MAP } from '../../data/characters';
 import {
   DICE_DAILY_BUY_LIMIT,
   DICE_DIA_PRICE,
@@ -166,7 +167,8 @@ export const PotentialPanel: React.FC<{ heroId: string }> = ({ heroId }) => {
     );
   }
 
-  const unlockedCount = unlockedLineCount(owned.stars);
+  const heroRarity = CHARACTER_MAP[heroId]?.rarity;
+  const unlockedCount = unlockedLineCount(owned.stars, heroRarity);
   const lockedCount = countLockedLines(pot.lines);
   const cost = rerollCost(pot.lines);
   const hasPending = Boolean(pot.pending);
@@ -517,7 +519,7 @@ export const PotentialPanel: React.FC<{ heroId: string }> = ({ heroId }) => {
               );
             }
 
-            const lockAllowed = canLockLine(pot.lines, idx, owned.stars);
+            const lockAllowed = canLockLine(pot.lines, idx, owned.stars, heroRarity);
             const gradeColor = POTENTIAL_GRADE_META[line.grade].color;
             const isSss = line.grade === 'SSS';
 
@@ -578,23 +580,24 @@ export const PotentialPanel: React.FC<{ heroId: string }> = ({ heroId }) => {
         </div>
       )}
 
+      {/* Grade Probability Toggle Row (always accessible even while comparing pending rolls) */}
+      <div className="flex items-center justify-between text-badge text-tx-lo px-0.5 pt-0.5">
+        <span>
+          잠금 <span className="num text-gold-300">{lockedCount}</span>줄 · 소모 주사위{' '}
+          <span className="num text-gold-200">{cost}</span>개
+        </span>
+        <button
+          type="button"
+          onClick={() => setShowRates((v) => !v)}
+          className="min-h-[44px] -my-3 px-2 text-badge text-tx-md underline underline-offset-2"
+        >
+          {showRates ? '확률 닫기' : '등급 확률'}
+        </button>
+      </div>
+
       {/* Primary Reroll Button */}
       {!hasPending && (
-        <div className="space-y-1.5 pt-0.5">
-          <div className="flex items-center justify-between text-badge text-tx-lo px-0.5">
-            <span>
-              잠금 <span className="num text-gold-300">{lockedCount}</span>줄 · 소모 주사위{' '}
-              <span className="num text-gold-200">{cost}</span>개
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowRates((v) => !v)}
-              className="min-h-[44px] -my-3 px-2 text-badge text-tx-md underline underline-offset-2"
-            >
-              {showRates ? '확률 닫기' : '등급 확률'}
-            </button>
-          </div>
-
+        <div className="space-y-1.5">
           <Button
             variant="gold"
             size="lg"

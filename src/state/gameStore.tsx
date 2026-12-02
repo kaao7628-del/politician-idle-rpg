@@ -1944,6 +1944,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const result = buildSmartBestDeck({
       ownedHeroes: cur.ownedHeroes,
       heroPotentials: cur.heroPotentials,
+      gearInventory: cur.gearInventory,
       dispatchedIds: dispatched,
       satireMode: cur.satireMode,
       heroVariants: cur.heroVariants,
@@ -2299,7 +2300,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      sound.playSummonFanfare(true, Boolean(pkg.guaranteedRarity) || pkg.priceWon >= 50000);
+      const hitJackpot = Boolean(
+        pkg.luckyJackpotChance && Math.random() < pkg.luckyJackpotChance
+      );
+      const rewardMult = hitJackpot ? 1.5 : 1;
+
+      sound.playSummonFanfare(true, Boolean(pkg.guaranteedRarity) || hitJackpot || pkg.priceWon >= 50000);
       vibrate([25, 35, 55]);
 
       setState((prev) => {
@@ -2319,20 +2325,34 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (pkg.limitType === 'DAILY' && pkg.maxPurchases && prevDaily >= pkg.maxPurchases) {
           return prev;
         }
+        const scaledIngredients = pkg.grantIngredients
+          ? Object.fromEntries(
+              Object.entries(pkg.grantIngredients).map(([k, v]) => [
+                k,
+                Math.max(1, Math.round((v || 0) * rewardMult)),
+              ])
+            )
+          : undefined;
         const bundle: RewardBundle = {
-          ...(pkg.grantDia ? { dia: pkg.grantDia } : {}),
-          ...(pkg.grantDice ? { dice: pkg.grantDice } : {}),
-          ...(pkg.grantPartyPoints ? { partyPoints: pkg.grantPartyPoints } : {}),
-          ...(pkg.grantIngredients ? { ingredients: pkg.grantIngredients } : {}),
+          ...(pkg.grantDia ? { dia: Math.round(pkg.grantDia * rewardMult) } : {}),
+          ...(pkg.grantDice ? { dice: Math.round(pkg.grantDice * rewardMult) } : {}),
+          ...(pkg.grantPartyPoints
+            ? { partyPoints: Math.round(pkg.grantPartyPoints * rewardMult) }
+            : {}),
+          ...(scaledIngredients ? { ingredients: scaledIngredients } : {}),
           ...(pickedHeroId ? { heroCopies: [{ heroId: pickedHeroId, n: 1 }] } : {}),
         };
         const { nextState } = applyRewardBundle(prev, bundle);
+        const soulBonus = pkg.grantSoulStones
+          ? Math.round(pkg.grantSoulStones * rewardMult)
+          : 0;
         const isAdRemove = pkgId === 'pkg_ad_remove_vip';
         const isMonthly = pkgId === 'pkg_monthly_pass';
 
         return {
           ...nextState,
           cashWon: (nextState.cashWon || 0) - pkg.priceWon,
+          soulStones: (nextState.soulStones || 0) + soulBonus,
           vipPassActive: isAdRemove ? true : nextState.vipPassActive,
           gameSpeed: isAdRemove ? 3 : nextState.gameSpeed,
           monthlyPassDaysLeft: isMonthly
@@ -2352,7 +2372,11 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       });
 
-      showToast(`🎉 [${pkg.name}] 구매 완료!`);
+      showToast(
+        hitJackpot
+          ? `🎰 국고 대박 ×1.5배! [${pkg.name}] 초대박 당첨!`
+          : `🎉 [${pkg.name}] 구매 완료!`
+      );
       return guaranteedPull ? [guaranteedPull] : null;
     },
     [showToast]
@@ -3626,8 +3650,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { ok: false, error: `스테이지 ${POTENTIAL_UNLOCK_STAGE} 돌파 시 해금됩니다.` };
       }
       const hero = cur.ownedHeroes[heroId];
+      const heroRarity = CHARACTER_MAP[heroId]?.rarity;
       if (!hero) return { ok: false, error: '미보유 영웅입니다.' };
-      if (unlockedLineCount(hero.stars) === 0) {
+      if (unlockedLineCount(hero.stars, heroRarity) === 0) {
         return { ok: false, error: '★1 승급 후 잠재력을 열 수 있습니다.' };
       }
       const curPot = normalizePotential(hero.potential ?? cur.heroPotentials[heroId]);
@@ -3641,7 +3666,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { ok: false, error: '주사위 부족' };
       }
 
-      const rolled = rollPotential(curPot, hero.stars, cur.dicePity);
+      const rolled = rollPotential(curPot, hero.stars, cur.dicePity, Math.random, heroRarity);
       const nextPot: HeroPotential = {
         lines: curPot.lines,
         pending: rolled.pending,
@@ -3724,13 +3749,14 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (heroId: string, lineIdx: 0 | 1 | 2): boolean => {
       const cur = stateRef.current;
       const hero = cur.ownedHeroes[heroId];
+      const heroRarity = CHARACTER_MAP[heroId]?.rarity;
       if (!hero) return false;
       const curPot = normalizePotential(hero.potential ?? cur.heroPotentials[heroId]);
       if (curPot.pending) {
         showToast('결과 선택을 먼저 완료하세요.');
         return false;
       }
-      if (!canLockLine(curPot.lines, lineIdx, hero.stars)) {
+      if (!canLockLine(curPot.lines, lineIdx, hero.stars, heroRarity)) {
         vibrate([12, 30, 12]);
         showToast('최소 1줄은 잠금 해제 상태여야 합니다.');
         return false;
@@ -3741,7 +3767,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const h = prev.ownedHeroes[heroId];
         if (!h) return prev;
         const p = normalizePotential(h.potential ?? prev.heroPotentials[heroId]);
-        if (p.pending || !canLockLine(p.lines, lineIdx, h.stars)) return prev;
+        if (p.pending || !canLockLine(p.lines, lineIdx, h.stars, heroRarity)) return prev;
         const nextLines = p.lines.map((line, i) =>
           i === lineIdx && line ? { ...line, locked: !line.locked } : line
         );
@@ -3809,12 +3835,23 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setState((prev) => {
       if (!canLevelTrait(prev, nodeId).ok) return prev;
+      const grantTicketNow = nodeId === 'fund_cap';
       return {
         ...prev,
         traits: {
           ...prev.traits,
           [nodeId]: (prev.traits[nodeId] || 0) + 1,
         },
+        ...(grantTicketNow
+          ? {
+              dungeonTickets: {
+                ...prev.dungeonTickets,
+                gold: (prev.dungeonTickets.gold || 0) + 1,
+                exp: (prev.dungeonTickets.exp || 0) + 1,
+                raid: (prev.dungeonTickets.raid || 0) + 1,
+              },
+            }
+          : {}),
       };
     });
     sound.playUpgrade();

@@ -292,7 +292,8 @@ export const DeckTab: React.FC = () => {
       return;
     }
     if (selectedSlotHeroId === heroId) {
-      removeHeroWithUndo(heroId);
+      // Re-tapping the selected hero cancels selection cleanly (use the explicit '해제' button to unequip)
+      setSelectedSlotHeroId(null);
       return;
     }
     const prevName = CHARACTER_MAP[selectedSlotHeroId]

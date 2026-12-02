@@ -8,6 +8,9 @@ import {
   CASH_PACKAGE_MAP,
   checkPackageUnlock,
   DAILY_CASH_STIPEND_WON,
+  getSalvageableShardCount,
+  MIN_SALVAGE_STARS,
+  SHARD_SHOP_ITEMS,
 } from '../src/data/cashPackages';
 import { DUAL_FORM_COMBAT, resolveHeroCombatForm } from '../src/data/dualFormCombat';
 import {
@@ -60,6 +63,8 @@ import {
   rollGearItem,
 } from '../src/systems/gear';
 import { buildAttendanceReward, getAttendancePreviewBundle } from '../src/systems/missions';
+import { canLockLine, unlockedLineCount } from '../src/systems/potential';
+import { computeBuildingPendingHarvest, makeDefaultTownState } from '../src/systems/town';
 import {
   buildPvPRivalSquad,
   computeHeroCombatPower,
@@ -334,7 +339,7 @@ test('P1: Upgrade/LevelUp cost overflow & number formatting edge cases', () => {
 // ---------------------------------------------------------------------------
 test('P2: Daily cash stipend restored to ₩150,000 & progression locks enforced', () => {
   assert.equal(DAILY_CASH_STIPEND_WON, 150_000);
-  assert.equal(CASH_PACKAGES.length, 8);
+  assert.equal(CASH_PACKAGES.length, 10);
 
   // Day-1 progression: summonLevel 1, maxStage 1
   const day1 = { summonLevel: 1, maxStage: 1 };
@@ -368,21 +373,21 @@ test('P2: Summon level thresholds & probability sums match 100%', () => {
     assert.ok(Math.abs(sum - 100) < 0.02, `Tier Lv.${tier.level} rates sum to ${sum}`);
   }
 
-  assert.equal(getRequiredPullsForLevel(5), 360);
-  assert.equal(getRequiredPullsForLevel(8), 1400);
-  assert.equal(getRequiredPullsForLevel(12), 5000);
-  assert.equal(getRequiredPullsForLevel(30), 147000);
+  assert.equal(getRequiredPullsForLevel(5), 200);
+  assert.equal(getRequiredPullsForLevel(8), 600);
+  assert.equal(getRequiredPullsForLevel(12), 1200);
+  assert.equal(getRequiredPullsForLevel(30), 25000);
 
   assert.equal(calculateSummonLevel(0).level, 1);
   assert.equal(calculateSummonLevel(-10).level, 1);
-  assert.equal(calculateSummonLevel(359).level, 4);
-  assert.equal(calculateSummonLevel(360).level, 5);
-  assert.equal(calculateSummonLevel(1399).level, 7);
-  assert.equal(calculateSummonLevel(1400).level, 8);
-  assert.equal(calculateSummonLevel(4999).level, 11);
-  assert.equal(calculateSummonLevel(5000).level, 12);
-  assert.equal(calculateSummonLevel(146999).level, 29);
-  assert.equal(calculateSummonLevel(147000).level, 30);
+  assert.equal(calculateSummonLevel(199).level, 4);
+  assert.equal(calculateSummonLevel(200).level, 5);
+  assert.equal(calculateSummonLevel(599).level, 7);
+  assert.equal(calculateSummonLevel(600).level, 8);
+  assert.equal(calculateSummonLevel(1199).level, 11);
+  assert.equal(calculateSummonLevel(1200).level, 12);
+  assert.equal(calculateSummonLevel(24999).level, 29);
+  assert.equal(calculateSummonLevel(25000).level, 30);
   assert.equal(calculateSummonLevel(9999999).level, 30);
 
   // Rarity unlock verification
@@ -1503,6 +1508,90 @@ test('v1.8.0 Roster(117), Mythic/Transcendent Passives(26), Resonance & Auto-Dec
       assert.ok(fs.existsSync(baseFile), `Missing hero asset: ${baseFile}`);
     }
   }
+});
+
+test('v1.8.1 Opus Audit Fixes: Speed-synced timers, Gear autoDeck, Ranged priority, ★10 salvage & ★0 Mythic potential', () => {
+  // 1. BattleScene speed-synced simDt, subSteps, attack overflow carryover & PvP HP-ratio timeout
+  const battleSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/game/scenes/BattleScene.ts'),
+    'utf8'
+  );
+  assert.ok(battleSrc.includes('const subSteps = qaActive ? 4 : Math.max(1, Math.ceil(speed))'));
+  assert.ok(battleSrc.includes('this.handleModeLifecycle(dt, simDt);'));
+  assert.ok(battleSrc.includes('this.feverActiveSec = Math.max(0, this.feverActiveSec - simDt);'));
+  assert.ok(battleSrc.includes('u.attackTimer = Math.max(0.05, u.attackTimer + 1.0);'));
+  assert.ok(battleSrc.includes('this.finishSpecialMode(allyRatio >= enemyRatio);'));
+
+  // 2. autoDeck reflects equipped +12 Mythic gear on a hero vs identical unequipped peers
+  const legends = CHARACTERS.filter((c) => c.rarity === 'LEGEND').slice(0, 12);
+  const eqOwned: Record<string, OwnedHero> = {};
+  for (const c of legends) {
+    eqOwned[c.id] = { id: c.id, level: 30, stars: 2, copies: 0 };
+  }
+  const targetLegend = legends[legends.length - 1];
+  const maxedGear: GearItem[] = (['HEAD', 'WEAPON', 'OUTFIT', 'ACCESSORY'] as const).map(
+    (slot, i) => ({
+      uid: `g_test_${i}`,
+      setId: 'golden_gavel',
+      slot,
+      rarity: 'MYTHIC',
+      level: 12,
+      mainStat: slot === 'WEAPON' ? 'ATK_PCT' : slot === 'OUTFIT' ? 'HP_PCT' : 'CRIT_DMG',
+      mainVal: 18,
+      subStat: 'ATK_PCT',
+      subVal: 12,
+      equippedBy: targetLegend.id,
+    })
+  );
+  const smartWithGear = buildSmartBestDeck({
+    ownedHeroes: eqOwned,
+    gearInventory: maxedGear,
+    dispatchedIds: new Set(),
+    satireMode: 'ANTI',
+    heroVariants: {},
+  });
+  assert.ok(
+    smartWithGear.deck.includes(targetLegend.id),
+    `+12 4-set geared Legend ${targetLegend.id} must be picked by gear-aware autoDeck!`
+  );
+
+  // 3. RANGED carries claim Back row (col 0) ahead of SUPPORT in buildOptimalFormation
+  const rangedSupports = ['yi_ss', 'sejong', 'trump', 'elon_musk', 'yong_hi', 'moon_sh', 'shuka_world'];
+  const optForm = buildOptimalFormation(rangedSupports, (id) => CHARACTER_MAP[id]?.role || 'MELEE');
+  assert.equal(optForm.sejong.col, 0, 'RANGED carry sejong must claim Back row (col 0) ahead of Supports');
+  assert.equal(optForm.trump.col, 0, 'RANGED carry trump must claim Back row (col 0) ahead of Supports');
+  assert.equal(optForm.elon_musk.col, 0, 'RANGED carry elon_musk must claim Back row (col 0) ahead of Supports');
+
+  // 4. ★10 SoulStone salvage unlocked (no 2,025-copy deadlock) & Shard Shop roster counts synced
+  assert.equal(MIN_SALVAGE_STARS, 10);
+  assert.equal(getSalvageableShardCount(9, 0, 50), 0);
+  assert.equal(getSalvageableShardCount(10, 0, 12), 12);
+  assert.ok(SHARD_SHOP_ITEMS[0].desc.includes('초월 5인방') && SHARD_SHOP_ITEMS[0].desc.includes('신창섭'));
+  assert.ok(SHARD_SHOP_ITEMS[1].desc.includes('신화 21인'));
+  assert.ok(SHARD_SHOP_ITEMS[2].desc.includes('전설 26인'));
+  assert.ok(CASH_PACKAGE_MAP.pkg_daily_lucky_treasury && CASH_PACKAGE_MAP.pkg_daily_growth_supply);
+
+  // 5. ★0 Mythic opens 1 potential line, ★0 Transcendent opens 2 potential lines
+  assert.equal(unlockedLineCount(0, 'EPIC'), 0);
+  assert.equal(unlockedLineCount(0, 'LEGEND'), 0);
+  assert.equal(unlockedLineCount(0, 'MYTHIC'), 1);
+  assert.equal(unlockedLineCount(0, 'TRANSCENDENT'), 2);
+  assert.equal(
+    canLockLine([{ stat: 'ATK_PCT', grade: 'S', value: 12, locked: false }, null, null], 0, 0, 'TRANSCENDENT'),
+    true
+  );
+
+  // 6. Town red_carpet (+25% speed) actually speeds up ready threshold & fillRatio
+  const now = Date.now();
+  const town = makeDefaultTownState(now);
+  town.buildings.pocha.lastHarvestAt = now - 0.85 * 60000; // 0.85 min (< 1.0 min base, >= 1.0 min with 1.25x red_carpet!)
+  const beforeCarpet = computeBuildingPendingHarvest(town, 'pocha', 5, {}, now);
+  town.ownedDecos.push('red_carpet');
+  town.placedDecos.push('red_carpet');
+  const afterCarpet = computeBuildingPendingHarvest(town, 'pocha', 5, {}, now);
+  assert.equal(beforeCarpet.ready, false);
+  assert.equal(afterCarpet.ready, true, 'red_carpet (+25% speed) must make 0.85min building harvestable!');
+  assert.ok(afterCarpet.fillRatio > beforeCarpet.fillRatio, 'red_carpet must increase fillRatio');
 });
 
 console.log(`\nResult: ${passed} passed, ${failed} failed`);

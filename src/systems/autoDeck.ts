@@ -9,11 +9,14 @@ import {
 } from '../data/synergies';
 import {
   CharacterDef,
+  GearItem,
   HeroPotential,
   HeroVariant,
   OwnedHero,
   Role,
 } from '../types/game';
+import { getFormationColumnBonus } from './formation';
+import { computeHeroGearBonuses } from './gear';
 import { computePotentialBonuses } from './potential';
 import {
   computeResonanceLevel,
@@ -47,6 +50,7 @@ interface CandidateEntry {
 export function buildSmartBestDeck(params: {
   ownedHeroes: Record<string, OwnedHero>;
   heroPotentials?: Record<string, HeroPotential>;
+  gearInventory?: GearItem[];
   dispatchedIds: Set<string>;
   satireMode: HeroVariant;
   heroVariants: Record<string, HeroVariant>;
@@ -68,6 +72,10 @@ export function buildSmartBestDeck(params: {
     const form = resolveHeroCombatForm(def, variant);
     const pot = oh.potential ?? params.heroPotentials?.[oh.id];
     const P = computePotentialBonuses(pot);
+    const G = computeHeroGearBonuses(oh.id, params.gearInventory);
+    // Expected optimal column bonus (Front=2 for Tank, Mid=1 for Melee, Back=0 for Ranged/Support)
+    const expCol = form.role === 'TANK' ? 2 : form.role === 'MELEE' ? 1 : 0;
+    const F = getFormationColumnBonus(expCol);
 
     const effLevel = getEffectiveHeroLevel(oh.level, resonanceLevel);
     const levelMult = getHeroLevelMultiplier(effLevel);
@@ -75,20 +83,38 @@ export function buildSmartBestDeck(params: {
       getHeroStarMultiplier(oh.stars) * (1 + (oh.breakthrough || 0) * 0.3);
     const rarityMult = RARITY_COMBAT_MULT[def.rarity];
 
-    const effAtk = form.baseAtk * rarityMult * levelMult * starMult * (1 + P.atkPct / 100);
-    const effHp = form.baseHp * rarityMult * levelMult * starMult * (1 + P.hpPct / 100);
-    const effDef = form.baseDef * rarityMult * levelMult * starMult;
+    const effAtk =
+      form.baseAtk *
+      rarityMult *
+      levelMult *
+      starMult *
+      (1 + (P.atkPct + G.atkPct + F.atkPct) / 100);
+    const effHp =
+      form.baseHp *
+      rarityMult *
+      levelMult *
+      starMult *
+      (1 + (P.hpPct + G.hpPct + F.hpPct) / 100);
+    const effDef =
+      form.baseDef *
+      rarityMult *
+      levelMult *
+      starMult *
+      (1 + (G.defPct + F.defPct) / 100);
     const skillFactor =
       1 + (form.skill.damageMultiplier / Math.max(4, form.skill.cooldownSec)) * 1.15;
-    const potMult =
-      (1 + P.finalDmgPct / 100) *
-      (1 + P.skillDmgPct / 220) *
-      (1 + P.aspdPct / 140) *
-      (1 + P.cdrPct / 160);
+    const gearAndPotMult =
+      (1 + (P.finalDmgPct + G.finalDmgPct) / 100) *
+      (1 + (P.skillDmgPct + G.skillDmgPct + F.skillDmgPct) / 220) *
+      (1 + (P.aspdPct + G.aspdPct) / 140) *
+      (1 + (P.cdrPct + G.cdrPct) / 160) *
+      (1 + (P.critRatePct + G.critRatePct + F.critRatePct) / 180) *
+      (1 + (P.critDmgPct + G.critDmgPct) / 360) *
+      (1 + (G.dmgReducePct + F.dmgReducePct) / 240);
 
     const rawPower =
       (effAtk * form.attackSpeed * skillFactor * 4.0 + effHp * 0.34 + effDef * 2.5) *
-      potMult;
+      gearAndPotMult;
 
     allCandidates.push({
       id: oh.id,

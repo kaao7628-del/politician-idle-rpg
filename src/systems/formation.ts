@@ -133,8 +133,8 @@ export function buildOptimalFormation(
 ): Record<string, FormationCoord> {
   const result: Record<string, FormationCoord> = {};
   const occupied = new Set<string>();
-  // Frontliners claim Front first (TANK -> MELEE), then SUPPORT claims Back, then RANGED fills Back -> Mid
-  const priority: Record<Role, number> = { TANK: 0, MELEE: 1, SUPPORT: 2, RANGED: 3 };
+  // Frontliners claim Front first (TANK), RANGED carries claim Back+Mid before SUPPORT, MELEE fills Front->Mid
+  const priority: Record<Role, number> = { TANK: 0, RANGED: 1, MELEE: 2, SUPPORT: 3 };
   const sorted = [...deck].sort((a, b) => priority[getRole(a)] - priority[getRole(b)]);
 
   for (const heroId of sorted) {

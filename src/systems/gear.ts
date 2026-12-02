@@ -17,7 +17,7 @@ import {
 } from '../types/game';
 
 export const MAX_GEAR_LEVEL = 12;
-export const MAX_GEAR_INVENTORY = 120;
+export const MAX_GEAR_INVENTORY = 300;
 export const GEAR_CRAFT_SINGLE_DIA = 300;
 export const GEAR_CRAFT_FIVE_DIA = 1200;
 

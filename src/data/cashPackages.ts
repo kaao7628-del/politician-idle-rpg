@@ -38,7 +38,10 @@ export interface CashPackageDef {
   grantDia?: number;
   grantDice?: number;
   grantPartyPoints?: number;
+  grantSoulStones?: number;
   grantIngredients?: Partial<Record<IngredientId, number>>;
+  /** Optional probability (0..1) of triggering a 1.5x jackpot bonus on purchase */
+  luckyJackpotChance?: number;
   guaranteedRarity?: 'LEGEND' | 'MYTHIC' | 'TRANSCENDENT';
   /** Permanent passive description lines */
   perks: string[];
@@ -153,7 +156,7 @@ export const CASH_PACKAGES: CashPackageDef[] = [
   {
     id: 'pkg_mythic_starter',
     name: '신화 공천 스타터 패키지',
-    subtitle: '소환 Lv.8 & 스테이지 15 해금 · 신화 16인 확정 영입',
+    subtitle: '소환 Lv.8 & 스테이지 15 해금 · 신화 21인 확정 영입',
     badgeText: '계정 3회',
     tone: 'gold',
     priceWon: 180_000,
@@ -165,7 +168,7 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     grantIngredients: { hanwoo: 2 },
     guaranteedRarity: 'MYTHIC',
     perks: [
-      '신화 등급 정치인 1명 즉시 확정 영입 (소환 Lv.8 천장 준수)',
+      '신화 등급 영웅 21인 중 1명 즉시 확정 영입 (소환 Lv.8 천장 준수)',
       '특활비 +5,000 · 여론조사 주사위 +10',
       '특등급 한우 회식 재료 +2개',
     ],
@@ -173,7 +176,7 @@ export const CASH_PACKAGES: CashPackageDef[] = [
   {
     id: 'pkg_transcendent_emperor',
     name: '여의도 초월 황제 트럭 패키지',
-    subtitle: '6일 후원금 적금 목표! 소환 Lv.12 & 스테이지 35 해금 · 초월 4인방 확정',
+    subtitle: '6일 후원금 적금 목표! 소환 Lv.12 & 스테이지 35 해금 · 초월 5인방 확정',
     badgeText: '일일 1회',
     tone: 'danger',
     priceWon: 900_000,
@@ -186,9 +189,48 @@ export const CASH_PACKAGES: CashPackageDef[] = [
     grantIngredients: { hanwoo: 3 },
     guaranteedRarity: 'TRANSCENDENT',
     perks: [
-      '초월 등급(세종·박정희·노무현·이순신) 1명 확정 강림!',
+      '초월 5인방(세종·박정희·노무현·이순신·신창섭) 중 1명 확정 강림!',
       '특활비 +12,000 · 여론조사 주사위 +20',
       '당헌 포인트 +3 · 특등급 한우 +3개',
+    ],
+  },
+  {
+    id: 'pkg_daily_lucky_treasury',
+    name: '일일 국고 탕진 럭키박스',
+    subtitle: '매일 일당으로 즐기는 공천 인장·주사위 보급 (25% 확률 대박 ×1.5배!)',
+    badgeText: '일일 1회 · 럭키',
+    tone: 'patina',
+    priceWon: 100_000,
+    limitType: 'DAILY',
+    maxPurchases: 1,
+    grantDia: 3_200,
+    grantDice: 8,
+    grantSoulStones: 25,
+    grantIngredients: { hanwoo: 1 },
+    luckyJackpotChance: 0.25,
+    perks: [
+      '특활비 +3,200 · 여론조사 주사위 +8 · 공천 인장 +25 · 한우 +1',
+      '구매 시 25% 확률로 「국고 대박」 발동 → 모든 지급량 ×1.5배!',
+    ],
+  },
+  {
+    id: 'pkg_daily_growth_supply',
+    name: '일일 여의도 전력 보급 트럭',
+    subtitle: '중·후반 일일 후원금 풀소모용 고효율 성장·인장 패키지 (스테이지 10 해금)',
+    badgeText: '일일 1회',
+    tone: 'gold',
+    priceWon: 150_000,
+    limitType: 'DAILY',
+    maxPurchases: 1,
+    unlockReq: { minMaxStage: 10 },
+    grantDia: 4_500,
+    grantDice: 12,
+    grantSoulStones: 45,
+    grantPartyPoints: 1,
+    grantIngredients: { hanwoo: 2 },
+    perks: [
+      '특활비 +4,500 · 주사위 +12 · 공천 인장 +45 · 당헌 포인트 +1',
+      '특등급 한우 +2개 (초월 트럭 적금과 매일 전략 선택!)',
     ],
   },
   {
@@ -210,7 +252,10 @@ export const CASH_PACKAGE_MAP: Record<string, CashPackageDef> = Object.fromEntri
   CASH_PACKAGES.map((p) => [p.id, p])
 );
 
-/** Soul-stone yield per excess duplicate shard of a ★10 hero */
+/** Minimum star rank (★10 붉은별 5개 = 140카피) to freely salvage excess shards into SoulStones */
+export const MIN_SALVAGE_STARS = 10;
+
+/** Soul-stone yield per excess duplicate shard of a ★10+ hero */
 export const SHARD_SOULSTONE_YIELD: Record<Rarity, number> = {
   NORMAL: 2,
   RARE: 4,
@@ -236,18 +281,18 @@ export function getRemainingBreakthroughCopies(curBreakthrough: number): number 
 }
 
 /**
- * Safe overflow shard count eligible for SoulStone salvage:
- * reserves copies needed for 🌙5 (15성) Breakthrough (+1 ~ +30) so players never
- * accidentally destroy shards still needed to max out a hero.
+ * Overflow shard count eligible for SoulStone salvage (v1.8.1):
+ * Unlocked at ★10 (stars >= 10, 140 cumulative copies) so players can actively choose
+ * between Moon awakening / Breakthrough OR salvaging duplicates into the Shard Exchange Shop
+ * within a 30-day session (removes the unreachable 2,025-copy deadlock!).
  */
 export function getSalvageableShardCount(
   stars: number,
-  breakthrough: number | undefined,
+  _breakthrough: number | undefined,
   copies: number
 ): number {
-  if (stars < MAX_HERO_STARS || copies <= 0) return 0;
-  const needed = getRemainingBreakthroughCopies(breakthrough || 0);
-  return Math.max(0, copies - needed);
+  if (stars < MIN_SALVAGE_STARS || copies <= 0) return 0;
+  return copies;
 }
 
 export interface ShardShopItem {
@@ -266,7 +311,7 @@ export const SHARD_SHOP_ITEMS: ShardShopItem[] = [
   {
     id: 'shard_transcendent_box',
     name: '초월 특전 공천장',
-    desc: '초월 4인방(세종대왕·박정희·노무현·이순신) 중 1명 확정 획득',
+    desc: '초월 5인방(세종대왕·박정희·노무현·이순신·신창섭) 중 1명 확정 획득',
     costSoulStones: 300,
     tone: 'danger',
     guaranteedRarity: 'TRANSCENDENT',
@@ -274,7 +319,7 @@ export const SHARD_SHOP_ITEMS: ShardShopItem[] = [
   {
     id: 'shard_mythic_box',
     name: '신화 대선후보 영입권',
-    desc: '신화 16인 중 1명 확정 획득',
+    desc: '신화 21인 중 1명 확정 획득',
     costSoulStones: 120,
     tone: 'gold',
     guaranteedRarity: 'MYTHIC',
@@ -282,7 +327,7 @@ export const SHARD_SHOP_ITEMS: ShardShopItem[] = [
   {
     id: 'shard_legend_box',
     name: '전설 중진·밈스타 영입권',
-    desc: '전설 23인 중 1명 확정 획득',
+    desc: '전설 26인 중 1명 확정 획득',
     costSoulStones: 45,
     tone: 'gold',
     guaranteedRarity: 'LEGEND',

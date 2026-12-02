@@ -19,6 +19,7 @@ import {
   GEAR_SLOT_META,
   GEAR_SLOTS,
 } from '../../data/gear';
+import { unlockedLineCount } from '../../systems/potential';
 import { RELICS } from '../../data/relics';
 import { haptic, useHoldRepeat } from '../../hooks/useHoldRepeat';
 import { resolvePublicAsset } from '../../router';
@@ -1360,16 +1361,19 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                           : Math.min(100, (selectedOwned.copies / Math.max(1, req)) * 100);
                         const curMult = getHeroStarMultiplier(selectedOwned.stars);
                         const nextMult = getHeroStarMultiplier(selectedOwned.stars + 1);
+                        const curPotLines = unlockedLineCount(selectedOwned.stars, selectedDef.rarity);
+                        const nextPotLines = unlockedLineCount(
+                          selectedOwned.stars + 1,
+                          selectedDef.rarity
+                        );
                         const unlockHint =
-                          selectedOwned.stars === 0
-                            ? '★1 승급 시 잠재력 1번 슬롯 해금'
-                            : selectedOwned.stars === 2
-                              ? '★3 승급 시 잠재력 2번 슬롯 해금'
-                              : selectedOwned.stars === 4
-                                ? '★5 승급 시 잠재력 3번 슬롯 해금 (다음 단계부터 붉은별!)'
-                                : selectedOwned.stars === 9
-                                  ? '다음 승급 시 달 등급 각성 진입!'
-                                  : null;
+                          nextPotLines > curPotLines
+                            ? `${formatHeroStarText(selectedOwned.stars + 1)} 승급 시 잠재력 ${nextPotLines}번 슬롯 해금${selectedOwned.stars === 4 ? ' (다음 단계부터 붉은별!)' : ''}`
+                            : selectedOwned.stars === 4
+                              ? '★5 달성 후 다음 단계부터 붉은별 진입!'
+                              : selectedOwned.stars === 9
+                                ? '다음 승급 시 달 등급 각성 진입!'
+                                : null;
 
                         return (
                           <div className="ui-frame ui-frame--ornate p-3 space-y-2.5">

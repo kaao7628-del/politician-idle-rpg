@@ -595,6 +595,8 @@ export interface GameState {
     exp: number;
     raid: number;
     lastResetDate: string;
+    /** Calendar date when `fund_cap` (+1/day ticket trait) was already granted today (prevents resetTraits exploit) */
+    fundCapBonusDate?: string;
   };
   dungeonClears?: {
     gold: number;

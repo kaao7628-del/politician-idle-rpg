@@ -1562,10 +1562,15 @@ test('v1.8.1 Opus Audit Fixes: Speed-synced timers, Gear autoDeck, Ranged priori
   assert.equal(optForm.trump.col, 0, 'RANGED carry trump must claim Back row (col 0) ahead of Supports');
   assert.equal(optForm.elon_musk.col, 0, 'RANGED carry elon_musk must claim Back row (col 0) ahead of Supports');
 
-  // 4. ★10 SoulStone salvage unlocked (no 2,025-copy deadlock) & Shard Shop roster counts synced
+  // 4. ★10 SoulStone salvage unlocked & bulk-safe protection for high-tier Moon awakening shards (v1.8.2)
   assert.equal(MIN_SALVAGE_STARS, 10);
   assert.equal(getSalvageableShardCount(9, 0, 50), 0);
   assert.equal(getSalvageableShardCount(10, 0, 12), 12);
+  // Bulk salvage frees ★10+ NORMAL/RARE/EPIC, protects ★10~★14 LEGEND/MYTHIC/TRANSCENDENT, frees 🌙5 (15★)
+  assert.equal(getSalvageableShardCount(10, 0, 20, { rarity: 'EPIC', bulkSafe: true }), 20);
+  assert.equal(getSalvageableShardCount(10, 0, 39, { rarity: 'MYTHIC', bulkSafe: true }), 0);
+  assert.equal(getSalvageableShardCount(14, 0, 39, { rarity: 'TRANSCENDENT', bulkSafe: true }), 0);
+  assert.equal(getSalvageableShardCount(15, 0, 39, { rarity: 'TRANSCENDENT', bulkSafe: true }), 39);
   assert.ok(SHARD_SHOP_ITEMS[0].desc.includes('초월 5인방') && SHARD_SHOP_ITEMS[0].desc.includes('신창섭'));
   assert.ok(SHARD_SHOP_ITEMS[1].desc.includes('신화 21인'));
   assert.ok(SHARD_SHOP_ITEMS[2].desc.includes('전설 26인'));
@@ -1581,17 +1586,49 @@ test('v1.8.1 Opus Audit Fixes: Speed-synced timers, Gear autoDeck, Ranged priori
     true
   );
 
-  // 6. Town red_carpet (+25% speed) actually speeds up ready threshold & fillRatio
+  // 6. Town red_carpet (+25% speed) speeds up ready & boosts yield while fillRatio hits 100% strictly at 12h cap
   const now = Date.now();
   const town = makeDefaultTownState(now);
-  town.buildings.pocha.lastHarvestAt = now - 0.85 * 60000; // 0.85 min (< 1.0 min base, >= 1.0 min with 1.25x red_carpet!)
+  town.buildings.pocha.lastHarvestAt = now - 0.85 * 60000;
   const beforeCarpet = computeBuildingPendingHarvest(town, 'pocha', 5, {}, now);
   town.ownedDecos.push('red_carpet');
   town.placedDecos.push('red_carpet');
   const afterCarpet = computeBuildingPendingHarvest(town, 'pocha', 5, {}, now);
   assert.equal(beforeCarpet.ready, false);
   assert.equal(afterCarpet.ready, true, 'red_carpet (+25% speed) must make 0.85min building harvestable!');
-  assert.ok(afterCarpet.fillRatio > beforeCarpet.fillRatio, 'red_carpet must increase fillRatio');
+  town.buildings.pocha.lastHarvestAt = now - 8 * 3600 * 1000; // 8h (< 12h cap)
+  const at8h = computeBuildingPendingHarvest(town, 'pocha', 5, {}, now);
+  assert.ok(at8h.fillRatio < 0.75, `8h gauge must not prematurely hit 100% (got ${at8h.fillRatio})`);
+  town.buildings.pocha.lastHarvestAt = now - 12 * 3600 * 1000; // 12h cap
+  const at12h = computeBuildingPendingHarvest(town, 'pocha', 5, {}, now);
+  assert.equal(at12h.fillRatio, 1, '12h gauge must hit exact 100% cap');
+  assert.ok((at12h.reward.gold || 0) > (at8h.reward.gold || 0), '12h reward must exceed 8h reward');
+
+  // 7. fund_cap daily ticket bonus anti-reset-exploit guard & HeroesTab rarity-aware unlock hint
+  const storeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/state/gameStore.tsx'), 'utf8');
+  assert.ok(
+    storeSrc.includes("nodeId === 'fund_cap' && prev.dungeonTickets.fundCapBonusDate !== today"),
+    'levelTrait must guard fund_cap ticket bonus with fundCapBonusDate !== today'
+  );
+  const rolledWithFundCap = rolloverDaily(
+    {
+      ...makeDefaultState(),
+      traits: { fund_cap: 1 },
+      dungeonTickets: { gold: 0, exp: 0, raid: 0, lastResetDate: '2026-11-30' },
+    },
+    '2026-12-02'
+  );
+  assert.equal(rolledWithFundCap.dungeonTickets.gold, 4);
+  assert.equal(rolledWithFundCap.dungeonTickets.fundCapBonusDate, '2026-12-02');
+
+  const heroesTabSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/tabs/HeroesTab.tsx'),
+    'utf8'
+  );
+  assert.ok(
+    heroesTabSrc.includes('unlockedLineCount(selectedOwned.stars, selectedDef.rarity)'),
+    'HeroesTab unlockHint must compare unlockedLineCount(stars, rarity)'
+  );
 });
 
 console.log(`\nResult: ${passed} passed, ${failed} failed`);

@@ -330,7 +330,8 @@ export function computeBuildingPendingHarvest(
   const cappedMin = Math.min(TOWN_MAX_ACCUM_HOURS * 60, rawElapsedMin);
   const effectiveMin = cappedMin * speedMult;
   const ready = effectiveMin >= def.minHarvestMin;
-  const fillRatio = Math.min(1, effectiveMin / (TOWN_MAX_ACCUM_HOURS * 60));
+  // Gauge fills to 100% strictly at the actual 12h accumulation cap (speedMult boosts hourly yield & ready threshold)
+  const fillRatio = Math.min(1, cappedMin / (TOWN_MAX_ACCUM_HOURS * 60));
 
   const stageScale = 1 + Math.max(0, maxStage - 1) * 0.14;
   const lvScale = 1 + (st.level - 1) * 0.35;

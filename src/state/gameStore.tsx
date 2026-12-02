@@ -2418,17 +2418,25 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const salvageOverflowShards = useCallback(
     (targetHeroId?: string): number => {
       const cur = stateRef.current;
+      const isBulk = !targetHeroId;
       let totalGained = 0;
       for (const oh of Object.values(cur.ownedHeroes)) {
         if (targetHeroId && oh.id !== targetHeroId) continue;
-        const salvageable = getSalvageableShardCount(oh.stars, oh.breakthrough, oh.copies);
-        if (salvageable <= 0) continue;
         const def = CHARACTER_MAP[oh.id];
         if (!def) continue;
+        const salvageable = getSalvageableShardCount(oh.stars, oh.breakthrough, oh.copies, {
+          rarity: def.rarity,
+          bulkSafe: isBulk,
+        });
+        if (salvageable <= 0) continue;
         totalGained += salvageable * SHARD_SOULSTONE_YIELD[def.rarity];
       }
       if (totalGained <= 0) {
-        showToast('정산 가능한 초과 조각이 없습니다. (🌙5 달 등급 · 돌파 +30 이후 잉여분만 정산)');
+        showToast(
+          isBulk
+            ? '정산 가능한 잉여 조각이 없습니다. (노말~에픽 ★10+ / 전설~초월 🌙5 달성 시 일괄 정산)'
+            : '정산 가능한 ★10+ 초과 조각이 없습니다.'
+        );
         return 0;
       }
 
@@ -2438,10 +2446,13 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         for (const id of Object.keys(nextOwned)) {
           if (targetHeroId && id !== targetHeroId) continue;
           const h = nextOwned[id];
-          const salvageable = getSalvageableShardCount(h.stars, h.breakthrough, h.copies);
-          if (salvageable <= 0) continue;
           const def = CHARACTER_MAP[id];
           if (!def) continue;
+          const salvageable = getSalvageableShardCount(h.stars, h.breakthrough, h.copies, {
+            rarity: def.rarity,
+            bulkSafe: isBulk,
+          });
+          if (salvageable <= 0) continue;
           gained += salvageable * SHARD_SOULSTONE_YIELD[def.rarity];
           nextOwned[id] = { ...h, copies: h.copies - salvageable };
         }
@@ -2455,7 +2466,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       sound.playCoin();
       vibrate(20);
-      showToast(`🌙5 초과 조각 정산 완료: 공천 인장 +${totalGained.toLocaleString()}`);
+      showToast(`잉여 조각 정산 완료: 공천 인장 +${totalGained.toLocaleString()}`);
       return totalGained;
     },
     [showToast]
@@ -3835,7 +3846,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setState((prev) => {
       if (!canLevelTrait(prev, nodeId).ok) return prev;
-      const grantTicketNow = nodeId === 'fund_cap';
+      const today = localTodayKey();
+      const grantTicketNow =
+        nodeId === 'fund_cap' && prev.dungeonTickets.fundCapBonusDate !== today;
       return {
         ...prev,
         traits: {
@@ -3849,6 +3862,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 gold: (prev.dungeonTickets.gold || 0) + 1,
                 exp: (prev.dungeonTickets.exp || 0) + 1,
                 raid: (prev.dungeonTickets.raid || 0) + 1,
+                fundCapBonusDate: today,
               },
             }
           : {}),

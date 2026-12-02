@@ -44,6 +44,28 @@ export const PATCH_TAG_META: Record<
 
 export const PATCH_NOTES: PatchNote[] = [
   {
+    version: '1.8.2',
+    date: '2026-12-02',
+    title: 'v1.8.2 무결성 마감 핫픽스: 당헌 티켓 복사 차단 · 고등급 달 각성 조각 자동 보호 · 광장 게이지/힌트 정합성',
+    heroImage: '/assets/bg/bg_plenary.webp',
+    highlights: [
+      '당헌 [특활비 세탁] 초기화 반복을 통한 일일 던전 티켓 무한 복사 꼼수를 일일 날짜 기록(fundCapBonusDate)으로 원천 차단했습니다.',
+      '잉여 조각 [일괄 정산] 시 전설·신화·초월 영웅의 🌙1~🌙5 달 각성용 조각이 갈리지 않도록 자동 보호하고(노말~에픽 ★10+ 및 전설~초월 🌙5 달성분만 일괄 정산), 안내 문구를 100% 일치시켰습니다.',
+      '여의도 광장 생산 게이지(fillRatio)가 실제 12시간 적재 상한 시점에 정확히 100%가 되도록 일치시키고, 영웅 상세창 승급 힌트에 ★0 신화·초월 기본 개방 슬롯을 반영했습니다.',
+    ],
+    sections: [
+      {
+        tag: 'FIX',
+        items: [
+          'dungeonTickets.fundCapBonusDate 도입 및 rolloverDaily 연동으로 특성 초기화·재습득 시 당일 던전 티켓 중복 지급 완벽 차단.',
+          '일괄 정산(bulkSafe) 시 ★10~★14 전설·신화·초월 달 각성용 조각 자동 보호 + SummonTab/토스트 안내 문구 동기화.',
+          'town.ts fillRatio 상한을 실제 12시간 적재 한도(cappedMin / 720)와 1:1 일치(레드카펫은 수확 가능 시점 단축 + 시간당 생산량 +25% 적용).',
+          'HeroesTab 잠재력 슬롯 해금 힌트를 unlockedLineCount(stars, rarity) 증분 비교로 교체해 ★0 신화·초월 오안내 제거.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.8.1',
     date: '2026-12-02',
     title: '시니어 밸런스 감사 총정비: 배속 타이머 공정화 · 장비 반영 자동편성 · ★10 공천 인장 해방 · 30일 소환 압축',

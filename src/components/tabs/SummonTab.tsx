@@ -109,10 +109,13 @@ export const SummonTab: React.FC<SummonTabProps> = ({
     let copyCount = 0;
     let expectedStones = 0;
     for (const oh of Object.values(state.ownedHeroes)) {
-      const salvageable = getSalvageableShardCount(oh.stars, oh.breakthrough, oh.copies);
+      const def = CHARACTER_MAP[oh.id];
+      if (!def) continue;
+      const salvageable = getSalvageableShardCount(oh.stars, oh.breakthrough, oh.copies, {
+        rarity: def.rarity,
+        bulkSafe: true,
+      });
       if (salvageable > 0) {
-        const def = CHARACTER_MAP[oh.id];
-        if (!def) continue;
         heroCount += 1;
         copyCount += salvageable;
         expectedStones += salvageable * SHARD_SOULSTONE_YIELD[def.rarity];
@@ -725,10 +728,10 @@ export const SummonTab: React.FC<SummonTabProps> = ({
               <div>
                 <div className="inline-flex items-center gap-1 font-display text-title text-gold-200">
                   <StarIcon size={15} moon />
-                  <span>달5 초과 조각 정산소</span>
+                  <span>★10+ 잉여 조각 정산소</span>
                 </div>
                 <p className="text-cap text-tx-lo mt-0.5">
-                  달5 초월 돌파(+30)분은 안전하게 보호되며, 남는 초과 조각만 공천 인장으로 정산됩니다.
+                  전설·신화·초월의 🌙1~🌙5 달 각성용 조각은 자동 보호됩니다. 노말~에픽 ★10+ 및 🌙5 달성 초과 조각만 안전하게 일괄 정산됩니다.
                 </p>
               </div>
               <div className="ui-slot px-3 py-1.5 border border-patina-500/70 text-right shrink-0">
@@ -747,8 +750,8 @@ export const SummonTab: React.FC<SummonTabProps> = ({
               onClick={() => salvageOverflowShards()}
             >
               {overflowShardSummary.expectedStones > 0
-                ? `달5 잉여 조각 ${overflowShardSummary.copyCount}개 일괄 정산 (+${overflowShardSummary.expectedStones.toLocaleString()} 인장)`
-                : '정산 가능한 달5 잉여 조각 없음'}
+                ? `잉여 조각 ${overflowShardSummary.copyCount}개 일괄 정산 (+${overflowShardSummary.expectedStones.toLocaleString()} 인장)`
+                : '일괄 정산 가능한 잉여 조각 없음'}
             </Button>
           </div>
 

@@ -280,18 +280,27 @@ export function getRemainingBreakthroughCopies(curBreakthrough: number): number 
   return needed;
 }
 
+const HIGH_TIER_SALVAGE_PROTECTED = new Set<Rarity>(['LEGEND', 'MYTHIC', 'TRANSCENDENT']);
+
 /**
- * Overflow shard count eligible for SoulStone salvage (v1.8.1):
- * Unlocked at ★10 (stars >= 10, 140 cumulative copies) so players can actively choose
- * between Moon awakening / Breakthrough OR salvaging duplicates into the Shard Exchange Shop
- * within a 30-day session (removes the unreachable 2,025-copy deadlock!).
+ * Overflow shard count eligible for SoulStone salvage (v1.8.2):
+ * - Manual salvage (`bulkSafe = false`, default): Any ★10+ hero's excess copies are salvageable.
+ * - Bulk Salvage (`bulkSafe = true`): Automatically protects LEGEND / MYTHIC / TRANSCENDENT heroes
+ *   below 🌙5 (15★) so Moon awakening shards are NEVER wiped by one-click bulk salvage, while freeing
+ *   all ★10+ NORMAL/RARE/EPIC duplicates and 🌙5+ excess shards into the Shard Exchange Shop.
  */
 export function getSalvageableShardCount(
   stars: number,
   _breakthrough: number | undefined,
-  copies: number
+  copies: number,
+  options?: { rarity?: Rarity; bulkSafe?: boolean }
 ): number {
-  if (stars < MIN_SALVAGE_STARS || copies <= 0) return 0;
+  if (copies <= 0) return 0;
+  if (options?.bulkSafe && options.rarity && HIGH_TIER_SALVAGE_PROTECTED.has(options.rarity)) {
+    if (stars < MAX_HERO_STARS) return 0;
+  } else if (stars < MIN_SALVAGE_STARS) {
+    return 0;
+  }
   return copies;
 }
 

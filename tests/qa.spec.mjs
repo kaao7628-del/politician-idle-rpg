@@ -117,14 +117,15 @@ async function checkLayoutIntegrity(page, viewportW, viewportH, label) {
 }
 
 async function dismissBlockingPopups(page) {
-  for (let i = 0; i < 4; i++) {
-    const closeBtn = page
-      .locator(
-        'button:has-text("확인"), button:has-text("수령하기"), button:has-text("닫기"), button[aria-label="닫기"]'
-      )
-      .first();
+  const closeSelector =
+    'button:has-text("확인"), button:has-text("수령하기"), button:has-text("닫기"), button[aria-label="닫기"]';
+  for (let i = 0; i < 6; i++) {
+    const dialogs = page.locator('[role="dialog"]');
+    const dialogCount = await dialogs.count().catch(() => 0);
+    const scope = dialogCount > 0 ? dialogs.last() : page;
+    const closeBtn = scope.locator(closeSelector).last();
     if (await closeBtn.isVisible().catch(() => false)) {
-      await closeBtn.tap().catch(() => closeBtn.click());
+      await closeBtn.tap({ timeout: 3000 }).catch(() => closeBtn.click({ timeout: 3000 }));
       await page.waitForTimeout(220);
     } else {
       break;

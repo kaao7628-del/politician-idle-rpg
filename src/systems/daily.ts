@@ -86,6 +86,7 @@ export function rolloverDaily(
           exp: ticketBase,
           raid: ticketBase,
           lastResetDate: today,
+          ...(traitBonuses.dungeonTicketBonus > 0 ? { fundCapBonusDate: today } : {}),
         }
       : state.dungeonTickets,
     pvpTickets: needPvpTickets

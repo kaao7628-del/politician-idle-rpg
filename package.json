@@ -1,7 +1,7 @@
 {
   "name": "politician-idle-rpg",
   "private": true,
-  "version": "1.5.0",
+  "version": "1.8.3",
   "type": "module",
   "scripts": {
     "dev": "vite",

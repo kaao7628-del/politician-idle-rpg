@@ -7,6 +7,7 @@ import {
   useHashRoute,
 } from './router';
 import { GavelIcon } from './ui/icons/GameIcons';
+import { AutoUpdateModal } from './ui/AutoUpdateModal';
 
 // Route-level code splitting (v1.6.0): Portal routes & GameApp load strictly on demand!
 const LazyGameApp = React.lazy(() => import('./App'));
@@ -104,25 +105,31 @@ export const Root: React.FC = () => {
 
   if (route.name === 'play') {
     return (
-      <Suspense fallback={<GameBootSplash />}>
-        <GamePlayMount hasCode={Boolean(route.code)} />
-      </Suspense>
+      <>
+        <AutoUpdateModal />
+        <Suspense fallback={<GameBootSplash />}>
+          <GamePlayMount hasCode={Boolean(route.code)} />
+        </Suspense>
+      </>
     );
   }
 
   return (
-    <PortalLayout route={route}>
-      <Suspense fallback={<PortalFallback />}>
-        {route.name === 'landing' && <LazyLandingPage />}
-        {route.name === 'download' && <LazyDownloadPage />}
-        {route.name === 'patch' && <LazyPatchNotesPage version={route.version} />}
-        {route.name === 'wiki' &&
-          (route.heroId ? (
-            <LazyWikiHeroDetail heroId={route.heroId} initialForm={route.form} />
-          ) : (
-            <LazyWikiPage initialForm={route.form} />
-          ))}
-      </Suspense>
-    </PortalLayout>
+    <>
+      <AutoUpdateModal />
+      <PortalLayout route={route}>
+        <Suspense fallback={<PortalFallback />}>
+          {route.name === 'landing' && <LazyLandingPage />}
+          {route.name === 'download' && <LazyDownloadPage />}
+          {route.name === 'patch' && <LazyPatchNotesPage version={route.version} />}
+          {route.name === 'wiki' &&
+            (route.heroId ? (
+              <LazyWikiHeroDetail heroId={route.heroId} initialForm={route.form} />
+            ) : (
+              <LazyWikiPage initialForm={route.form} />
+            ))}
+        </Suspense>
+      </PortalLayout>
+    </>
   );
 };

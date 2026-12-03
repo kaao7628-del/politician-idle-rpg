@@ -44,6 +44,44 @@ export const PATCH_TAG_META: Record<
 
 export const PATCH_NOTES: PatchNote[] = [
   {
+    version: '1.8.4',
+    date: '2026-12-03',
+    title: 'v1.8.4 노알라 신규 앱 아이콘 적용 & 웹·APK·패치노트 버전 100% 동기화',
+    heroImage: '/assets/bg/bg_plenary.webp',
+    highlights: [
+      '안드로이드 런처 아이콘 및 스플래시 화면을 강렬한 노알라(코알라 정치인) 신규 아트워크로 전면 교체했습니다.',
+      '웹 포털, 다운로드 페이지, 패치노트, APK(`latest.json`) 버전 표기를 모두 v1.8.4로 100% 일치시켰습니다.',
+    ],
+    sections: [
+      {
+        tag: 'IMPROVED',
+        items: [
+          '신규 노알라 앱 아이콘(`public/icon.png`) 및 안드로이드 `mipmap-*`·스플래시 리소스 일괄 재생성.',
+          '다운로드 페이지 및 패치노트 최신 버전 표기 `v1.8.4` 동기화 완료.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '1.8.3',
+    date: '2026-12-03',
+    title: 'v1.8.3 인앱 자동 업데이트 탑재 & 웹·APK 버전 불일치 해소',
+    heroImage: '/assets/bg/bg_plenary.webp',
+    highlights: [
+      'APK 및 웹 실행 시 서버 최신 버전(`latest.json`)을 자동 비교하여 새 버전이 출시되면 앱 내에서 즉시 업데이트 안내를 띄우는 인앱 자동 업데이트(`AutoUpdateModal`)를 탑재했습니다.',
+      '웹 브라우저는 구버전 캐시가 남아있을 경우 자동으로 최신 버전으로 새로고침됩니다.',
+    ],
+    sections: [
+      {
+        tag: 'NEW',
+        items: [
+          '인앱 자동 업데이트 모달(`AutoUpdateModal`) 추가: APK에서 원터치로 최신 APK 다운로드 및 덮어쓰기 설치 지원.',
+          '`package.json`, `android/app/build.gradle`, `src/version.ts`, `latest.json` 버전 체계 단일화.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.8.2',
     date: '2026-12-02',
     title: 'v1.8.2 무결성 마감 핫픽스: 당헌 티켓 복사 차단 · 고등급 달 각성 조각 자동 보호 · 광장 게이지/힌트 정합성',

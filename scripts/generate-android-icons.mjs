@@ -7,6 +7,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 
 const rootDir = path.resolve(import.meta.dirname, '..');
+const pngPath = path.join(rootDir, 'public', 'icon.png');
 const svgPath = path.join(rootDir, 'public', 'icon.svg');
 const resDir = path.join(rootDir, 'android', 'app', 'src', 'main', 'res');
 
@@ -32,7 +33,13 @@ const splashTargets = [
   { dir: 'drawable-land-xxxhdpi', w: 1920, h: 1280 },
 ];
 
-const svgBuf = await fs.readFile(svgPath);
+let hasPng = false;
+try {
+  await fs.access(pngPath);
+  hasPng = true;
+} catch {}
+const iconBuf = await fs.readFile(hasPng ? pngPath : svgPath);
+const sharpOpts = hasPng ? {} : sharpOpts;
 const bgColor = { r: 11, g: 14, b: 23, alpha: 1 }; // #0b0e17
 
 for (const { dir, launcher, foreground } of mipmapSizes) {
@@ -40,7 +47,7 @@ for (const { dir, launcher, foreground } of mipmapSizes) {
   await fs.mkdir(outDir, { recursive: true });
 
   // Square launcher icon
-  await sharp(svgBuf, { density: 384 })
+  await sharp(iconBuf, sharpOpts)
     .resize(launcher, launcher)
     .png()
     .toFile(path.join(outDir, 'ic_launcher.png'));
@@ -49,7 +56,7 @@ for (const { dir, launcher, foreground } of mipmapSizes) {
   const circleMask = Buffer.from(
     `<svg width="${launcher}" height="${launcher}"><circle cx="${launcher / 2}" cy="${launcher / 2}" r="${launcher / 2}" fill="#fff"/></svg>`
   );
-  await sharp(svgBuf, { density: 384 })
+  await sharp(iconBuf, sharpOpts)
     .resize(launcher, launcher)
     .composite([{ input: circleMask, blend: 'dest-in' }])
     .png()
@@ -57,7 +64,7 @@ for (const { dir, launcher, foreground } of mipmapSizes) {
 
   // Adaptive icon foreground (centered with safe zone padding ~66%)
   const inner = Math.round(foreground * 0.66);
-  const iconInner = await sharp(svgBuf, { density: 384 })
+  const iconInner = await sharp(iconBuf, sharpOpts)
     .resize(inner, inner)
     .png()
     .toBuffer();
@@ -82,7 +89,7 @@ for (const { dir, w, h } of splashTargets) {
   const outDir = path.join(resDir, dir);
   await fs.mkdir(outDir, { recursive: true });
   const emblemSize = Math.round(Math.min(w, h) * 0.42);
-  const emblem = await sharp(svgBuf, { density: 384 })
+  const emblem = await sharp(iconBuf, sharpOpts)
     .resize(emblemSize, emblemSize)
     .png()
     .toBuffer();

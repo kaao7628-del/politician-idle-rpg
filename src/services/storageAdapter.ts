@@ -352,6 +352,10 @@ export function migrateSave(raw: Partial<GameState>, def: GameState): GameState 
   s.pickupPity = typeof raw.pickupPity === 'number' ? Math.max(0, Math.floor(raw.pickupPity)) : 0;
   s.seasonPass = normalizeSeasonPass(raw.seasonPass);
   s.partyCoop = normalizePartyCoop(raw.partyCoop);
+  s.voiceMode =
+    raw.voiceMode === 'HIGHLIGHT' || raw.voiceMode === 'IMPORTANT' || raw.voiceMode === 'OFF'
+      ? raw.voiceMode
+      : 'HIGHLIGHT';
 
   s.saveVersion = SAVE_VERSION;
   return s;

@@ -69,6 +69,8 @@ export interface CutInEvent {
   rarity: Rarity;
   skillName: string;
   quote: string;
+  variant?: HeroVariant;
+  isManual?: boolean;
 }
 
 export interface BossWarningEvent {
@@ -76,6 +78,7 @@ export interface BossWarningEvent {
   warningText: string;
   mode: BattleMode;
   bossHeroId?: string;
+  bossVariant?: HeroVariant;
 }
 
 export interface SkillSlotState {

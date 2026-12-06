@@ -103,7 +103,7 @@ export const POLITICIAN_BOSS_ROSTER: PoliticianBossSpec[] = [
     bossTitle: '한강 르네상스 · 오세훈',
     warningText: '서울시장 물폭탄! 오세훈 보스 등장!',
     introLine: '한강 르네상스의 품격! 물폭탄 세례를 받아라!',
-    variant: 'PRO',
+    variant: 'ANTI',
     hpMult: 19.0,
     atkMult: 2.25,
   },
@@ -112,7 +112,7 @@ export const POLITICIAN_BOSS_ROSTER: PoliticianBossSpec[] = [
     bossTitle: '4대강 불도저 · 이명박',
     warningText: '내가 해봐서 아는데! 이명박 보스 강림!',
     introLine: '내가 해봐서 아는데, 4대강 불도저 맛 좀 볼래?',
-    variant: 'ANTI',
+    variant: 'PRO',
     hpMult: 20.5,
     atkMult: 2.4,
   },
@@ -208,15 +208,37 @@ export const POLITICIAN_BOSS_ROSTER: PoliticianBossSpec[] = [
   },
 ];
 
+function applyMultiTermBossPrestige(spec: PoliticianBossSpec, cycle: number): PoliticianBossSpec {
+  if (cycle <= 0) return spec;
+  const termPrefix =
+    cycle === 1
+      ? '[재선] '
+      : cycle === 2
+        ? '[3선] '
+        : cycle === 3
+          ? '[4선 중진] '
+          : `[헌정초월 ${cycle + 1}선] `;
+  const hpBoost = 1 + Math.min(1.2, cycle * 0.16);
+  const atkBoost = 1 + Math.min(0.6, cycle * 0.08);
+  return {
+    ...spec,
+    bossTitle: `${termPrefix}${spec.bossTitle}`,
+    hpMult: Number((spec.hpMult * hpBoost).toFixed(2)),
+    atkMult: Number((spec.atkMult * atkBoost).toFixed(2)),
+  };
+}
+
 /**
  * Returns the milestone Politician Boss for every 5th stage (5, 10, 15, ...).
- * Non-milestone stages return `null` so regular stages stay crisp without boss-siren spam.
+ * Past Stage 100, bosses loop with multi-term prestige titles ([재선], [3선], [헌정초월]) and higher multipliers!
  */
 export function getStagePoliticianBoss(stage: number): PoliticianBossSpec | null {
   const s = Math.max(1, Math.floor(stage));
   if (s % 5 !== 0) return null;
-  const idx = Math.floor(s / 5 - 1) % POLITICIAN_BOSS_ROSTER.length;
-  return POLITICIAN_BOSS_ROSTER[idx];
+  const slot = Math.floor(s / 5 - 1);
+  const idx = slot % POLITICIAN_BOSS_ROSTER.length;
+  const cycle = Math.floor(slot / POLITICIAN_BOSS_ROSTER.length);
+  return applyMultiTermBossPrestige(POLITICIAN_BOSS_ROSTER[idx], cycle);
 }
 
 /**
@@ -225,6 +247,8 @@ export function getStagePoliticianBoss(stage: number): PoliticianBossSpec | null
  */
 export function getTowerPoliticianBoss(floor: number): PoliticianBossSpec {
   const f = Math.max(1, Math.floor(floor));
-  const idx = (f - 1) % POLITICIAN_BOSS_ROSTER.length;
-  return POLITICIAN_BOSS_ROSTER[idx];
+  const slot = f - 1;
+  const idx = slot % POLITICIAN_BOSS_ROSTER.length;
+  const cycle = Math.floor(slot / POLITICIAN_BOSS_ROSTER.length);
+  return applyMultiTermBossPrestige(POLITICIAN_BOSS_ROSTER[idx], cycle);
 }

@@ -219,6 +219,8 @@ export const SummonModal: React.FC<SummonModalProps> = ({
   onUpdateResultsRef.current = onUpdateResults;
   const summonHeroesRef = useRef(summonHeroes);
   summonHeroesRef.current = summonHeroes;
+  const summonRelicsRef = useRef(summonRelics);
+  summonRelicsRef.current = summonRelics;
   const diamondsRef = useRef(state.diamonds);
   diamondsRef.current = state.diamonds;
   const vipPassRef = useRef(state.vipPassActive);
@@ -349,13 +351,27 @@ export const SummonModal: React.FC<SummonModalProps> = ({
     }
   }, [results, hasLegendPlus]);
 
-  // Auto-continuous summon loop (immune to parent HUD re-renders via refs; supports 30->10 smart fallback & Weekly Pickup!)
+  // Auto-continuous summon loop (supports BOTH Hero 30->10 smart fallback & Relic 10-pull auto-summon!)
   useEffect(() => {
-    if (!autoLoop || mode !== 'HERO') return;
+    if (!autoLoop) return;
     const delay = vipPassRef.current ? 550 : 900;
     const timer = window.setTimeout(() => {
       if (!autoLoopRef.current) return;
       const curDia = diamondsRef.current;
+      if (mode === 'RELIC') {
+        if (curDia < 1500) {
+          setAutoLoop(false);
+          showToastRef.current('특활비가 소진되어 유물 자동 소환을 종료했습니다.');
+          return;
+        }
+        const nextRelic = summonRelicsRef.current(10);
+        if (nextRelic) {
+          onUpdateResultsRef.current(nextRelic);
+        } else {
+          setAutoLoop(false);
+        }
+        return;
+      }
       const pullCount: 10 | 30 | null =
         curDia >= 2700 ? 30 : curDia >= 1000 ? 10 : null;
       if (!pullCount) {
@@ -1126,8 +1142,13 @@ export const SummonModal: React.FC<SummonModalProps> = ({
                         <span className="num">1.5K</span>
                       </span>
                     </Button>
-                    <Button variant="ink" hapticTap onClick={handleClose}>
-                      확인
+                    <Button
+                      variant={autoLoop ? 'red' : 'patina'}
+                      hapticTap
+                      leftIcon={<AutoIcon size={15} />}
+                      onClick={() => setAutoLoop((v) => !v)}
+                    >
+                      {autoLoop ? '자동 소환 중지' : '연속 자동 소환'}
                     </Button>
                   </>
                 )}

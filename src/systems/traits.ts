@@ -1,5 +1,5 @@
 import { TRAIT_NODE_MAP, TRAIT_NODES, TRAIT_TIER_REQ, TRAIT_UNLOCK_STAGE } from '../data/traits';
-import { GameState, TraitBranch } from '../types/game';
+import { GameState, TraitBranch, TraitTier } from '../types/game';
 
 export interface TraitBonuses {
   atkPct: number;
@@ -50,9 +50,22 @@ export function availablePartyPoints(
 export function isTraitTierUnlocked(
   traits: Record<string, number>,
   branch: TraitBranch,
-  tier: 1 | 2 | 3 | 4
+  tier: TraitTier
 ): boolean {
   return branchSpent(traits, branch) >= TRAIT_TIER_REQ[tier];
+}
+
+export function maxAffordableTraitLevels(
+  state: Pick<GameState, 'maxStage' | 'partyPointsEarned' | 'traits'>,
+  nodeId: string
+): number {
+  const check = canLevelTrait(state, nodeId);
+  if (!check.ok) return 0;
+  const node = TRAIT_NODE_MAP[nodeId];
+  if (!node) return 0;
+  const curLv = state.traits[nodeId] || 0;
+  const avail = availablePartyPoints(state.partyPointsEarned, state.traits);
+  return Math.max(0, Math.min(node.maxLv - curLv, Math.floor(avail / node.costPerLv)));
 }
 
 export function canLevelTrait(
@@ -88,19 +101,19 @@ export function hasAnyLevelableTrait(
 export function computeTraitBonuses(traits: Record<string, number> = {}): TraitBonuses {
   const lv = (id: string) => Math.max(0, traits[id] || 0);
   return {
-    atkPct: lv('hard_atk') * 2,
+    atkPct: lv('hard_atk') * 2 + lv('hard_mastery') * 4,
     critDmgPct: lv('hard_critdmg') * 6,
     skillDmgPct: lv('hard_skill') * 6,
-    bossDmgPct: lv('hard_boss') * 6,
+    bossDmgPct: lv('hard_boss') * 6 + lv('hard_mastery') * 3,
     feverBonusSec: lv('hard_cap') >= 1 ? 3 : 0,
     feverFinalDmgPct: lv('hard_cap') >= 1 ? 30 : 0,
-    hpPct: lv('tank_hp') * 3,
-    defPct: lv('tank_def') * 4,
+    hpPct: lv('tank_hp') * 3 + lv('tank_mastery') * 5,
+    defPct: lv('tank_def') * 4 + lv('tank_mastery') * 4,
     bossTimerBonusSec: lv('tank_timer') * 2,
     dmgReducePct: lv('tank_dr') * 3,
     reviveOnce: lv('tank_cap') >= 1,
-    goldPct: lv('fund_gold') * 6,
-    expPct: lv('fund_exp') * 6,
+    goldPct: lv('fund_gold') * 6 + lv('fund_mastery') * 8,
+    expPct: lv('fund_exp') * 6 + lv('fund_mastery') * 8,
     offlineCapBonusH: lv('fund_offline') * 1,
     upgradeDiscountPct: lv('fund_discount') * 3,
     dungeonRewardPct: lv('fund_cap') >= 1 ? 30 : 0,

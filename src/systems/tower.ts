@@ -112,6 +112,37 @@ export function getTowerBracketLabel(floor: number): string {
   return `${start}~${start + 4}층`;
 }
 
+/**
+ * Computes the effective enemy stage level and boss stat multipliers for Infinite Tower (`본회의장`).
+ * v2.1.0 Hardcore Gauntlet Scaling:
+ * - Previously `floor + 2` with `0.72x` HP made Tower 1~50F trivial 0.2s stomps for mid-stage players.
+ * - Now each Tower floor scales ~1.7~2.15 stage-tiers (`~1.44x` compound power per floor),
+ *   starting around Stage 9 at 1F, Stage 26 at 10F, Stage 48 at 20F, Stage 115 at 50F,
+ *   with every 5th floor (`5F, 10F, 15F...`) acting as a fierce Gatekeeper Showdown!
+ */
+export function getTowerDifficultySpec(floor: number): {
+  effectiveStage: number;
+  bossHpMult: number;
+  bossAtkMult: number;
+  guardHpMult: number;
+  guardAtkMult: number;
+  isGatekeeper: boolean;
+} {
+  const f = Math.max(1, Math.floor(floor || 1));
+  const isGatekeeper = f % 5 === 0;
+  const effectiveStage = Math.round(7 + f * 1.75 + Math.max(0, f - 10) * 0.4);
+  const rampHp = 1.35 + Math.min(1.65, (f - 1) * 0.045);
+  const rampAtk = 1.2 + Math.min(0.95, (f - 1) * 0.024);
+  return {
+    effectiveStage,
+    bossHpMult: Number((rampHp * (isGatekeeper ? 1.42 : 1.0)).toFixed(2)),
+    bossAtkMult: Number((rampAtk * (isGatekeeper ? 1.22 : 1.0)).toFixed(2)),
+    guardHpMult: isGatekeeper ? 3.6 : 2.2,
+    guardAtkMult: isGatekeeper ? 1.45 : 1.2,
+    isGatekeeper,
+  };
+}
+
 export interface TowerHeroModifiers {
   atkMult: number;
   hpMult: number;

@@ -15,6 +15,7 @@ import {
   branchSpent,
   canLevelTrait,
   isTraitTierUnlocked,
+  maxAffordableTraitLevels,
   traitSpent,
 } from '../../systems/traits';
 import { TraitBranch, TraitNodeDef } from '../../types/game';
@@ -95,6 +96,7 @@ export const TraitTree: React.FC = () => {
   const selectedNode = TRAIT_NODE_MAP[selectedId] ?? TRAIT_NODES[0];
   const selectedLv = state.traits[selectedNode.id] || 0;
   const selectedCheck = canLevelTrait(state, selectedNode.id);
+  const selectedMaxBuy = maxAffordableTraitLevels(state, selectedNode.id);
   const selectedBranchSpent = branchSpent(state.traits, selectedNode.branch);
   const selectedTheme = BRANCH_THEME[selectedNode.branch];
 
@@ -232,7 +234,9 @@ export const TraitTree: React.FC = () => {
                     </span>
                   </div>
                   <div className="text-badge text-tx-lo leading-none">{meta.subtitle}</div>
-                  <div className="num text-badge text-tx-hi mt-0.5">{bSpent} / 50P</div>
+                  <div className="num text-badge text-tx-hi mt-0.5">
+                    {bSpent < 50 ? `${bSpent} / 50P` : `누적 ${bSpent}P ★`}
+                  </div>
                 </div>
 
                 {/* 5 Vertical Chamfered Nodes + Connectors */}
@@ -418,24 +422,48 @@ export const TraitTree: React.FC = () => {
               )}
             </div>
 
-            {/* Hold-to-invest Gold Button (useHoldRepeat handles first tap + hold!) */}
-            <Button
-              variant="gold"
-              disabled={!selectedCheck.ok}
-              className="min-h-[48px] px-3.5 shrink-0 touch-none"
-              {...holdInvest}
-            >
-              {selectedCheck.ok ? (
-                <>
-                  <PartyPointIcon size={15} />
-                  <span>
-                    투자 · <span className="num">{selectedNode.costPerLv}P</span>
-                  </span>
-                </>
-              ) : (
-                <span>{selectedCheck.reason || '투자 불가'}</span>
+            {/* Hold-to-invest + Bulk +10 / MAX Buttons */}
+            <div className="flex flex-col gap-1.5 shrink-0">
+              <Button
+                variant="gold"
+                disabled={!selectedCheck.ok}
+                className="min-h-[44px] px-3 shrink-0 touch-none"
+                {...holdInvest}
+              >
+                {selectedCheck.ok ? (
+                  <>
+                    <PartyPointIcon size={15} />
+                    <span>
+                      +1 투자 · <span className="num">{selectedNode.costPerLv}P</span>
+                    </span>
+                  </>
+                ) : (
+                  <span>{selectedCheck.reason || '투자 불가'}</span>
+                )}
+              </Button>
+              {selectedMaxBuy >= 2 && (
+                <div className="grid grid-cols-2 gap-1">
+                  <Button
+                    variant="ink"
+                    size="sm"
+                    hapticTap
+                    onClick={() => levelTrait(selectedNode.id, Math.min(10, selectedMaxBuy))}
+                    className="!min-h-[32px] !px-2 text-badge num"
+                  >
+                    +{Math.min(10, selectedMaxBuy)}
+                  </Button>
+                  <Button
+                    variant="patina"
+                    size="sm"
+                    hapticTap
+                    onClick={() => levelTrait(selectedNode.id, selectedMaxBuy)}
+                    className="!min-h-[32px] !px-2 text-badge num"
+                  >
+                    MAX (+{selectedMaxBuy})
+                  </Button>
+                </div>
               )}
-            </Button>
+            </div>
           </div>
         </div>
       </div>

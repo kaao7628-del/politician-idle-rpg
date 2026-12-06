@@ -45,6 +45,7 @@ import {
   DAILY_MISSIONS,
 } from '../data/missions';
 import { getStageEnemyStats } from '../data/monsters';
+import { getStagePoliticianBoss } from '../data/politicianBosses';
 import {
   DICE_DAILY_BUY_LIMIT,
   DICE_DIA_PRICE,
@@ -213,6 +214,7 @@ import {
 } from '../systems/weeklyEvents';
 import { getFtueUnlockNoticeForStage } from '../systems/ftue';
 import {
+  availablePartyPoints,
   canLevelTrait,
   computeTraitBonuses,
   TraitBonuses,
@@ -244,6 +246,7 @@ import {
   TownBuildingId,
   TownDecoId,
   UnlockBannerNotice,
+  VoiceMode,
 } from '../types/game';
 import { isQaMode, publishQaGameState } from '../utils/qaMode';
 import { setEcoRenderMode } from '../utils/sdRenderer';
@@ -313,6 +316,7 @@ function makeDefaultState(): GameState {
     vipPassActive: false,
     sfxEnabled: true,
     bgmEnabled: true,
+    voiceMode: 'HIGHLIGHT',
     screenShakeEnabled: true,
     ecoMode: false,
     ownedPackages: {},
@@ -572,6 +576,7 @@ export interface GameContextValue {
   cycleGameSpeed: () => void;
   toggleSfx: () => void;
   toggleBgm: () => void;
+  cycleVoiceMode: () => void;
   toggleScreenShake: () => void;
   toggleEcoMode: () => void;
   buyCashPackage: (pkgId: string) => SummonPullResult[] | null;
@@ -635,7 +640,7 @@ export interface GameContextValue {
   confirmPotential: (heroId: string, accept: boolean) => void;
   togglePotentialLock: (heroId: string, lineIdx: 0 | 1 | 2) => boolean;
   buyDiceWithDia: (count: number) => boolean;
-  levelTrait: (nodeId: string) => boolean;
+  levelTrait: (nodeId: string, count?: number) => boolean;
   resetTraits: () => boolean;
   startExpedition: (slotIndex: 0 | 1 | 2, regionId: string, heroIds: string[]) => boolean;
   claimExpedition: (slotIndex: 0 | 1 | 2) => RewardBundle | null;
@@ -709,16 +714,16 @@ const BattleHudProvider: React.FC<{ initialStage: number; children: React.ReactN
       }),
       EventBus.on<BossWarningEvent>(EVT.BOSS_WARNING, (ev) => {
         setBossWarning(ev);
-        voice.playBossWarning();
-        window.setTimeout(() => setBossWarning((cur) => (cur === ev ? null : cur)), 1750);
+        voice.playBossWarning(ev.bossHeroId);
+        window.setTimeout(() => setBossWarning((cur) => (cur === ev ? null : cur)), 2250);
       }),
       EventBus.on<CutInEvent>(EVT.ULT_CUTIN, (ev) => {
         setCutIn(ev);
         const def = CHARACTER_MAP[ev.heroId];
         if (def) {
-          voice.playHeroUlt(ev.heroId, def.role, ev.rarity);
+          voice.playHeroUlt(ev.heroId, def.role, ev.rarity, Boolean(ev.isManual));
         }
-        window.setTimeout(() => setCutIn((cur) => (cur === ev ? null : cur)), 1200);
+        window.setTimeout(() => setCutIn((cur) => (cur === ev ? null : cur)), 1550);
       }),
     ];
     return () => unsubs.forEach((fn) => fn());
@@ -1213,12 +1218,13 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, []);
 
-  // Sound, BGM & Eco thermal mode sync
+  // Sound, BGM, Voice Director & Eco thermal mode sync
   useEffect(() => {
     sound.setEnabled(state.sfxEnabled);
     voice.setEnabled(state.sfxEnabled);
+    voice.setMode(state.voiceMode || 'HIGHLIGHT');
     sound.setBgmEnabled(state.bgmEnabled ?? true);
-  }, [state.sfxEnabled, state.bgmEnabled]);
+  }, [state.sfxEnabled, state.bgmEnabled, state.voiceMode]);
 
   useEffect(() => {
     const eco = Boolean(state.ecoMode);
@@ -1376,6 +1382,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }),
       EventBus.on<{ clearedStage: number }>(EVT.STAGE_CLEARED, ({ clearedStage }) => {
         const newlyUnlocked: UnlockBannerNotice[] = [];
+        let milestoneToast: string | null = null;
 
         setState((prev) => {
           if (clearedStage !== prev.stage) return prev;
@@ -1385,6 +1392,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           let bonusPartyPoints = 0;
           let bonusDice = 0;
+          let bonusSoulStones = 0;
+          let polBossBonusDia = 0;
+          let nextOwnedHeroes = prev.ownedHeroes;
           let nextIngredients = prev.ingredients;
           const milestones = new Set(prev.unlockedMilestones || []);
 
@@ -1392,6 +1402,29 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             bonusPartyPoints = nextMax - prevMax;
             for (let s = prevMax + 1; s <= nextMax; s++) {
               if (s % 3 === 0) bonusDice += 1;
+            }
+
+            // v2.1.0 Milestone Politician Boss First-Clear Jackpot (every 5th stage!)
+            const polBoss = getStagePoliticianBoss(clearedStage);
+            const bossKey = `pol_boss_${clearedStage}`;
+            if (polBoss && !milestones.has(bossKey)) {
+              milestones.add(bossKey);
+              polBossBonusDia = 900 + Math.min(2600, clearedStage * 25);
+              bonusDice += clearedStage % 25 === 0 ? 4 : 2;
+              bonusSoulStones = 10 + Math.min(35, Math.floor(clearedStage / 2));
+              bonusPartyPoints += 2;
+              const existingBossHero = prev.ownedHeroes[polBoss.heroId];
+              if (existingBossHero) {
+                nextOwnedHeroes = {
+                  ...prev.ownedHeroes,
+                  [polBoss.heroId]: {
+                    ...existingBossHero,
+                    copies: existingBossHero.copies + 1,
+                  },
+                };
+              }
+              const bossCharName = CHARACTER_MAP[polBoss.heroId]?.name || polBoss.bossTitle;
+              milestoneToast = `🏆 ${clearedStage}층 [${bossCharName}] 초회 격파! 특활비 +${polBossBonusDia.toLocaleString()} · 인장 +${bonusSoulStones} · 당원P +2${existingBossHero ? ` · ${bossCharName} 조각 +1` : ''}`;
             }
 
             // v1.6 FTUE Stage 2~5 progressive unlock notices & completion reward
@@ -1469,15 +1502,20 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             stage: nextStage,
             maxStage: nextMax,
             ftueCompleted: Boolean(prev.ftueCompleted || nextMax >= 5),
-            diamonds: prev.diamonds + stageClearDia,
+            diamonds: prev.diamonds + stageClearDia + polBossBonusDia,
+            soulStones: (prev.soulStones || 0) + bonusSoulStones,
             pollDice: prev.pollDice + bonusDice,
             partyPointsEarned: prev.partyPointsEarned + bonusPartyPoints,
+            ownedHeroes: nextOwnedHeroes,
             ingredients: nextIngredients,
             unlockedMilestones: Array.from(milestones),
             seasonPass: { ...prevSp, xp: prevSp.xp + spXpGain },
           };
         });
 
+        if (milestoneToast) {
+          showToast(milestoneToast);
+        }
         if (newlyUnlocked.length > 0) {
           voice.playUnlock();
           setUnlockQueue((q) => [...q, ...newlyUnlocked]);
@@ -1555,8 +1593,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             : Math.floor(ev.diaReward * dungeonMult);
 
         const towerBonusDice =
-          ev.mode === 'TOWER' && ev.victory && ev.stageOrFloor % 5 === 0 ? 3 : 0;
-        const towerBonusPartyPts = ev.mode === 'TOWER' && ev.victory ? 1 : 0;
+          ev.mode === 'TOWER' && ev.victory && ev.stageOrFloor % 5 === 0 ? 4 : 0;
+        const towerBonusPartyPts =
+          ev.mode === 'TOWER' && ev.victory ? (ev.stageOrFloor % 5 === 0 ? 3 : 1) : 0;
 
         // Roll satire gear drops for Dungeon / Tower / PvP victories
         const droppedGear: GearItem[] = [];
@@ -2673,6 +2712,21 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const toggleBgm = useCallback(() => {
     setState((prev) => ({ ...prev, bgmEnabled: !(prev.bgmEnabled ?? true) }));
   }, []);
+
+  const cycleVoiceMode = useCallback(() => {
+    sound.playClick();
+    const order: VoiceMode[] = ['HIGHLIGHT', 'IMPORTANT', 'OFF'];
+    const curMode: VoiceMode = stateRef.current.voiceMode || 'HIGHLIGHT';
+    const nextMode = order[(order.indexOf(curMode) + 1) % order.length];
+    setState((prev) => ({ ...prev, voiceMode: nextMode }));
+    showToast(
+      nextMode === 'HIGHLIGHT'
+        ? '보이스: 하이라이트 모드 (보스·수동스킬 + 35초 쿨타임 실제 육성)'
+        : nextMode === 'IMPORTANT'
+          ? '보이스: 핵심만 재생 (보스 등장 · 가챠 · 수동 스킬만)'
+          : '보이스: 음성 대사 OFF (타격·스킬 효과음만 유지)'
+    );
+  }, [showToast]);
 
   const toggleScreenShake = useCallback(() => {
     sound.playClick();
@@ -3910,14 +3964,25 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [showToast]
   );
 
-  // ==================== v1.0 Trait Actions (§2.2) ====================
-  const levelTrait = useCallback((nodeId: string): boolean => {
+  // ==================== v1.0 / v2.1 Trait Actions (§2.2, Bulk +10/MAX) ====================
+  const levelTrait = useCallback((nodeId: string, count = 1): boolean => {
     const cur = stateRef.current;
     const check = canLevelTrait(cur, nodeId);
     if (!check.ok) return false;
 
+    const reqCount = Math.max(1, Math.floor(count));
     setState((prev) => {
       if (!canLevelTrait(prev, nodeId).ok) return prev;
+      const node = TRAIT_NODE_MAP[nodeId];
+      if (!node) return prev;
+      const curLv = prev.traits[nodeId] || 0;
+      const avail = availablePartyPoints(prev.partyPointsEarned, prev.traits);
+      const buyLv = Math.max(
+        0,
+        Math.min(reqCount, node.maxLv - curLv, Math.floor(avail / node.costPerLv))
+      );
+      if (buyLv <= 0) return prev;
+
       const today = localTodayKey();
       const grantTicketNow =
         nodeId === 'fund_cap' && prev.dungeonTickets.fundCapBonusDate !== today;
@@ -3925,7 +3990,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ...prev,
         traits: {
           ...prev.traits,
-          [nodeId]: (prev.traits[nodeId] || 0) + 1,
+          [nodeId]: curLv + buyLv,
         },
         ...(grantTicketNow
           ? {
@@ -4615,6 +4680,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       cycleGameSpeed,
       toggleSfx,
       toggleBgm,
+      cycleVoiceMode,
       toggleScreenShake,
       toggleEcoMode,
       buyCashPackage,
@@ -4720,6 +4786,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       cycleGameSpeed,
       toggleSfx,
       toggleBgm,
+      cycleVoiceMode,
       toggleScreenShake,
       toggleEcoMode,
       buyCashPackage,

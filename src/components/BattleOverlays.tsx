@@ -95,21 +95,22 @@ export const BattleOverlays: React.FC<{ compact?: boolean }> = ({ compact = fals
         </div>
       )}
 
-      {/* 4. Boss / Mode Warning Siren Banner (Milestone Politician Bosses show live portrait!) */}
+      {/* 4. Boss / Mode Warning Siren Banner (Milestone Politician Bosses show live variant portrait & zero-truncation text!) */}
       {bossWarning && (
         <div className="absolute inset-0 z-30 pointer-events-none flex items-center justify-center animate-siren">
-          <div className="w-full bg-gradient-to-r from-ink-950/90 via-dan-700/95 to-ink-950/90 border-y-2 border-gold-400 py-2.5 px-4 shadow-2xl">
-            <div className="max-w-[360px] mx-auto flex items-center justify-center gap-3">
+          <div className="w-full bg-gradient-to-r from-ink-950/95 via-dan-700/95 to-ink-950/95 border-y-2 border-gold-400 py-2.5 px-3 shadow-2xl">
+            <div className="max-w-[388px] mx-auto flex items-center justify-center gap-2.5">
               {bossWarning.bossHeroId && (
                 <div className="w-14 h-14 shrink-0 rounded-sm border-2 border-gold-300 bg-ink-950/90 overflow-hidden shadow-lg">
                   <HeroAvatar
                     heroId={bossWarning.bossHeroId}
+                    variant={bossWarning.bossVariant}
                     loading="eager"
                     className="w-14 h-14 scale-110"
                   />
                 </div>
               )}
-              <div className={bossWarning.bossHeroId ? 'text-left min-w-0' : 'text-center'}>
+              <div className={bossWarning.bossHeroId ? 'text-left min-w-0 flex-1' : 'text-center'}>
                 <div className="inline-flex items-center justify-center gap-1.5 text-gold-200 text-cap font-extrabold tracking-wide mb-0.5">
                   {bossWarning.mode === 'PVP_ARENA' ? (
                     <GavelIcon size={15} />
@@ -123,10 +124,10 @@ export const BattleOverlays: React.FC<{ compact?: boolean }> = ({ compact = fals
                     <SkullBossIcon size={15} />
                   )}
                 </div>
-                <div className="font-display text-[17px] leading-tight text-paper-100 drop-shadow truncate">
+                <div className="font-display text-[15.5px] leading-snug text-paper-100 drop-shadow whitespace-normal break-keep">
                   {bossWarning.warningText}
                 </div>
-                <div className="text-[12px] font-extrabold text-gold-200 mt-0.5 truncate">
+                <div className="text-[11.5px] font-extrabold text-gold-200 mt-0.5 leading-snug whitespace-normal break-keep">
                   {bossWarning.bossName}
                 </div>
               </div>
@@ -170,7 +171,12 @@ export const BattleOverlays: React.FC<{ compact?: boolean }> = ({ compact = fals
               data-rarity={cutIn.rarity}
               className="relative z-10 rarity-frame w-11 h-11 rounded-xs shrink-0 overflow-hidden shadow-lg -my-1"
             >
-              <HeroAvatar heroId={cutIn.heroId} loading="eager" className="w-11 h-11 scale-110" />
+              <HeroAvatar
+                heroId={cutIn.heroId}
+                variant={cutIn.variant}
+                loading="eager"
+                className="w-11 h-11 scale-110"
+              />
             </div>
 
             <div className="relative z-10 min-w-0 flex-1 leading-tight">
@@ -182,10 +188,10 @@ export const BattleOverlays: React.FC<{ compact?: boolean }> = ({ compact = fals
                   {cutIn.heroName}
                 </span>
               </div>
-              <div className="text-[11px] font-extrabold text-amber-200 truncate mt-0.5">
+              <div className="text-[11px] font-extrabold text-amber-200 whitespace-normal break-keep leading-snug mt-0.5">
                 〈{cutIn.skillName}〉
               </div>
-              <div className="text-[10.5px] font-medium text-paper-100/90 truncate">
+              <div className="text-[10.5px] font-medium text-paper-100/95 whitespace-normal break-keep leading-snug line-clamp-2">
                 “{cutIn.quote}”
               </div>
             </div>

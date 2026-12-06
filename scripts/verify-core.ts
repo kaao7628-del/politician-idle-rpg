@@ -1639,14 +1639,14 @@ test('v1.8.1 Opus Audit Fixes: Speed-synced timers, Gear autoDeck, Ranged priori
 });
 
 test('v1.9.0 Performance & Thermal Overhaul: WebGL DPR cap, VFX pools, Context split, zero blur/convolver, ecoMode save', () => {
-  // 1. SD texture size & DPR caps
-  assert.equal(SD_HERO_CANVAS_SIZE, 256, 'SD hero canvas texture must be 256x256 for 4x lower VRAM');
+  // 1. SD texture size & DPR caps (v2.1.0: 512px crisp Retina 2.75x in normal mode, 1.2x in Eco mode)
+  assert.equal(SD_HERO_CANVAS_SIZE, 512, 'SD hero canvas texture must be 512x512 POT for crisp Retina clarity');
   setEcoRenderMode(false);
   const normalDpr = getRenderDpr();
-  assert.ok(normalDpr >= 1 && normalDpr <= 1.75, `Normal DPR cap must be <=1.75 (got ${normalDpr})`);
+  assert.ok(normalDpr >= 1 && normalDpr <= 2.75, `Normal DPR cap must be <=2.75 (got ${normalDpr})`);
   setEcoRenderMode(true);
   const ecoDpr = getRenderDpr();
-  assert.ok(ecoDpr >= 1 && ecoDpr <= 1.15, `Eco DPR cap must be <=1.15 (got ${ecoDpr})`);
+  assert.ok(ecoDpr >= 1 && ecoDpr <= 1.2, `Eco DPR cap must be <=1.2 (got ${ecoDpr})`);
   setEcoRenderMode(false);
 
   // 2. PhaserGame low-power, MSAA off, background sleep/wake, live eco FPS/DPR switch
@@ -1749,6 +1749,51 @@ test('v2.0.0 Director Battle Overhaul: 20 Politician Bosses, Siren Anti-Spam, Si
   // 3. BossWarning portrait overlay support
   const overlaySrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/BattleOverlays.tsx'), 'utf8');
   assert.ok(overlaySrc.includes('bossWarning.bossHeroId'), 'BattleOverlays must display Politician Boss portrait');
+});
+
+test('v2.1.0 Follow-up Overhaul: Real Archival Voices + Anti-Fatigue, Tier-5 Infinite Traits, Hardcore Tower, Relic Auto-Summon & Boss Fixes', () => {
+  // 1. Politician Boss PRO/ANTI alignment & Multi-Term Prestige past Stage 100 / Tower 20
+  const ohBoss = getStagePoliticianBoss(45);
+  const mbBoss = getStagePoliticianBoss(50);
+  assert.equal(ohBoss?.heroId, 'oh_sh');
+  assert.equal(ohBoss?.variant, 'ANTI', '45F 오세훈 must use ANTI variant (물폭탄) matching his introLine');
+  assert.equal(mbBoss?.heroId, 'lee_mb');
+  assert.equal(mbBoss?.variant, 'PRO', '50F 이명박 must use PRO variant (불도저) matching his introLine');
+  const stage105 = getStagePoliticianBoss(105);
+  assert.ok(stage105?.bossTitle.startsWith('[재선] '), `Stage 105 must carry [재선] title (got ${stage105?.bossTitle})`);
+  assert.ok((stage105?.hpMult ?? 0) > (getStagePoliticianBoss(5)?.hpMult ?? 0), 'Re-elected cycle boss must scale hpMult');
+
+  // 2. Real archival audio files exist & Voice Director eliminates generic auto-ult TTS spam
+  for (const clip of [
+    'real_roh_good.mp3',
+    'real_roh_mak.mp3',
+    'real_roh_shame.mp3',
+    'real_ahn_mb.mp3',
+    'real_moon_debate.mp3',
+    'real_mb_lie.mp3',
+  ]) {
+    const p = path.resolve(process.cwd(), 'public/assets/audio/voices', clip);
+    assert.ok(fs.existsSync(p) && fs.statSync(p).size > 8000, `Real archival voice ${clip} must exist and be non-empty`);
+  }
+  const voiceSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/utils/voice.ts'), 'utf8');
+  assert.ok(
+    voiceSrc.includes('AUTO_ULT_VOICE_COOLDOWN_MS') && voiceSrc.includes("if (this.mode === 'IMPORTANT' || !realClip) return;"),
+    'Auto-battle ult voice must strictly block generic AI-TTS spam and throttle real clips'
+  );
+
+  // 3. Tier 5 Infinite Party Trait Mastery (solves 150P cap surplus)
+  const traitSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/data/traits.ts'), 'utf8');
+  assert.ok(
+    traitSrc.includes('hard_mastery') && traitSrc.includes('tank_mastery') && traitSrc.includes('fund_mastery'),
+    'Tier 5 infinite mastery nodes must exist in all 3 trait branches'
+  );
+
+  // 4. Relic Auto-Summon & Non-truncated Boss Speech Bubbles + Sejong Team-Aware Meteor
+  const summonModalSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/SummonModal.tsx'), 'utf8');
+  assert.ok(summonModalSrc.includes("if (mode === 'RELIC')") && summonModalSrc.includes('summonRelicsRef.current(10)'), 'SummonModal must support Relic auto-summon loop');
+  const bsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/scenes/BattleScene.ts'), 'utf8');
+  assert.ok(bsSrc.includes('const isAllyCaster = caster.team === \'ALLY\';'), 'HANGUL_METEOR must target left/right based on caster.team');
+  assert.ok(bsSrc.includes('const maxChars = isBossShout || isSkill ? 96 : 48;'), 'Boss speech bubbles must not truncate at 25 chars');
 });
 
 console.log(`\nResult: ${passed} passed, ${failed} failed`);

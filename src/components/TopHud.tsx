@@ -153,7 +153,7 @@ export const TopHud: React.FC<TopHudProps> = ({
       ? 'patina'
       : 'gold';
 
-  const totalSegments = Math.max(1, Math.min(8, hud.waveRequired || 8));
+  const totalSegments = Math.max(1, Math.min(15, hud.waveRequired || 8));
   const filledSegments =
     hud.waveRequired > 0
       ? Math.min(
@@ -414,7 +414,7 @@ export const TopHud: React.FC<TopHudProps> = ({
           ) : (
             <div className="flex items-center gap-1.5 px-1">
               <div
-                className="flex-1 grid gap-1"
+                className="flex-1 grid gap-[3px]"
                 style={{ gridTemplateColumns: `repeat(${totalSegments}, minmax(0, 1fr))` }}
                 aria-label={`웨이브 진행 ${hud.waveKills}/${hud.waveRequired}`}
               >

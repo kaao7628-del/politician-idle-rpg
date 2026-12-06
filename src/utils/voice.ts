@@ -1,15 +1,31 @@
 import { CHARACTER_MAP } from '../data/characters';
 import { resolvePublicAsset } from '../router';
-import type { Rarity, Role } from '../types/game';
+import type { Rarity, Role, VoiceMode } from '../types/game';
 import { isQaMode } from './qaMode';
+import { sound } from './sound';
 
 /**
- * Korean Neural Voice Acting Manager (v1.6.0).
- * Plays studio-synthesized Korean neural voice clips (.mp3) with automatic gender/role routing,
- * single-channel non-overlapping priority control, and smooth volume ducking.
+ * Real Archival Meme Voice & Smart Anti-Fatigue Voice Director (v2.1.0).
+ * - Replaces repetitive generic AI-TTS auto-skill spam ("여론 총공세! 팩폭 난사 개시!" every 4s)
+ *   with genuine archival speech highlights (e.g., 노무현 "야~ 기분 좋다!", "이쯤 가면 막 하자는 거지요?",
+ *   "부끄러운 줄 알아야지!", 안철수 "제가 MB 아바타입니까?", 문재인, 이명박).
+ * - Multi-layer Anti-Fatigue Director:
+ *   1) Zero generic TTS chatter in auto-battle (crisp studio SFX handles normal skills).
+ *   2) Real voice clips play on:
+ *      • Milestone/Tower Politician Boss entrance (immediate signature impact)
+ *      • Player manual skill tap (instant tactile feedback, 1.2s guard)
+ *      • Auto-battle highlights ONLY in 'HIGHLIGHT' mode with a strict 35s global + 60s per-hero cooldown
+ *        and non-repeating round-robin clip rotation so voices stay hilarious, never annoying!
+ *   3) 3-way user setting (`HIGHLIGHT` / `IMPORTANT` / `OFF`) independent of combat SFX.
  */
 
 export type VoiceClipId =
+  | 'real_roh_good'
+  | 'real_roh_mak'
+  | 'real_roh_shame'
+  | 'real_ahn_mb'
+  | 'real_moon_debate'
+  | 'real_mb_lie'
   | 'summon_legend'
   | 'summon_mythic'
   | 'summon_transcendent'
@@ -37,6 +53,20 @@ export type VoiceClipId =
   | 'ann_unlock'
   | 'ann_fever';
 
+/**
+ * Authentic archival broadcast voice pools per heroId.
+ * Multi-clip heroes (e.g., Roh Moo-hyun) cycle non-repeatingly so consecutive triggers vary!
+ */
+export const HERO_REAL_VOICE_POOL: Record<string, VoiceClipId[]> = {
+  roh_mh: ['real_roh_good', 'real_roh_mak', 'real_roh_shame'],
+  ahn_cs: ['real_ahn_mb'],
+  moon_ji: ['real_moon_debate'],
+  lee_mb: ['real_mb_lie'],
+};
+
+export const AUTO_ULT_VOICE_COOLDOWN_MS = 35_000;
+export const HERO_SAME_VOICE_COOLDOWN_MS = 60_000;
+
 // Known female politician IDs for natural Korean male/female voice matching
 const FEMALE_HERO_IDS = new Set<string>([
   'park_gh',
@@ -44,6 +74,7 @@ const FEMALE_HERO_IDS = new Set<string>([
   'sim_sj',
   'na_kw',
   'chu_ma',
+  'choo_ma',
   'yong_hi',
   'bae_hj',
   'go_mj',
@@ -75,40 +106,69 @@ export function isFemaleHero(heroId: string): boolean {
   if (FEMALE_HERO_IDS.has(heroId)) return true;
   const def = CHARACTER_MAP[heroId];
   if (!def) return false;
-  // Heuristic keywords in title/bio for female roster members
   const text = `${def.name} ${def.title}`;
   return /(여사|여걸|여성|언니|누나|여왕|마녀|공주|여제)/.test(text);
 }
 
 class VoiceEngine {
   private enabled = true;
-  private volume = 0.82;
+  private mode: VoiceMode = 'HIGHLIGHT';
+  private volume = 0.86;
   private currentAudio: HTMLAudioElement | null = null;
   private currentPriority = 0;
   private lastPlayedAt = 0;
-  private lastUltAt = 0;
+  private lastAutoUltAt = 0;
+  private lastManualUltAt = 0;
+  private lastBossAnnounceAt = 0;
+  private lastFeverAt = 0;
+  private heroLastVoiceAt = new Map<string, number>();
+  private heroRotationCursor = new Map<string, number>();
   private cache = new Map<VoiceClipId, HTMLAudioElement>();
 
   setEnabled(flag: boolean): void {
     this.enabled = flag;
-    if (!flag && this.currentAudio) {
-      try {
-        this.currentAudio.pause();
-        this.currentAudio.currentTime = 0;
-      } catch {
-        // ignore
-      }
-      this.currentAudio = null;
-      this.currentPriority = 0;
-    }
+    if (!flag) this.stopCurrent();
   }
 
   isEnabled(): boolean {
-    return this.enabled;
+    return this.enabled && this.mode !== 'OFF';
+  }
+
+  setMode(mode: VoiceMode): void {
+    this.mode = mode;
+    if (mode === 'OFF') this.stopCurrent();
+  }
+
+  getMode(): VoiceMode {
+    return this.mode;
+  }
+
+  private stopCurrent(): void {
+    if (!this.currentAudio) return;
+    try {
+      this.currentAudio.pause();
+      this.currentAudio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    this.currentAudio = null;
+    this.currentPriority = 0;
+  }
+
+  private pickRealHeroClip(heroId: string): VoiceClipId | null {
+    const pool = HERO_REAL_VOICE_POOL[heroId];
+    if (!pool || pool.length === 0) return null;
+    if (pool.length === 1) return pool[0];
+    const idx = this.heroRotationCursor.get(heroId) ?? 0;
+    const picked = pool[idx % pool.length];
+    this.heroRotationCursor.set(heroId, (idx + 1) % pool.length);
+    return picked;
   }
 
   play(clipId: VoiceClipId, priority: 1 | 2 | 3 = 1, minCooldownMs = 1400): void {
-    if (!this.enabled || typeof window === 'undefined' || isQaMode()) return;
+    if (!this.enabled || this.mode === 'OFF' || typeof window === 'undefined' || isQaMode()) {
+      return;
+    }
 
     const now = Date.now();
     const isPlaying =
@@ -119,12 +179,7 @@ class VoiceEngine {
 
     if (isPlaying) {
       if (priority <= this.currentPriority) return;
-      try {
-        this.currentAudio?.pause();
-        if (this.currentAudio) this.currentAudio.currentTime = 0;
-      } catch {
-        // ignore
-      }
+      this.stopCurrent();
     } else if (now - this.lastPlayedAt < minCooldownMs && priority < 3) {
       return;
     }
@@ -136,11 +191,15 @@ class VoiceEngine {
         audio.preload = 'auto';
         this.cache.set(clipId, audio);
       }
-      audio.volume = this.volume;
+      const isReal = clipId.startsWith('real_');
+      audio.volume = isReal ? Math.min(1, this.volume * 1.08) : this.volume * 0.85;
       audio.currentTime = 0;
       this.currentAudio = audio;
       this.currentPriority = priority;
       this.lastPlayedAt = now;
+      if (isReal) {
+        sound.duckBgm(2600);
+      }
       audio.onended = () => {
         if (this.currentAudio === audio) {
           this.currentAudio = null;
@@ -158,29 +217,61 @@ class VoiceEngine {
     }
   }
 
-  playHeroUlt(heroId: string, role: Role, rarity: Rarity): void {
+  /**
+   * Smart Anti-Fatigue Hero Ultimate Voice Router:
+   * - Manual tap (`isManual = true`): plays immediately (prefers real archival clip; falls back to role clip).
+   * - Auto-battle (`isManual = false`):
+   *   • NEVER spams generic AI-TTS role lines ("여론 총공세! 팩폭 난사 개시!" eliminated from auto-loop!)
+   *   • Only plays genuine archival clips in 'HIGHLIGHT' mode with a 35s global + 60s per-hero cooldown!
+   */
+  playHeroUlt(heroId: string, role: Role, rarity: Rarity, isManual = false): void {
+    if (!this.enabled || this.mode === 'OFF') return;
     const now = Date.now();
-    // Prevent voice spam during fast 3x auto-battle
-    const cd = rarity === 'TRANSCENDENT' || rarity === 'MYTHIC' ? 4200 : 6500;
-    if (now - this.lastUltAt < cd) return;
-    this.lastUltAt = now;
+    const realClip = this.pickRealHeroClip(heroId);
 
-    const female = isFemaleHero(heroId);
-    const sex = female ? 'f' : 'm';
-    let voiceRole = 'warrior';
-    if (role === 'TANK') voiceRole = 'tank';
-    else if (role === 'RANGED') voiceRole = 'ranged';
-    else if (role === 'SUPPORT') voiceRole = 'support';
-    else if (role === 'MELEE') {
-      // Split MELEE heroes between heavy warrior / agile assassin / prosecutor mage vibes deterministically
-      const hash = heroId.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
-      voiceRole = hash % 3 === 0 ? 'assassin' : hash % 3 === 1 ? 'mage' : 'warrior';
+    if (isManual) {
+      if (now - this.lastManualUltAt < 1200) return;
+      this.lastManualUltAt = now;
+      if (realClip) {
+        this.heroLastVoiceAt.set(heroId, now);
+        this.play(realClip, 3, 600);
+        return;
+      }
+      const female = isFemaleHero(heroId);
+      const sex = female ? 'f' : 'm';
+      let voiceRole = 'warrior';
+      if (role === 'TANK') voiceRole = 'tank';
+      else if (role === 'RANGED') voiceRole = 'ranged';
+      else if (role === 'SUPPORT') voiceRole = 'support';
+      else if (role === 'MELEE') {
+        const hash = heroId.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+        voiceRole = hash % 3 === 0 ? 'assassin' : hash % 3 === 1 ? 'mage' : 'warrior';
+      }
+      this.play(`ult_${voiceRole}_${sex}` as VoiceClipId, 2, 1200);
+      return;
     }
-    const clipId = `ult_${voiceRole}_${sex}` as VoiceClipId;
-    this.play(clipId, rarity === 'TRANSCENDENT' ? 2 : 1, 2500);
+
+    // Auto-battle: skip completely in 'IMPORTANT' mode or for heroes without real archival clips!
+    if (this.mode === 'IMPORTANT' || !realClip) return;
+    if (now - this.lastAutoUltAt < AUTO_ULT_VOICE_COOLDOWN_MS) return;
+    const lastHeroAt = this.heroLastVoiceAt.get(heroId) ?? 0;
+    if (now - lastHeroAt < HERO_SAME_VOICE_COOLDOWN_MS) return;
+
+    this.lastAutoUltAt = now;
+    this.heroLastVoiceAt.set(heroId, now);
+    void rarity;
+    this.play(realClip, 2, 3000);
   }
 
   playSummonReveal(rarity: Rarity, heroId?: string): void {
+    if (!this.enabled || this.mode === 'OFF') return;
+    if (heroId) {
+      const realClip = this.pickRealHeroClip(heroId);
+      if (realClip && (rarity === 'TRANSCENDENT' || rarity === 'MYTHIC' || rarity === 'LEGEND')) {
+        this.play(realClip, 3, 500);
+        return;
+      }
+    }
     if (rarity === 'TRANSCENDENT') {
       this.play('summon_transcendent', 3, 600);
     } else if (rarity === 'MYTHIC') {
@@ -195,32 +286,56 @@ class VoiceEngine {
   }
 
   playPlazaGreeting(heroId: string): void {
+    if (!this.enabled || this.mode === 'OFF') return;
+    const realClip = this.pickRealHeroClip(heroId);
+    if (realClip) {
+      this.play(realClip, 2, 1500);
+      return;
+    }
     const female = isFemaleHero(heroId);
     const pool: VoiceClipId[] = female
       ? ['plaza_f1', 'plaza_f2']
       : ['plaza_m1', 'plaza_m2', 'plaza_m3'];
     const pick = pool[Math.floor(Math.random() * pool.length)];
-    this.play(pick, 2, 1100);
+    this.play(pick, 2, 2200);
   }
 
   playHarvest(): void {
-    this.play('plaza_harvest', 2, 1200);
+    if (this.mode === 'IMPORTANT') return;
+    this.play('plaza_harvest', 2, 4000);
   }
 
-  playBossWarning(): void {
-    this.play('ann_boss', 2, 4500);
+  playBossWarning(bossHeroId?: string): void {
+    if (!this.enabled || this.mode === 'OFF') return;
+    if (bossHeroId) {
+      const realClip = this.pickRealHeroClip(bossHeroId);
+      if (realClip) {
+        this.heroLastVoiceAt.set(bossHeroId, Date.now());
+        this.play(realClip, 3, 1200);
+        return;
+      }
+    }
+    const now = Date.now();
+    if (now - this.lastBossAnnounceAt < 18_000) return;
+    this.lastBossAnnounceAt = now;
+    this.play('ann_boss', 2, 8000);
   }
 
   playVictory(): void {
-    this.play('ann_victory', 2, 3500);
+    if (this.mode === 'IMPORTANT') return;
+    this.play('ann_victory', 2, 16_000);
   }
 
   playUnlock(): void {
-    this.play('ann_unlock', 3, 1000);
+    this.play('ann_unlock', 3, 2500);
   }
 
   playFever(): void {
-    this.play('ann_fever', 2, 5000);
+    if (this.mode === 'IMPORTANT') return;
+    const now = Date.now();
+    if (now - this.lastFeverAt < 45_000) return;
+    this.lastFeverAt = now;
+    this.play('ann_fever', 2, 20_000);
   }
 }
 

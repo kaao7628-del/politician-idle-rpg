@@ -76,6 +76,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     toggleGlobalSatireMode,
     toggleSfx,
     toggleBgm,
+    cycleVoiceMode,
     toggleScreenShake,
     toggleEcoMode,
     exportSaveCode,
@@ -442,6 +443,45 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="min-w-[74px]"
                 >
                   {state.sfxEnabled ? '켜짐' : '꺼짐'}
+                </Button>
+              </div>
+
+              <div className="p-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <SoundIcon
+                    size={18}
+                    muted={state.voiceMode === 'OFF' || !state.sfxEnabled}
+                    className="text-amber-300 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-label text-tx-hi">정치인 육성 · 보이스 빈도</div>
+                    <div className="text-cap text-tx-lo">
+                      {(state.voiceMode || 'HIGHLIGHT') === 'HIGHLIGHT'
+                        ? '보스·수동스킬 + 35초 쿨타임 실제 육성 하이라이트 (피로도 방지)'
+                        : state.voiceMode === 'IMPORTANT'
+                          ? '자동전투 보이스 생략 · 보스 등장/수동스킬/소환만 재생'
+                          : '음성 대사 완전 끄기 (타격·스킬 효과음만 유지)'}
+                    </div>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant={
+                    (state.voiceMode || 'HIGHLIGHT') === 'HIGHLIGHT'
+                      ? 'gold'
+                      : state.voiceMode === 'IMPORTANT'
+                        ? 'patina'
+                        : 'ink'
+                  }
+                  onClick={cycleVoiceMode}
+                  hapticTap
+                  className="min-w-[84px] shrink-0"
+                >
+                  {(state.voiceMode || 'HIGHLIGHT') === 'HIGHLIGHT'
+                    ? '하이라이트'
+                    : state.voiceMode === 'IMPORTANT'
+                      ? '핵심만'
+                      : '음성 OFF'}
                 </Button>
               </div>
 

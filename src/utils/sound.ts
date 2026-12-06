@@ -397,6 +397,24 @@ class SoundEngine {
     return this.bgmEnabled;
   }
 
+  /**
+   * Smoothly ducks BGM bus during real politician voice clips so speech cuts through cleanly.
+   */
+  duckBgm(durationMs = 2200) {
+    if (!this.ctx || !this.bgmBus || this.ctx.state !== 'running') return;
+    try {
+      const now = this.ctx.currentTime;
+      const durSec = Math.max(0.4, Math.min(5, durationMs / 1000));
+      this.bgmBus.gain.cancelScheduledValues(now);
+      this.bgmBus.gain.setValueAtTime(this.bgmBus.gain.value, now);
+      this.bgmBus.gain.linearRampToValueAtTime(0.32, now + 0.06);
+      this.bgmBus.gain.setValueAtTime(0.32, now + durSec - 0.18);
+      this.bgmBus.gain.linearRampToValueAtTime(0.76, now + durSec);
+    } catch {
+      // ignore scheduling edge cases
+    }
+  }
+
   setBgmTrack(track: BgmTrack) {
     if (this.currentTrack === track) return;
     this.currentTrack = track;

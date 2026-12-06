@@ -24,11 +24,12 @@ export const PhaserGame: React.FC = () => {
       backgroundColor: '#0f172a',
       antialias: true,
       antialiasGL: false,
-      roundPixels: true,
+      roundPixels: false,
       render: {
         antialias: true,
         antialiasGL: false,
-        roundPixels: true,
+        roundPixels: false,
+        mipmapFilter: 'LINEAR',
         powerPreference: 'low-power',
       },
       scale: {

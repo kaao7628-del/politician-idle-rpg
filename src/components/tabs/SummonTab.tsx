@@ -130,9 +130,9 @@ export const SummonTab: React.FC<SummonTabProps> = ({
     if (res) onShowResults(res, 'HERO', loop, useWeeklyPickup);
   };
 
-  const handleRelicPull = () => {
+  const handleRelicPull = (autoLoop = false) => {
     const res = summonRelics(10);
-    if (res) onShowResults(res, 'RELIC', false);
+    if (res) onShowResults(res, 'RELIC', autoLoop);
   };
 
   const handleBuyPackage = (pkgId: string) => {
@@ -426,35 +426,49 @@ export const SummonTab: React.FC<SummonTabProps> = ({
             </div>
           </div>
 
-          {/* 2. Relic Summon */}
-          <div className="ui-frame p-3 flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className="rarity-frame w-11 h-11 shrink-0 flex items-center justify-center"
-                data-rarity="EPIC"
-              >
-                <RelicIcon size={24} />
-              </div>
-              <div className="min-w-0">
-                <div className="font-display text-label text-tx-hi truncate">유물 소환</div>
-                <div className="text-cap text-tx-lo truncate">
-                  법안 · 보좌관 영구 패시브 획득
+          {/* 2. Relic Summon (with Auto-Summon!) */}
+          <div className="ui-frame p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="rarity-frame w-11 h-11 shrink-0 flex items-center justify-center"
+                  data-rarity="EPIC"
+                >
+                  <RelicIcon size={24} />
+                </div>
+                <div className="min-w-0">
+                  <div className="font-display text-label text-tx-hi truncate">유물 소환</div>
+                  <div className="text-cap text-tx-lo truncate">
+                    법안 · 보좌관 영구 패시브 획득 (Lv.999)
+                  </div>
                 </div>
               </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Button
+                  variant="gold"
+                  size="sm"
+                  hapticTap
+                  onClick={() => handleRelicPull(false)}
+                  className="!min-h-[44px] shrink-0"
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <span>10회</span>
+                    <DiaIcon size={13} />
+                    <span className="num">1.5K</span>
+                  </span>
+                </Button>
+                <Button
+                  variant="patina"
+                  size="sm"
+                  hapticTap
+                  leftIcon={<AutoIcon size={14} />}
+                  onClick={() => handleRelicPull(true)}
+                  className="!min-h-[44px] shrink-0"
+                >
+                  자동 소환
+                </Button>
+              </div>
             </div>
-            <Button
-              variant="patina"
-              size="sm"
-              hapticTap
-              onClick={handleRelicPull}
-              className="!min-h-[44px] shrink-0"
-            >
-              <span className="inline-flex items-center gap-1">
-                <span>10회</span>
-                <DiaIcon size={13} />
-                <span className="num">1.5K</span>
-              </span>
-            </Button>
           </div>
 
           {/* 3. 특활비 → 여론조사 주사위 교환 */}

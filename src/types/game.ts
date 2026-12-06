@@ -210,11 +210,13 @@ export interface HeroPotential {
 export type HeroPotentialState = HeroPotential;
 
 export type TraitBranch = 'HARD' | 'TANK' | 'FUND';
+export type TraitTier = 1 | 2 | 3 | 4 | 5;
+export type VoiceMode = 'HIGHLIGHT' | 'IMPORTANT' | 'OFF';
 
 export interface TraitNodeDef {
   id: string;
   branch: TraitBranch;
-  tier: 1 | 2 | 3 | 4;
+  tier: TraitTier;
   name: string;
   maxLv: number;
   costPerLv: number;
@@ -575,6 +577,7 @@ export interface GameState {
   vipPassActive: boolean;  // 광고제거 · 3배속 영구 패스
   sfxEnabled: boolean;
   bgmEnabled: boolean;
+  voiceMode?: VoiceMode;
   screenShakeEnabled: boolean;
   ecoMode: boolean;
   ownedPackages: Record<string, number>;

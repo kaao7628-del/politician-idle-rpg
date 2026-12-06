@@ -1,13 +1,14 @@
-import { TraitBranch, TraitNodeDef } from '../types/game';
+import { TraitBranch, TraitNodeDef, TraitTier } from '../types/game';
 
 export const TRAIT_UNLOCK_STAGE = 12;
 export const TRAIT_RESET_DIA_COST = 50000;
 
-export const TRAIT_TIER_REQ: Record<1 | 2 | 3 | 4, number> = {
+export const TRAIT_TIER_REQ: Record<TraitTier, number> = {
   1: 0,
   2: 10,
   3: 20,
   4: 35,
+  5: 50,
 };
 
 export const TRAIT_BRANCH_ORDER: TraitBranch[] = ['HARD', 'TANK', 'FUND'];
@@ -83,6 +84,15 @@ export const TRAIT_NODES: TraitNodeDef[] = [
     costPerLv: 5,
     desc: () => 'FEVER 지속 +3초, FEVER 중 최종 피해 +30%',
   },
+  {
+    id: 'hard_mastery',
+    branch: 'HARD',
+    tier: 5,
+    name: '헌정 초월 공세',
+    maxLv: 999,
+    costPerLv: 2,
+    desc: (lv) => `공격력 +${lv * 4}% · 보스 피해 +${lv * 3}% (잉여 포인트 무한 당론)`,
+  },
 
   // 방탄파 (TANK)
   {
@@ -130,6 +140,15 @@ export const TRAIT_NODES: TraitNodeDef[] = [
     costPerLv: 5,
     desc: () => '전투당 1회 첫 아군 사망 시 HP 50%로 부활',
   },
+  {
+    id: 'tank_mastery',
+    branch: 'TANK',
+    tier: 5,
+    name: '영구 집권 철벽',
+    maxLv: 999,
+    costPerLv: 2,
+    desc: (lv) => `체력 +${lv * 5}% · 방어력 +${lv * 4}% (잉여 포인트 무한 당론)`,
+  },
 
   // 특활비파 (FUND)
   {
@@ -176,6 +195,15 @@ export const TRAIT_NODES: TraitNodeDef[] = [
     maxLv: 1,
     costPerLv: 5,
     desc: () => '일일 던전 보상 +30%, 던전별 무료 입장 +1/일',
+  },
+  {
+    id: 'fund_mastery',
+    branch: 'FUND',
+    tier: 5,
+    name: '국가 예산 장악',
+    maxLv: 999,
+    costPerLv: 2,
+    desc: (lv) => `세비 획득 +${lv * 8}% · 지지율 획득 +${lv * 8}% (잉여 포인트 무한 당론)`,
   },
 ];
 

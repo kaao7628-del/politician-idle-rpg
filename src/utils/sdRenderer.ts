@@ -44,7 +44,7 @@ export function generateFallbackSvgDataUrl(hero: CharacterDef): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-export const SD_HERO_CANVAS_SIZE = 256;
+export const SD_HERO_CANVAS_SIZE = 512;
 
 let ecoRenderMode = false;
 
@@ -57,18 +57,16 @@ export function isEcoRenderMode(): boolean {
 }
 
 /**
- * Thermal-safe DPR cap (v1.9.0):
- * - Capping mobile WebGL DPR from 3.0 -> 1.5 cuts GPU fragment fill-rate by 75% (4x fewer pixels)
- * - Eco mode caps DPR to 1.15 (~6.8x fewer GPU pixels vs 3x Retina) for cool multi-hour sessions.
+ * Crisp QHD/Retina DPR with Eco Thermal Fallback (v2.1.0):
+ * - Normal mode renders up to 2.75x Retina DPR + 512x512 POT textures so flagship AMOLED screens
+ *   (e.g., Xiaomi 15 Ultra / Galaxy S / iPhone Pro) look razor-sharp while keeping 0-alloc VFX pools!
+ * - Eco mode (`절전 ON`) drops DPR to 1.2x + 30FPS for ultra-low battery/thermal sessions.
  */
 export function getRenderDpr(): number {
   if (typeof window === 'undefined') return 1;
   const raw = Math.max(1, window.devicePixelRatio || 1);
-  if (ecoRenderMode) return Math.min(raw, 1.15);
-  const isMobileViewport =
-    window.innerWidth <= 520 ||
-    (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
-  return Math.min(raw, isMobileViewport ? 1.5 : 1.75);
+  if (ecoRenderMode) return Math.min(raw, 1.2);
+  return Math.min(raw, 2.75);
 }
 
 export async function renderHeroToCanvas(

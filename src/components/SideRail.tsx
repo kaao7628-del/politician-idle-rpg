@@ -1,7 +1,7 @@
 import React from 'react';
 import { DISH_UNLOCK_STAGE } from '../data/dishes';
 import { haptic } from '../hooks/useHoldRepeat';
-import { useGame } from '../state/gameStore';
+import { useBattleHud, useGame } from '../state/gameStore';
 import { getFtueUnlocks } from '../systems/ftue';
 import { countClaimableSeasonPassRewards, normalizeSeasonPass } from '../systems/seasonPass';
 import {
@@ -188,7 +188,8 @@ export const SideRailLeft: React.FC<SideRailLeftProps> = ({
  * Right battle control rail inside the battle frame (§1.5.3).
  */
 export const SideRailRight: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
-  const { state, hud, toggleAutoBoss, challengeBossNow } = useGame();
+  const { state, toggleAutoBoss, challengeBossNow } = useGame();
+  const { hud } = useBattleHud();
   const ftueUnlocks = getFtueUnlocks(state);
 
   if (hud.mode !== 'IDLE_STAGE' || !ftueUnlocks.rightRailUnlocked) return null;

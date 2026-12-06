@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { getStageEnemyStats } from '../../data/monsters';
 import { haptic } from '../../hooks/useHoldRepeat';
-import { useGame } from '../../state/gameStore';
+import { useBattleMode, useGame } from '../../state/gameStore';
 import {
   computeWorldBossRewards,
   nextWorldBossTierThreshold,
@@ -78,7 +78,8 @@ const PHASE_ACCENT: Record<0 | 1 | 2 | 3, { badge: string; border: string; note:
 };
 
 export const WorldBossCard: React.FC = () => {
-  const { state, hud, enterWorldBoss } = useGame();
+  const { state, enterWorldBoss } = useGame();
+  const battleMode = useBattleMode();
   const bgUrl = resolveBgUrl('assets/bg/bg_plenary.jpg');
 
   const isUnlocked = state.maxStage >= WORLD_BOSS_UNLOCK_STAGE;
@@ -175,7 +176,7 @@ export const WorldBossCard: React.FC = () => {
           )
         );
 
-  const isBusyInMode = hud.mode !== 'IDLE_STAGE';
+  const isBusyInMode = battleMode !== 'IDLE_STAGE';
   const hasFreeAttempts = wb.attemptsLeft > 0;
   const canBuyExtra =
     !hasFreeAttempts &&

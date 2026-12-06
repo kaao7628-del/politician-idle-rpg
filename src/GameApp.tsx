@@ -23,7 +23,7 @@ import {
   parseHash,
   stripPlayCodeFromUrl,
 } from './router';
-import { GameProvider, useGame } from './state/gameStore';
+import { GameProvider, useBattleMode, useGame } from './state/gameStore';
 import { localTodayKey } from './systems/daily';
 import { isFtueBypassed } from './systems/ftue';
 import { canClaimAttendanceToday } from './systems/missions';
@@ -196,19 +196,20 @@ const DRAWER_TAB_TITLES: Record<BottomTabId, string> = {
 };
 
 const GameShell: React.FC = () => {
-  const { state, hud, offlineReward, unlockAccess, saveNow } = useGame();
+  const { state, offlineReward, unlockAccess, saveNow } = useGame();
+  const battleMode = useBattleMode();
 
   const [activeTab, setActiveTab] = useState<BottomTabId | null>(null);
-  const prevHudModeRef = useRef(hud.mode);
+  const prevHudModeRef = useRef(battleMode);
 
   // Auto-collapse bottom drawer when entering a live special battle (Dungeon/Tower/PvP/WorldBoss)
   // so the 60FPS arena opens full-height instead of staying squished behind the drawer.
   useEffect(() => {
-    if (prevHudModeRef.current === 'IDLE_STAGE' && hud.mode !== 'IDLE_STAGE') {
+    if (prevHudModeRef.current === 'IDLE_STAGE' && battleMode !== 'IDLE_STAGE') {
       setActiveTab(null);
     }
-    prevHudModeRef.current = hud.mode;
-  }, [hud.mode]);
+    prevHudModeRef.current = battleMode;
+  }, [battleMode]);
   const [upgradeSubTab, setUpgradeSubTab] = useState<UpgradeSubTab>('UPGRADE');
   const [upgradeNavNonce, setUpgradeNavNonce] = useState(0);
   const [heroesSubTab, setHeroesSubTab] = useState<HeroesSubTab>('HEROES');
@@ -457,6 +458,7 @@ const GameShell: React.FC = () => {
     <div
       className="game-root w-full h-[100dvh] flex justify-center"
       data-no-shake={state.screenShakeEnabled === false ? 'true' : undefined}
+      data-eco-mode={state.ecoMode ? 'true' : undefined}
     >
       {/* 9:16 Mobile Portrait Frame — ALL overlays/sheets render strictly inside here */}
       <div className="relative w-full max-w-[460px] h-full flex flex-col overflow-hidden border-x border-gold-700/45 bg-ink-950 shadow-[0_0_60px_rgba(0,0,0,0.92)]">

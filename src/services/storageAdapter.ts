@@ -244,6 +244,7 @@ export function migrateSave(raw: Partial<GameState>, def: GameState): GameState 
   s.bgmEnabled = typeof raw.bgmEnabled === 'boolean' ? raw.bgmEnabled : true;
   s.screenShakeEnabled =
     typeof raw.screenShakeEnabled === 'boolean' ? raw.screenShakeEnabled : true;
+  s.ecoMode = typeof raw.ecoMode === 'boolean' ? raw.ecoMode : false;
   s.ownedPackages = raw.ownedPackages ? { ...raw.ownedPackages } : {};
   if (s.vipPassActive && !s.ownedPackages.pkg_ad_remove_vip) {
     s.ownedPackages.pkg_ad_remove_vip = 1;

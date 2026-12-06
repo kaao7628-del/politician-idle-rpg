@@ -75,7 +75,7 @@ export const CpDeltaTicker: React.FC = () => {
       className="absolute bottom-[74px] left-2.5 z-20 pointer-events-none animate-cp-rise"
     >
       <div
-        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-sm border shadow-frame backdrop-blur-sm ${
+        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-sm border shadow-frame ${
           isPositive
             ? 'bg-ink-950/95 border-patina-400/80 text-patina-200'
             : 'bg-ink-950/95 border-dan-400/80 text-dan-300'

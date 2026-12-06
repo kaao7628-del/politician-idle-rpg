@@ -1,6 +1,6 @@
 import React from 'react';
 import { haptic } from '../hooks/useHoldRepeat';
-import { useGame } from '../state/gameStore';
+import { useBattleHud, useGame } from '../state/gameStore';
 import { RARITY_META } from '../types/game';
 import {
   ApprovalExp,
@@ -24,7 +24,7 @@ import { HeroAvatar } from './HeroAvatar';
  * Positioned dynamically from `--hud-h` so nothing ever collides with TopHud or SideRail.
  */
 export const BattleOverlays: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
-  const { hud, bossWarning, cutIn } = useGame();
+  const { hud, bossWarning, cutIn } = useBattleHud();
   const feverOn = hud.feverActiveSec > 0;
 
   const warningHeader = (() => {
@@ -135,7 +135,7 @@ export const BattleOverlays: React.FC<{ compact?: boolean }> = ({ compact = fals
           }`}
         >
           <div
-            className={`animate-cutin relative overflow-hidden w-full max-w-[296px] min-h-[54px] rounded-sm border-2 backdrop-blur-sm flex items-center gap-2.5 px-2.5 py-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.85)] ${
+            className={`animate-cutin relative overflow-hidden w-full max-w-[296px] min-h-[54px] rounded-sm border-2 flex items-center gap-2.5 px-2.5 py-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.85)] ${
               cutIn.rarity === 'TRANSCENDENT'
                 ? 'bg-gradient-to-r from-[#2c1f05]/95 via-ink-950/95 to-[#3b1512]/95 border-gold-300'
                 : cutIn.rarity === 'MYTHIC'

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
-import { getRenderDpr } from '../utils/sdRenderer';
+import { getRenderDpr, isEcoRenderMode } from '../utils/sdRenderer';
+import { EventBus, EVT } from './EventBus';
 import { BattleScene } from './scenes/BattleScene';
 
 export const PhaserGame: React.FC = () => {
@@ -22,13 +23,13 @@ export const PhaserGame: React.FC = () => {
       height: Math.round(cssHeight * dpr),
       backgroundColor: '#0f172a',
       antialias: true,
-      antialiasGL: true,
-      roundPixels: false,
+      antialiasGL: false,
+      roundPixels: true,
       render: {
         antialias: true,
-        antialiasGL: true,
-        mipmapFilter: 'LINEAR_MIPMAP_LINEAR',
-        powerPreference: 'high-performance',
+        antialiasGL: false,
+        roundPixels: true,
+        powerPreference: 'low-power',
       },
       scale: {
         mode: Phaser.Scale.NONE,
@@ -36,7 +37,8 @@ export const PhaserGame: React.FC = () => {
       },
       scene: [BattleScene],
       fps: {
-        target: 60,
+        target: isEcoRenderMode() ? 30 : 60,
+        limit: isEcoRenderMode() ? 30 : 60,
         forceSetTimeOut: false,
       },
     });
@@ -49,7 +51,7 @@ export const PhaserGame: React.FC = () => {
 
     gameRef.current = game;
 
-    const ro = new ResizeObserver(() => {
+    const applyResize = () => {
       if (!gameRef.current?.scale || !containerRef.current) return;
       const nextDpr = getRenderDpr();
       const w = Math.max(300, containerRef.current.clientWidth);
@@ -60,10 +62,50 @@ export const PhaserGame: React.FC = () => {
         gameRef.current.canvas.style.width = '100%';
         gameRef.current.canvas.style.height = '100%';
       }
+    };
+
+    const unsubPerf = EventBus.on<{ ecoMode: boolean }>(EVT.PERFORMANCE_MODE_CHANGED, ({ ecoMode }) => {
+      const g = gameRef.current;
+      if (!g) return;
+      // Dynamically adjust FPS cap & backing-buffer DPR with zero scene teardown
+      const loopAny = g.loop as unknown as { targetFps?: number; fpsLimit?: number; _limitRate?: number };
+      const cap = ecoMode ? 30 : 60;
+      loopAny.targetFps = cap;
+      loopAny.fpsLimit = cap;
+      loopAny._limitRate = 1000 / cap;
+      applyResize();
+    });
+
+    let hiddenPaused = false;
+    const onVisibility = () => {
+      const g = gameRef.current;
+      if (!g?.loop) return;
+      if (document.visibilityState === 'hidden') {
+        if (!hiddenPaused) {
+          hiddenPaused = true;
+          g.loop.sleep();
+        }
+      } else if (hiddenPaused) {
+        hiddenPaused = false;
+        g.loop.wake();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility, { passive: true });
+
+    let resizeTimer: number | null = null;
+    const ro = new ResizeObserver(() => {
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        resizeTimer = null;
+        applyResize();
+      }, 60);
     });
     ro.observe(el);
 
     return () => {
+      unsubPerf();
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       ro.disconnect();
       game.destroy(true);
       gameRef.current = null;

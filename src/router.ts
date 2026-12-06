@@ -10,14 +10,14 @@ export type Route =
   | { name: 'play'; code?: string };
 
 export const INVITE_CODE =
-  (import.meta.env.VITE_ACCESS_CODE as string | undefined) || 'yeouido777';
+  (import.meta.env?.VITE_ACCESS_CODE as string | undefined) || 'yeouido777';
 
 export const PENDING_INVITE_CODE_KEY = 'politician_idle_pending_code_v1';
 const LOCAL_SAVE_KEY = 'politician_idle_save_v1';
 
 /** Resolves a public root asset path safely across both `/` and `./` Vite `base`. */
 export function resolvePublicAsset(path: string): string {
-  const base = import.meta.env.BASE_URL || '/';
+  const base = import.meta.env?.BASE_URL || '/';
   if (path.startsWith('/') && base !== '/') {
     const cleanBase = base.endsWith('/') ? base : `${base}/`;
     if (cleanBase !== './' && path.startsWith(cleanBase)) {

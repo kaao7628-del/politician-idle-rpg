@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.8.4';
+export const APP_VERSION = '1.9.0';
 
 export const REMOTE_VERSION_URL =
   'https://kaao7628-del.github.io/politician-idle-rpg/downloads/latest.json';

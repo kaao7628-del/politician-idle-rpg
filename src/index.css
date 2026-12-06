@@ -529,3 +529,20 @@
   display: none !important;
   animation: none !important;
 }
+
+/* =========================================================
+ * Eco / Thermal Saver Mode (Settings -> 절전 · 발열 방지 모드)
+ * Pauses infinite decorative CSS animations to keep mobile GPUs cool.
+ * ========================================================= */
+.game-root[data-eco-mode='true'] .animate-float,
+.game-root[data-eco-mode='true'] .animate-petal-drift,
+.game-root[data-eco-mode='true'] .animate-lantern-glow,
+.game-root[data-eco-mode='true'] .shimmer-gold,
+.game-root[data-eco-mode='true'] .shimmer-rainbow,
+.game-root[data-eco-mode='true'] .animate-fever-border,
+.game-root[data-eco-mode='true'] .animate-town-idle,
+.game-root[data-eco-mode='true'] .animate-steam-rise,
+.game-root[data-eco-mode='true'] .animate-sunray-spin,
+.game-root[data-eco-mode='true'] .animate-door-spark {
+  animation: none !important;
+}

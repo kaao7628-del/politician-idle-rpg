@@ -1,6 +1,6 @@
 import React from 'react';
 import { skinService } from '../services/skinService';
-import { useGame } from '../state/gameStore';
+import { useHeroVisual } from '../state/gameStore';
 import { HeroVariant } from '../types/game';
 import { HeroPortrait } from './HeroPortrait';
 
@@ -17,9 +17,9 @@ export interface HeroAvatarProps {
 
 /**
  * Game-aware thin wrapper around provider-independent `HeroPortrait` (§3.4).
- * Injects the player's selected PRO/ANTI variant and custom face skin from `useGame()`.
+ * Subscribes ONLY to `useHeroVisual()` + `React.memo` so 117+ avatars never re-render on gold/HUD ticks.
  */
-export const HeroAvatar: React.FC<HeroAvatarProps> = ({
+export const HeroAvatar: React.FC<HeroAvatarProps> = React.memo(({
   heroId,
   variant,
   className = 'w-12 h-12',
@@ -29,7 +29,7 @@ export const HeroAvatar: React.FC<HeroAvatarProps> = ({
   loading = 'lazy',
   alt,
 }) => {
-  const { skinVersion, getHeroVariant } = useGame();
+  const { skinVersion, getHeroVariant } = useHeroVisual();
   const resolvedVariant = variant ?? getHeroVariant(heroId);
   const customFaceUrl = skinService.getSkinUrl(heroId);
 
@@ -47,4 +47,5 @@ export const HeroAvatar: React.FC<HeroAvatarProps> = ({
       dataSkinVersion={skinVersion}
     />
   );
-};
+});
+HeroAvatar.displayName = 'HeroAvatar';

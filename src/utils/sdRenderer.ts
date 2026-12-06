@@ -44,11 +44,31 @@ export function generateFallbackSvgDataUrl(hero: CharacterDef): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-export const SD_HERO_CANVAS_SIZE = 512;
+export const SD_HERO_CANVAS_SIZE = 256;
 
+let ecoRenderMode = false;
+
+export function setEcoRenderMode(enabled: boolean): void {
+  ecoRenderMode = Boolean(enabled);
+}
+
+export function isEcoRenderMode(): boolean {
+  return ecoRenderMode;
+}
+
+/**
+ * Thermal-safe DPR cap (v1.9.0):
+ * - Capping mobile WebGL DPR from 3.0 -> 1.5 cuts GPU fragment fill-rate by 75% (4x fewer pixels)
+ * - Eco mode caps DPR to 1.15 (~6.8x fewer GPU pixels vs 3x Retina) for cool multi-hour sessions.
+ */
 export function getRenderDpr(): number {
   if (typeof window === 'undefined') return 1;
-  return Math.min(Math.max(1, window.devicePixelRatio || 1), 3);
+  const raw = Math.max(1, window.devicePixelRatio || 1);
+  if (ecoRenderMode) return Math.min(raw, 1.15);
+  const isMobileViewport =
+    window.innerWidth <= 520 ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+  return Math.min(raw, isMobileViewport ? 1.5 : 1.75);
 }
 
 export async function renderHeroToCanvas(

@@ -1,11 +1,11 @@
-# SPEC.md — 정치인 키우기: 여의도 무한대전 (v1.8.2)
+# SPEC.md — 정치인 키우기: 여의도 무한대전 (v1.9.0)
 
 > **Single Source of Truth** — 이후 모든 작업·밸런스 조정·QA 시 전체 코드를 스캔하기 전에 이 문서만 먼저 참조합니다.
 
 ---
 
 ## 1. 기술 스택 & 배포 구조
-- **프론트/엔진**: Vite 6 + React 18 + TypeScript 5.7 + Tailwind CSS v3 + Phaser 3.87 WebGL (모바일 9:16 세로형, 3x Retina Hi-DPI, `512×512` POT 캔버스 텍스처)
+- **프론트/엔진**: Vite 6 + React 18 + TypeScript 5.7 + Tailwind CSS v3 + Phaser 3.87 WebGL (모바일 9:16 세로형, GPU 절전 DPR 캡 `1.5× / 절전 1.15×`, `antialiasGL: false`, `powerPreference: 'low-power'`, `256×256` 영웅 텍스처, 0-할당 BitmapFont+VFX 풀링)
 - **네이티브/호스팅**: Capacitor 6 Android Debug APK (`public/downloads/politician-idle-v1.0.apk`, `com.yeouido.politicianidle`) + GitHub Pages 24/7 무료 정적 호스팅 (`https://kaao7628-del.github.io/politician-idle-rpg/`) + Google Apps Script 24/7 클라우드 서버(랭킹·결투장·클라우드 세이브 ID)
 - **라우팅**: Hash SPA (`#/` 포털, `#/wiki` 117인 위키, `#/patch` 패치노트, `#/download` APK, `#/play` 및 `/?code=yeouido777` 자동 입장)
 - **로컬 서버 규칙**: 평소 로컬 개발 서버는 **항상 종료 상태 유지** (QA/프리뷰 시 임시 구동 후 반드시 `finally`에서 종료).
@@ -56,7 +56,12 @@
 - **전투 애니메이션 & 오디오/한국어 성우 보이스 (`BattleScene.ts`, `sound.ts`, `voice.ts`)**
   - 동적 그림자 깊이, 발걸음 흙먼지, 선딜→돌진→잔상 공격, 직군별 시그니처 궁극기 연출(방탄 돔/의사봉 X-슬래시/청문회 스포트라이트/총동원 파동), 승리 세리머니, 전설+ 만화 스피드라인 컷신
   - 4테마 멀티악기 스튜디오 그루브 BGM(스테레오 홀 리버브 + 로즈 코드 + 핑거 베이스 + 어쿠스틱 드럼 + 브라스 리드, 광장 전용 보사노바) + **26종 한국어 뉴럴 성우 보이스(`.mp3`)**
-- **모바일 최적화**: 전 226개 이미지 `.webp` 경량화(`22.69MB → 4.78MB`, `-78.9%`), 라우트·5대 탭·모달 `React.lazy` 코드 스플리팅(`index.js 363kB → 61kB`, `App.js 774kB → 328kB`), `loading="lazy" decoding="async"` 적용.
+- **모바일 최적화 & 발열·렉 방지 (`v1.9.0`)**:
+  - 전 226개 이미지 `.webp` 경량화(`22.69MB → 4.78MB`, `-78.9%`), 라우트·5대 탭·모달 `React.lazy` 코드 스플리팅(`index.js 363kB → 61kB`), `loading="lazy" decoding="async"`.
+  - **WebGL/VFX 풀링**: `PhaserGame.tsx` `antialiasGL: false` + `powerPreference: 'low-power'` + `visibilitychange` 자동 `sleep/wake` + `sdRenderer.ts` `256×256` 텍스처 & DPR 캡(`1.5×` 모바일 / `1.15×` 절전). `BattleScene.ts` `RetroFont` BitmapFont(`dmg_font`) + 5종 0-할당 풀(`dmgPool`/`sparkPool`/`ringPool`/`coinPool`/`hitFxPool`).
+  - **React 4중 컨텍스트 분리**: `gameStore.tsx`를 `GameContext` + `HeroVisualContext` + `BattleModeContext` + 독립 `<BattleHudProvider>`로 분리, `HeroAvatar` `React.memo`, WebGL 상단 `backdrop-blur-sm` 전면 제거, 8초 더티체크 자동저장.
+  - **오디오/광장 절전**: `sound.ts` FFT `ConvolverNode` 제거(경량 `DelayNode` 리버브) + 백그라운드 자동 suspend, `YeouidoTownPanel.tsx` 비표시/백그라운드 rAF 정지 및 10Hz 스로틀링.
+  - **절전 · 발열 방지 모드 (`state.ecoMode`)**: `SettingsModal` › `절전 · 발열 방지 모드` 토글 시 씬 재시작 없이 즉시 30FPS·1.15× DPR·경량 VFX·`data-eco-mode="true"` CSS 루프 정지.
 
 ---
 

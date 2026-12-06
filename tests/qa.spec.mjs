@@ -428,9 +428,31 @@ async function runSuite() {
       afterShakeToggle.noShakeAttr === 'true',
       `Expected .game-root[data-no-shake="true"], got ${afterShakeToggle.noShakeAttr}`
     );
-    await checkLayoutIntegrity(page, 390, 844, 'Settings Screen Shake Prevention 390x844');
+
+    // Touch Test 6B: Settings -> Eco / Thermal Saver Mode ("절전 · 발열 방지 모드") toggle + DOM attribute + state
+    const ecoToggle = page.locator('button[aria-label="절전 발열 방지 모드 토글"]').first();
+    await ecoToggle.scrollIntoViewIfNeeded();
+    assert(await ecoToggle.isVisible(), 'Eco / Thermal Saver toggle not visible in Settings');
+    await ecoToggle.tap();
+    await page.waitForTimeout(250);
+    const afterEcoToggle = await page.evaluate(() => ({
+      ecoMode: window.__GAME_STATE__?.ecoMode,
+      ecoAttr: document.querySelector('.game-root')?.getAttribute('data-eco-mode'),
+    }));
+    assert(
+      afterEcoToggle.ecoMode === true,
+      `Expected ecoMode=true after toggle, got ${afterEcoToggle.ecoMode}`
+    );
+    assert(
+      afterEcoToggle.ecoAttr === 'true',
+      `Expected .game-root[data-eco-mode="true"], got ${afterEcoToggle.ecoAttr}`
+    );
+    // Toggle back OFF so post-settings checks stay responsive, then verify layout
+    await ecoToggle.tap();
+    await page.waitForTimeout(200);
+    await checkLayoutIntegrity(page, 390, 844, 'Settings Screen Shake & Eco Mode 390x844');
     await dismissBlockingPopups(page);
-    record('Screen Shake Prevention Toggle', 'screenShakeEnabled true->false, data-no-shake="true"');
+    record('Screen Shake & Eco Thermal Mode Toggles', 'screenShakeEnabled true->false, ecoMode false->true->false');
 
     assert(consoleErrors.length === 0, `Console errors (390x844): ${consoleErrors.join(' | ')}`);
     assert(pageErrors.length === 0, `Page errors (390x844): ${pageErrors.join(' | ')}`);

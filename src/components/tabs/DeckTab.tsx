@@ -8,7 +8,7 @@ import {
   SYNERGIES,
 } from '../../data/synergies';
 import { haptic } from '../../hooks/useHoldRepeat';
-import { useGame } from '../../state/gameStore';
+import { useBattleMode, useGame } from '../../state/gameStore';
 import { getDispatchedHeroIds } from '../../systems/expedition';
 import {
   FORMATION_COL_ORDER,
@@ -165,13 +165,13 @@ export const DeckTab: React.FC = () => {
   const {
     state,
     bonuses,
-    hud,
     toggleDeckHero,
     autoBuildBestDeck,
     moveFormationHero,
     autoArrangeFormation,
     showToast,
   } = useGame();
+  const battleMode = useBattleMode();
 
   const [selectedSlotHeroId, setSelectedSlotHeroId] = useState<string | null>(null);
   const [selectedEmptyCell, setSelectedEmptyCell] = useState<FormationCoord | null>(null);
@@ -182,7 +182,7 @@ export const DeckTab: React.FC = () => {
 
   const undoTimerRef = useRef<number | null>(null);
   const formationMap = bonuses.formationMap;
-  const isBattleLocked = hud.mode !== 'IDLE_STAGE';
+  const isBattleLocked = battleMode !== 'IDLE_STAGE';
 
   useEffect(() => {
     return () => {

@@ -114,6 +114,7 @@ import {
   resolvePickupPityHero,
 } from '../src/systems/weeklyEvents';
 import { formatMult, formatNum } from '../src/utils/format';
+import { getRenderDpr, SD_HERO_CANVAS_SIZE, setEcoRenderMode } from '../src/utils/sdRenderer';
 import { sound } from '../src/utils/sound';
 import { CharacterDef, GameState, GearItem, HeroVariant, OwnedHero, RankingEntry } from '../src/types/game';
 
@@ -146,6 +147,7 @@ function makeDefaultState(): GameState {
     sfxEnabled: true,
     bgmEnabled: true,
     screenShakeEnabled: true,
+    ecoMode: false,
     ownedPackages: {},
     monthlyPassDaysLeft: 0,
     summonLevel: 1,
@@ -1163,7 +1165,7 @@ test('v1.5 Round 2 P0-2 & P1-1: Mid-battle formation lock & special-mode stat/ra
 
   const storeSrc = fs.readFileSync(path.resolve('src/state/gameStore.tsx'), 'utf8');
   assert.ok(
-    storeSrc.includes("if (hudRef.current.mode !== 'IDLE_STAGE')"),
+    storeSrc.includes("if (battleModeRef.current !== 'IDLE_STAGE')"),
     'gameStore must block deck & formation edits during non-IDLE special modes'
   );
 });
@@ -1629,6 +1631,79 @@ test('v1.8.1 Opus Audit Fixes: Speed-synced timers, Gear autoDeck, Ranged priori
     heroesTabSrc.includes('unlockedLineCount(selectedOwned.stars, selectedDef.rarity)'),
     'HeroesTab unlockHint must compare unlockedLineCount(stars, rarity)'
   );
+});
+
+test('v1.9.0 Performance & Thermal Overhaul: WebGL DPR cap, VFX pools, Context split, zero blur/convolver, ecoMode save', () => {
+  // 1. SD texture size & DPR caps
+  assert.equal(SD_HERO_CANVAS_SIZE, 256, 'SD hero canvas texture must be 256x256 for 4x lower VRAM');
+  setEcoRenderMode(false);
+  const normalDpr = getRenderDpr();
+  assert.ok(normalDpr >= 1 && normalDpr <= 1.75, `Normal DPR cap must be <=1.75 (got ${normalDpr})`);
+  setEcoRenderMode(true);
+  const ecoDpr = getRenderDpr();
+  assert.ok(ecoDpr >= 1 && ecoDpr <= 1.15, `Eco DPR cap must be <=1.15 (got ${ecoDpr})`);
+  setEcoRenderMode(false);
+
+  // 2. PhaserGame low-power, MSAA off, background sleep/wake, live eco FPS/DPR switch
+  const phaserSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/PhaserGame.tsx'), 'utf8');
+  assert.ok(phaserSrc.includes('antialiasGL: false'), 'PhaserGame must disable WebGL MSAA');
+  assert.ok(phaserSrc.includes("powerPreference: 'low-power'"), 'PhaserGame must request low-power GPU');
+  assert.ok(phaserSrc.includes('g.loop.sleep()') && phaserSrc.includes('g.loop.wake()'), 'PhaserGame must sleep/wake on visibilitychange');
+  assert.ok(phaserSrc.includes('EVT.PERFORMANCE_MODE_CHANGED'), 'PhaserGame must handle live ecoMode changes');
+
+  // 3. BattleScene zero-allocation pooled VFX + BitmapFont (zero this.add.text in damage/heal hot paths)
+  const bsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/scenes/BattleScene.ts'), 'utf8');
+  assert.ok(bsSrc.includes('RetroFont.Parse') && bsSrc.includes("'dmg_font'"), 'BattleScene must bake dmg_font BitmapFont');
+  assert.ok(
+    bsSrc.includes('dmgPool') && bsSrc.includes('sparkPool') && bsSrc.includes('ringPool') && bsSrc.includes('coinPool') && bsSrc.includes('hitFxPool'),
+    'BattleScene must initialize all 5 zero-allocation VFX pools'
+  );
+  const dmgFnMatch = bsSrc.match(/private spawnDamageNumber[\s\S]*?private spawnStatusTag/);
+  assert.ok(dmgFnMatch && !dmgFnMatch[0].includes('this.add.text('), 'spawnDamageNumber must not allocate Phaser.Text');
+  const healFnMatch = bsSrc.match(/private healUnit[\s\S]*?private spawnCoinFountain/);
+  assert.ok(healFnMatch && !healFnMatch[0].includes('this.add.text('), 'healUnit must not allocate Phaser.Text');
+
+  // 4. React Context split + HeroAvatar React.memo isolation
+  const storeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/state/gameStore.tsx'), 'utf8');
+  assert.ok(
+    storeSrc.includes('BattleHudProvider') &&
+      storeSrc.includes('export function useBattleHud') &&
+      storeSrc.includes('export function useBattleMode') &&
+      storeSrc.includes('export function useHeroVisual'),
+    'gameStore must expose isolated BattleHud, BattleMode, and HeroVisual contexts'
+  );
+  assert.ok(storeSrc.includes('lastSavedStateRef.current === stateRef.current'), 'Autosave must be dirty-checked');
+
+  const avatarSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/HeroAvatar.tsx'), 'utf8');
+  assert.ok(avatarSrc.includes('useHeroVisual') && avatarSrc.includes('React.memo'), 'HeroAvatar must use React.memo + useHeroVisual');
+  assert.ok(!avatarSrc.includes('useGame('), 'HeroAvatar must not subscribe to monolithic useGame()');
+
+  // 5. Zero backdrop-blur over live 60FPS WebGL arena
+  for (const rel of [
+    'src/components/SkillDock.tsx',
+    'src/components/BattleOverlays.tsx',
+    'src/components/CpDeltaTicker.tsx',
+  ]) {
+    const src = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    assert.ok(!src.includes('backdrop-blur'), `${rel} must not use backdrop-blur over live WebGL`);
+  }
+
+  // 6. Lightweight audio reverb (zero FFT ConvolverNode) & visibility suspend
+  const soundSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/utils/sound.ts'), 'utf8');
+  assert.ok(!soundSrc.includes('createConvolver'), 'sound.ts must not run heavy FFT ConvolverNode');
+  assert.ok(soundSrc.includes('visibilitychange') && soundSrc.includes('ctx.suspend()'), 'sound.ts must suspend audio in background');
+
+  // 7. ecoMode persistence across migrateSave & save-code roundtrip
+  const def = makeDefaultState();
+  const legacyMigrated = migrateSave({ stage: 5 }, def);
+  assert.equal(legacyMigrated.ecoMode, false, 'Legacy saves default ecoMode to false');
+  const ecoState: GameState = { ...def, ecoMode: true };
+  const code = encodeSaveCode(ecoState);
+  const decoded = decodeSaveCode(code, def);
+  assert.equal(decoded.ok, true);
+  if (decoded.ok) {
+    assert.equal(decoded.state.ecoMode, true, 'Save code roundtrip must preserve ecoMode=true');
+  }
 });
 
 console.log(`\nResult: ${passed} passed, ${failed} failed`);

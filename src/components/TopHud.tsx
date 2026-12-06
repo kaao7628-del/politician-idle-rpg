@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { DAILY_CASH_STIPEND_WON } from '../data/cashPackages';
-import { useGame } from '../state/gameStore';
+import { useBattleHud, useGame } from '../state/gameStore';
 import {
   computeWorldBossTier,
   WORLD_BOSS_PHASES,
@@ -41,7 +41,8 @@ export const TopHud: React.FC<TopHudProps> = ({
   onOpenProfile,
   onOpenShop,
 }) => {
-  const { state, bonuses, hud, cycleGameSpeed, abandonBattle } = useGame();
+  const { state, bonuses, cycleGameSpeed, abandonBattle } = useGame();
+  const { hud } = useBattleHud();
   const { openOverlay, closeOverlay } = useOverlay();
   const hudRef = useRef<HTMLDivElement>(null);
 

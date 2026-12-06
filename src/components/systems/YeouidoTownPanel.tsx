@@ -396,14 +396,20 @@ export const YeouidoTownPanel: React.FC = () => {
     setActors(next);
   }, [wanderingKey, isDiningActive]);
 
-  // Smooth rAF wandering + pairwise separation repulsion solver (zero overlap guaranteed!)
+  // Smooth rAF wandering + pairwise separation repulsion solver (paused off-plaza / hidden; 10Hz state commits)
   useEffect(() => {
-    if (wanderingHeroIds.length === 0) return;
+    if (townView !== 'PLAZA' || wanderingHeroIds.length === 0) return;
     let rafId = 0;
     let lastTs = performance.now();
     let accumFlush = 0;
+    const flushIntervalMs = state.ecoMode ? 160 : 100;
 
     const step = (ts: number) => {
+      if (document.hidden) {
+        lastTs = ts;
+        rafId = window.requestAnimationFrame(step);
+        return;
+      }
       const dtMs = Math.min(80, Math.max(0, ts - lastTs));
       lastTs = ts;
       const dtSec = dtMs / 1000;
@@ -469,7 +475,7 @@ export const YeouidoTownPanel: React.FC = () => {
       }
 
       accumFlush += dtMs;
-      if (accumFlush >= 42) {
+      if (accumFlush >= flushIntervalMs) {
         accumFlush = 0;
         setActors(list.map((a) => ({ ...a })));
       }
@@ -479,7 +485,7 @@ export const YeouidoTownPanel: React.FC = () => {
 
     rafId = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(rafId);
-  }, [wanderingKey, isDiningActive, wanderingHeroIds.length]);
+  }, [townView, state.ecoMode, wanderingKey, isDiningActive, wanderingHeroIds.length]);
 
   useEffect(() => {
     return () => {
@@ -1059,7 +1065,7 @@ export const YeouidoTownPanel: React.FC = () => {
                   zIndex,
                   transform: 'translate(-50%, -74%)',
                 }}
-                className="absolute min-w-[48px] min-h-[52px] flex flex-col items-center justify-end cursor-pointer focus:outline-none group"
+                className="absolute min-w-[48px] min-h-[52px] flex flex-col items-center justify-end cursor-pointer focus:outline-none group transition-[left,top] duration-100 ease-linear"
               >
                 {/* Hero Sprite with Smooth Walk Bob or Tap Hop */}
                 <div

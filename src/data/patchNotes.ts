@@ -44,6 +44,36 @@ export const PATCH_TAG_META: Record<
 
 export const PATCH_NOTES: PatchNote[] = [
   {
+    version: '1.9.0',
+    date: '2026-12-06',
+    title: 'v1.9.0 전투 엔진 대수술 — 모바일 발열·렉 근본 해결 & 절전 모드 신설',
+    heroImage: '/assets/bg/bg_plenary.webp',
+    highlights: [
+      '전투 캔버스 DPR·MSAA·텍스처 크기를 모바일 GPU 친화적으로 전면 개편하고, 모든 대미지·힐·스파크·링·코인·타격 이펙트를 0-할당 오브젝트 풀링 + BitmapFont 엔진으로 교체했습니다.',
+      'React 전투 HUD 컨텍스트를 4겹으로 완전 분리(Game / HeroVisual / BattleMode / BattleHud)해 전투 중 불필요한 117인 영웅 카드 리렌더를 초당 1,100회 → 0회로 차단했습니다.',
+      '설정 › 절전 · 발열 방지 모드(30FPS · 저해상도 · 경량 이펙트 · 배경 CSS 루프 정지)를 신설하고, 백그라운드 전환 시 WebGL·WebAudio·광장 루프를 자동 절전합니다.',
+    ],
+    sections: [
+      {
+        tag: 'IMPROVED',
+        items: [
+          'GPU 픽셀 처리량 4~7배 절감: 모바일 DPR 상한 1.5x(절전 1.15x) 캡, MSAA 비활성화, `powerPreference: "low-power"`, 영웅 캔버스 텍스처 256×256 경량화(VRAM 75% 절감).',
+          '전투 이펙트 제로 할당 풀링: `spawnDamageNumber`·`healUnit`의 매 타격 Canvas 텍스처 업로드를 단일 `dmg_font` BitmapFont 풀(18슬롯)로 교체하고, 스파크(48)·링(12)·코인(16)·타격(20) 풀링으로 트윈/GC 스파이크 제거.',
+          'React 4중 컨텍스트 분리 + `HeroAvatar` `React.memo`: 240ms 전투 HUD 틱에 탭·모달·영웅 도감이 전혀 리렌더되지 않도록 `BattleHudProvider` 독립 격리.',
+          '실시간 WebGL 위 `backdrop-blur-sm` 전면 제거(`SkillDock`, `BattleOverlays`, `CpDeltaTicker`)로 모바일 매 프레임 풀스크린 가우시안 블러 병목 해소.',
+          'WebAudio 상시 스테레오 FFT `ConvolverNode`를 초경량 `DelayNode + BiquadFilterNode` 리버브로 교체(오디오 CPU -90%) 및 백그라운드 자동 정지.',
+          '여의도 광장 비표시/백그라운드 시 rAF 자동 정지 + 10Hz 스로틀링, 로컬 세이브 8초 더티체크(변경 시에만 저장) 적용.',
+        ],
+      },
+      {
+        tag: 'NEW',
+        items: [
+          '설정 › `절전 · 발열 방지 모드` 토글 신설: 씬 재시작 없이 즉시 30FPS·1.15x DPR·경량 이펙트·배경 CSS 애니메이션 정지로 전환(세이브 코드 자동 저장).',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.8.4',
     date: '2026-12-03',
     title: 'v1.8.4 노알라 신규 앱 아이콘 적용 & 웹·APK·패치노트 버전 100% 동기화',

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { haptic } from '../hooks/useHoldRepeat';
-import { useGame } from '../state/gameStore';
+import { useBattleHud, useGame } from '../state/gameStore';
 import { FlameIcon, ShieldIcon, SparkleIcon } from '../ui';
 import { HeroAvatar } from './HeroAvatar';
 
@@ -11,7 +11,8 @@ import { HeroAvatar } from './HeroAvatar';
  * - Right: 48px circular conic-gradient FEVER gauge/trigger button
  */
 export const SkillDock: React.FC = () => {
-  const { state, hud, toggleAutoSkill, triggerFever, triggerHeroSkill } = useGame();
+  const { state, toggleAutoSkill, triggerFever, triggerHeroSkill } = useGame();
+  const { hud } = useBattleHud();
 
   const prevReadySetRef = useRef<Set<string>>(new Set());
   const [punchedIds, setPunchedIds] = useState<Record<string, number>>({});
@@ -83,7 +84,7 @@ export const SkillDock: React.FC = () => {
         </div>
       )}
 
-      <div className="ui-frame bg-ink-950/90 backdrop-blur-sm px-1.5 py-1 flex items-center justify-between gap-1.5 pointer-events-auto">
+      <div className="ui-frame bg-ink-950/95 px-1.5 py-1 flex items-center justify-between gap-1.5 pointer-events-auto">
         {/* Left: 44px Circular AUTO Skill Toggle (crisp 10.5px readable label) */}
         <button
           type="button"

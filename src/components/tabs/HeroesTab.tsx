@@ -29,6 +29,7 @@ import {
   getHeroAscendRequirement,
   getHeroStarMultiplier,
   getRelicUpgradeRequirement,
+  useBattleMode,
   useGame,
 } from '../../state/gameStore';
 import {
@@ -273,7 +274,6 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
   const {
     state,
     bonuses,
-    hud,
     getHeroVariant,
     setHeroVariant,
     levelUpHero,
@@ -290,6 +290,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
     dismantleGear,
     dismantleBulkGear,
   } = useGame();
+  const battleMode = useBattleMode();
 
   const [subTab, setSubTab] = useState<HeroesSubTab>(initialSubTab);
   const [filter, setFilter] = useState<HeroFilterKey>('ALL');
@@ -1498,7 +1499,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
                         >
                           지역구 파견중 (복귀 후 편성 가능)
                         </Button>
-                      ) : hud.mode !== 'IDLE_STAGE' ? (
+                      ) : battleMode !== 'IDLE_STAGE' ? (
                         <Button
                           variant="ink"
                           fullWidth

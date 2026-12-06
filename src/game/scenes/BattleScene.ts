@@ -147,6 +147,67 @@ const STAGE_BIOME_KEYS = [
   'bg_bluehouse_garden',
 ] as const;
 
+const DMG_FONT_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.+!,- ';
+
+interface PooledDmgEntry {
+  obj: Phaser.GameObjects.BitmapText;
+  active: boolean;
+  age: number;
+  duration: number;
+  startY: number;
+  riseY: number;
+  startScale: number;
+  endScale: number;
+  startAlpha: number;
+}
+
+interface PooledSparkEntry {
+  obj: Phaser.GameObjects.Image;
+  active: boolean;
+  age: number;
+  duration: number;
+  startX: number;
+  startY: number;
+  dx: number;
+  dy: number;
+  startScale: number;
+  endScale: number;
+  startAlpha: number;
+}
+
+interface PooledRingEntry {
+  obj: Phaser.GameObjects.Image;
+  active: boolean;
+  age: number;
+  duration: number;
+  startScale: number;
+  endScale: number;
+  startAlpha: number;
+}
+
+interface PooledCoinEntry {
+  obj: Phaser.GameObjects.Image;
+  active: boolean;
+  age: number;
+  popDuration: number;
+  flyDuration: number;
+  startX: number;
+  startY: number;
+  peakX: number;
+  peakY: number;
+}
+
+interface PooledHitFxEntry {
+  obj: Phaser.GameObjects.Image;
+  active: boolean;
+  age: number;
+  duration: number;
+  startScale: number;
+  endScale: number;
+  startAlpha: number;
+  spinSpeed: number;
+}
+
 export class BattleScene extends Phaser.Scene {
   private syncState: BattleSyncPayload | null = null;
   private mode: BattleMode = 'IDLE_STAGE';
@@ -223,8 +284,29 @@ export class BattleScene extends Phaser.Scene {
   private activeTowerFloor = 1;
   private activeTowerRule: TowerFloorRule | null = null;
 
+  // v1.9.0 Zero-allocation pooled VFX engine & reusable unit buffers
+  private dmgPool: PooledDmgEntry[] = [];
+  private dmgPoolCursor = 0;
+  private sparkPool: PooledSparkEntry[] = [];
+  private sparkPoolCursor = 0;
+  private ringPool: PooledRingEntry[] = [];
+  private ringPoolCursor = 0;
+  private coinPool: PooledCoinEntry[] = [];
+  private coinPoolCursor = 0;
+  private hitFxPool: PooledHitFxEntry[] = [];
+  private hitFxPoolCursor = 0;
+  private allyBuf: CombatUnit[] = [];
+  private enemyBuf: CombatUnit[] = [];
+  private feverEmberAcc = 0;
+  private activeStatusTagCount = 0;
+  private activeAfterimageCount = 0;
+
   constructor() {
     super('BattleScene');
+  }
+
+  private get isEcoMode(): boolean {
+    return Boolean(this.syncState?.ecoMode);
   }
 
   private get dpr(): number {
@@ -287,6 +369,7 @@ export class BattleScene extends Phaser.Scene {
     this.unitLayer = this.add.layer().setDepth(100);
     this.vfxLayer = this.add.layer().setDepth(2000);
     this.bubbleLayer = this.add.layer().setDepth(6000);
+    this.initVfxPools();
 
     this.generateFallbackMonsterTextures();
     this.texturesReady = true;
@@ -416,6 +499,330 @@ export class BattleScene extends Phaser.Scene {
       g.generateTexture('cash_truck', 256, 216);
       g.destroy();
     }
+    if (!this.textures.exists('ring_vfx')) {
+      const g = this.add.graphics();
+      g.fillStyle(0xffffff, 0.16);
+      g.fillCircle(32, 32, 24);
+      g.lineStyle(5, 0xffffff, 0.96);
+      g.strokeCircle(32, 32, 25);
+      g.generateTexture('ring_vfx', 64, 64);
+      g.destroy();
+    }
+    if (!this.textures.exists('coin_vfx')) {
+      const g = this.add.graphics();
+      g.fillStyle(0xfde047, 1);
+      g.lineStyle(3, 0x92400e, 1);
+      g.fillCircle(12, 12, 8.5);
+      g.strokeCircle(12, 12, 8.5);
+      g.fillStyle(0xfef9c3, 0.9);
+      g.fillCircle(9.5, 9.5, 2.5);
+      g.generateTexture('coin_vfx', 24, 24);
+      g.destroy();
+    }
+    if (!this.textures.exists('dmg_font')) {
+      const cellW = 24;
+      const cellH = 34;
+      const cols = 16;
+      const rows = Math.ceil(DMG_FONT_CHARS.length / cols);
+      const fontCanvas = document.createElement('canvas');
+      fontCanvas.width = cols * cellW;
+      fontCanvas.height = rows * cellH;
+      const ctx = fontCanvas.getContext('2d');
+      const measuredAdvances: Record<number, number> = {};
+      if (ctx) {
+        ctx.font = '900 22px "Pretendard Variable", "Noto Sans KR", Arial, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 4.5;
+        ctx.strokeStyle = '#020617';
+        ctx.fillStyle = '#ffffff';
+        for (let i = 0; i < DMG_FONT_CHARS.length; i++) {
+          const ch = DMG_FONT_CHARS[i];
+          const col = i % cols;
+          const row = Math.floor(i / cols);
+          const x = col * cellW + 3;
+          const y = row * cellH + cellH * 0.54;
+          if (ch !== ' ') {
+            ctx.strokeText(ch, x, y);
+            ctx.fillText(ch, x, y);
+          }
+          const w = ch === ' ' ? 7 : Math.ceil(ctx.measureText(ch).width) + 2;
+          measuredAdvances[ch.charCodeAt(0)] = Math.min(cellW - 1, Math.max(7, w));
+        }
+      }
+      this.textures.addCanvas('dmg_font', fontCanvas);
+      if (!this.cache.bitmapFont.exists('dmg_font')) {
+        const parsed = Phaser.GameObjects.RetroFont.Parse(this, {
+          image: 'dmg_font',
+          width: cellW,
+          height: cellH,
+          chars: DMG_FONT_CHARS,
+          charsPerRow: cols,
+          'offset.x': 0,
+          'offset.y': 0,
+          'spacing.x': 0,
+          'spacing.y': 0,
+          lineSpacing: 0,
+        });
+        const runtimeChars = (
+          parsed as unknown as { data?: { chars?: Record<number, { xAdvance: number }> } }
+        )?.data?.chars;
+        if (runtimeChars) {
+          for (const [codeStr, adv] of Object.entries(measuredAdvances)) {
+            const entry = runtimeChars[Number(codeStr)];
+            if (entry) entry.xAdvance = adv;
+          }
+        }
+        this.cache.bitmapFont.add('dmg_font', parsed);
+      }
+    }
+  }
+
+  private initVfxPools() {
+    this.dmgPool = [];
+    for (let i = 0; i < 18; i++) {
+      const obj = this.add
+        .bitmapText(0, 0, 'dmg_font', '')
+        .setOrigin(0.5)
+        .setVisible(false)
+        .setActive(false);
+      this.vfxLayer.add(obj);
+      this.dmgPool.push({
+        obj,
+        active: false,
+        age: 0,
+        duration: 0.5,
+        startY: 0,
+        riseY: 24,
+        startScale: 0.5,
+        endScale: 0.5,
+        startAlpha: 0.8,
+      });
+    }
+
+    this.sparkPool = [];
+    for (let i = 0; i < 48; i++) {
+      const obj = this.add
+        .image(0, 0, 'spark')
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setVisible(false)
+        .setActive(false);
+      this.vfxLayer.add(obj);
+      this.sparkPool.push({
+        obj,
+        active: false,
+        age: 0,
+        duration: 0.3,
+        startX: 0,
+        startY: 0,
+        dx: 0,
+        dy: 0,
+        startScale: 0.3,
+        endScale: 0.04,
+        startAlpha: 1,
+      });
+    }
+
+    this.ringPool = [];
+    for (let i = 0; i < 12; i++) {
+      const obj = this.add
+        .image(0, 0, 'ring_vfx')
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setVisible(false)
+        .setActive(false);
+      this.vfxLayer.add(obj);
+      this.ringPool.push({
+        obj,
+        active: false,
+        age: 0,
+        duration: 0.36,
+        startScale: 0.45,
+        endScale: 1.75,
+        startAlpha: 0.9,
+      });
+    }
+
+    this.coinPool = [];
+    for (let i = 0; i < 16; i++) {
+      const obj = this.add
+        .image(0, 0, 'coin_vfx')
+        .setVisible(false)
+        .setActive(false);
+      this.vfxLayer.add(obj);
+      this.coinPool.push({
+        obj,
+        active: false,
+        age: 0,
+        popDuration: 0.28,
+        flyDuration: 0.34,
+        startX: 0,
+        startY: 0,
+        peakX: 0,
+        peakY: 0,
+      });
+    }
+
+    this.hitFxPool = [];
+    for (let i = 0; i < 20; i++) {
+      const obj = this.add
+        .image(0, 0, 'slash_arc')
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setVisible(false)
+        .setActive(false);
+      this.vfxLayer.add(obj);
+      this.hitFxPool.push({
+        obj,
+        active: false,
+        age: 0,
+        duration: 0.17,
+        startScale: 0.8,
+        endScale: 1.3,
+        startAlpha: 0.95,
+        spinSpeed: 0,
+      });
+    }
+  }
+
+  private updatePooledVfx(rawDt: number) {
+    // 1. Pooled BitmapText damage & heal numbers
+    for (let i = 0; i < this.dmgPool.length; i++) {
+      const e = this.dmgPool[i];
+      if (!e.active) continue;
+      e.age += rawDt;
+      const t = e.age / e.duration;
+      if (t >= 1) {
+        e.active = false;
+        e.obj.setVisible(false).setActive(false);
+        this.activeDamageTextCount = Math.max(0, this.activeDamageTextCount - 1);
+        continue;
+      }
+      const easeOut = 1 - (1 - t) * (1 - t) * (1 - t);
+      e.obj.y = e.startY - e.riseY * easeOut;
+      e.obj.setScale(e.startScale + (e.endScale - e.startScale) * easeOut);
+      e.obj.setAlpha(e.startAlpha * (1 - t * t));
+    }
+
+    // 2. Pooled additive burst sparks & footstep dust
+    for (let i = 0; i < this.sparkPool.length; i++) {
+      const e = this.sparkPool[i];
+      if (!e.active) continue;
+      e.age += rawDt;
+      const t = e.age / e.duration;
+      if (t >= 1) {
+        e.active = false;
+        e.obj.setVisible(false).setActive(false);
+        continue;
+      }
+      const easeOut = 1 - (1 - t) * (1 - t);
+      e.obj.x = e.startX + e.dx * easeOut;
+      e.obj.y = e.startY + e.dy * easeOut;
+      e.obj.setScale(e.startScale + (e.endScale - e.startScale) * t);
+      e.obj.setAlpha(e.startAlpha * (1 - t));
+    }
+
+    // 3. Pooled expanding shockwave rings
+    for (let i = 0; i < this.ringPool.length; i++) {
+      const e = this.ringPool[i];
+      if (!e.active) continue;
+      e.age += rawDt;
+      const t = e.age / e.duration;
+      if (t >= 1) {
+        e.active = false;
+        e.obj.setVisible(false).setActive(false);
+        continue;
+      }
+      const easeOut = 1 - (1 - t) * (1 - t);
+      e.obj.setScale(e.startScale + (e.endScale - e.startScale) * easeOut);
+      e.obj.setAlpha(e.startAlpha * (1 - t));
+    }
+
+    // 4. Pooled loot coins (pop arc -> fly to top-left HUD gold counter)
+    for (let i = 0; i < this.coinPool.length; i++) {
+      const e = this.coinPool[i];
+      if (!e.active) continue;
+      e.age += rawDt;
+      if (e.age < e.popDuration) {
+        const t = e.age / e.popDuration;
+        const easeOut = 1 - (1 - t) * (1 - t);
+        e.obj.x = e.startX + (e.peakX - e.startX) * easeOut;
+        e.obj.y = e.startY + (e.peakY - e.startY) * easeOut;
+        e.obj.setScale(0.58 + 0.14 * (1 - t));
+        e.obj.setAlpha(1);
+      } else {
+        const t = (e.age - e.popDuration) / e.flyDuration;
+        if (t >= 1) {
+          e.active = false;
+          e.obj.setVisible(false).setActive(false);
+          continue;
+        }
+        const easeIn = t * t * t;
+        e.obj.x = e.peakX + (64 - e.peakX) * easeIn;
+        e.obj.y = e.peakY + (22 - e.peakY) * easeIn;
+        e.obj.setScale(0.58 - 0.34 * easeIn);
+        e.obj.setAlpha(1 - 0.8 * easeIn);
+      }
+    }
+
+    // 5. Pooled slash arcs & ranged starburst impacts
+    for (let i = 0; i < this.hitFxPool.length; i++) {
+      const e = this.hitFxPool[i];
+      if (!e.active) continue;
+      e.age += rawDt;
+      const t = e.age / e.duration;
+      if (t >= 1) {
+        e.active = false;
+        e.obj.setVisible(false).setActive(false);
+        continue;
+      }
+      e.obj.setScale(e.startScale + (e.endScale - e.startScale) * t);
+      e.obj.setAlpha(e.startAlpha * (1 - t));
+      if (e.spinSpeed !== 0) {
+        e.obj.angle += e.spinSpeed * rawDt;
+      }
+    }
+  }
+
+  private spawnPooledHitFx(
+    x: number,
+    y: number,
+    texture: 'slash_arc' | 'impact_star',
+    tint: number,
+    flipX: boolean,
+    startScale: number,
+    endScale: number,
+    durationSec: number,
+    spinSpeed = 0
+  ) {
+    if (this.hitFxPool.length === 0) return;
+    const e = this.hitFxPool[this.hitFxPoolCursor];
+    this.hitFxPoolCursor = (this.hitFxPoolCursor + 1) % this.hitFxPool.length;
+    e.active = true;
+    e.age = 0;
+    e.duration = durationSec;
+    e.startScale = startScale;
+    e.endScale = endScale;
+    e.startAlpha = 0.92;
+    e.spinSpeed = spinSpeed;
+    e.obj
+      .setTexture(texture)
+      .setPosition(x, y)
+      .setTint(tint)
+      .setFlipX(flipX)
+      .setAngle(0)
+      .setScale(startScale)
+      .setAlpha(0.92)
+      .setVisible(true)
+      .setActive(true);
+  }
+
+  private fillAliveUnits(team: 'ALLY' | 'ENEMY', out: CombatUnit[]): CombatUnit[] {
+    out.length = 0;
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u.dead && u.team === team) out.push(u);
+    }
+    return out;
   }
 
   private buildArenaBackground() {
@@ -423,8 +830,8 @@ export class BattleScene extends Phaser.Scene {
     this.bgVignette = this.add.graphics();
     this.layoutArenaBackground();
 
-    // Floating cherry blossoms / golden embers for lush living atmosphere!
-    for (let i = 0; i < 18; i++) {
+    // Floating cherry blossoms / golden embers for lush living atmosphere (10 lightweight particles)
+    for (let i = 0; i < 10; i++) {
       const color = i % 3 === 0 ? 0xfda4af : i % 3 === 1 ? 0xfef08a : 0xbae6fd;
       const p = this.add.circle(
         Phaser.Math.Between(0, this.viewW),
@@ -523,6 +930,10 @@ export class BattleScene extends Phaser.Scene {
         if (payload.screenShakeEnabled === false) {
           this.cameras?.main?.shakeEffect?.reset();
           this.cameras?.main?.flashEffect?.reset();
+        }
+        const hideAmbient = Boolean(payload.ecoMode);
+        for (let i = 0; i < this.ambientParticles.length; i++) {
+          this.ambientParticles[i].obj.setVisible(!hideAmbient);
         }
 
         if (!this.texturesReady) {
@@ -716,40 +1127,9 @@ export class BattleScene extends Phaser.Scene {
     sound.playHit(true);
     this.shakeCamera(70, 0.004);
 
-    // Glowing Golden Gavel Slam Shockwave VFX!
-    const ring = this.add.circle(x, y, 14, 0xfde047, 0.25);
-    ring.setStrokeStyle(4, 0xfef08a, 0.95);
-    ring.setBlendMode(Phaser.BlendModes.ADD);
-    this.vfxLayer.add(ring);
-    this.tweens.add({
-      targets: ring,
-      scale: 4.2,
-      alpha: 0,
-      duration: 280,
-      onComplete: () => ring.destroy(),
-    });
-
-    const slamText = this.add
-      .text(x + Phaser.Math.Between(-10, 10), y - 18, '🔨 땅!', {
-        fontFamily: '"Black Han Sans", "Noto Sans KR", sans-serif',
-        fontSize: '13px',
-        color: '#fef08a',
-        stroke: '#7c2d12',
-        strokeThickness: 3.5,
-      })
-      .setResolution(this.dpr)
-      .setAlpha(0.78)
-      .setOrigin(0.5);
-    this.vfxLayer.add(slamText);
-    this.tweens.add({
-      targets: slamText,
-      y: y - 54,
-      scale: 1.35,
-      alpha: 0,
-      duration: 420,
-      onComplete: () => slamText.destroy(),
-    });
-    this.spawnBurstParticles(x, y, 0xfde047, 8);
+    // Glowing Golden Gavel Slam Shockwave VFX (zero-allocation pooled)
+    this.spawnRingVfx(x, y, 0xfde047, 0.55, 2.15, 0.28);
+    this.spawnBurstParticles(x, y, 0xfde047, 6);
 
     // Deal real AoE tap damage based on average team ATK (huge bonus vs Cash Truck!)
     const teamAtk = Math.max(
@@ -1958,14 +2338,17 @@ export class BattleScene extends Phaser.Scene {
 
     const speed = qaActive ? QA_SPEED_MULTIPLIER : this.syncState.gameSpeed || 1;
     const feverTimeBoost = this.feverActiveSec > 0 ? 1.35 : 1.0;
-    const clampedFrameSec = Math.min(0.05, deltaMs / 1000);
+    // Allow up to 66ms per frame so 30FPS Eco mode keeps 100% accurate DPS & timers
+    const clampedFrameSec = Math.min(0.066, deltaMs / 1000);
     // Split 2x/3x into substeps so 30FPS mobile never loses DPS to a single-step clamp
     const subSteps = qaActive ? 4 : Math.max(1, Math.ceil(speed));
     const simDtPerStep = (clampedFrameSec * speed) / subSteps;
     const dt = simDtPerStep * feverTimeBoost;
     // Speed-synced non-fever simulation delta for timers, boss patterns & fever duration (fixes 3x timer exploit!)
     const simDt = simDtPerStep * subSteps;
-    const rawDt = Math.min(0.05, (deltaMs / 1000) * (qaActive ? 4 : 1));
+    const rawDt = Math.min(0.066, (deltaMs / 1000) * (qaActive ? 4 : 1));
+
+    this.updatePooledVfx(rawDt);
 
     if (this.tapStrikeCooldown > 0) this.tapStrikeCooldown -= rawDt;
     if (this.cutInCooldown > 0) this.cutInCooldown -= rawDt;
@@ -1977,14 +2360,18 @@ export class BattleScene extends Phaser.Scene {
     }
     if (this.feverActiveSec > 0) {
       this.feverActiveSec = Math.max(0, this.feverActiveSec - simDt);
-      // Sparkling golden embers during Fever!
-      if (Math.random() < 0.35) {
-        this.spawnBurstParticles(
-          Phaser.Math.Between(30, this.viewW - 30),
-          Phaser.Math.Between(this.viewH * 0.35, this.viewH * 0.85),
-          0xfde047,
-          2
-        );
+      // Throttled golden embers during Fever (disabled in Eco mode for cool thermals)
+      if (!this.isEcoMode) {
+        this.feverEmberAcc += rawDt;
+        if (this.feverEmberAcc >= 0.2) {
+          this.feverEmberAcc = 0;
+          this.spawnBurstParticles(
+            Phaser.Math.Between(30, this.viewW - 30),
+            Phaser.Math.Between(this.viewH * 0.35, this.viewH * 0.85),
+            0xfde047,
+            1
+          );
+        }
       }
     } else if (
       this.mode !== 'PVP_ARENA' &&
@@ -1995,16 +2382,20 @@ export class BattleScene extends Phaser.Scene {
       this.igniteFeverMode();
     }
 
-    // Floating cherry blossoms / embers drift
-    const w = this.viewW;
-    const h = this.viewH;
-    for (const p of this.ambientParticles) {
-      p.obj.x += p.vx * rawDt * (this.feverActiveSec > 0 ? 2.4 : 1);
-      p.obj.y += p.vy * rawDt;
-      if (p.obj.x < -10) p.obj.x = w + 10;
-      if (p.obj.y > h + 10) {
-        p.obj.y = -10;
-        p.obj.x = Phaser.Math.Between(0, w);
+    // Floating cherry blossoms / embers drift (paused in Eco mode)
+    if (!this.isEcoMode) {
+      const w = this.viewW;
+      const h = this.viewH;
+      const feverDrift = this.feverActiveSec > 0 ? 2.4 : 1;
+      for (let i = 0; i < this.ambientParticles.length; i++) {
+        const p = this.ambientParticles[i];
+        p.obj.x += p.vx * rawDt * feverDrift;
+        p.obj.y += p.vy * rawDt;
+        if (p.obj.x < -10) p.obj.x = w + 10;
+        if (p.obj.y > h + 10) {
+          p.obj.y = -10;
+          p.obj.x = Phaser.Math.Between(0, w);
+        }
       }
     }
 
@@ -2021,9 +2412,10 @@ export class BattleScene extends Phaser.Scene {
     }
 
     for (let step = 0; step < subSteps; step++) {
-      const stepAllies = this.getAliveUnits('ALLY');
-      const stepEnemies = this.getAliveUnits('ENEMY');
-      for (const u of this.units) {
+      const stepAllies = this.fillAliveUnits('ALLY', this.allyBuf);
+      const stepEnemies = this.fillAliveUnits('ENEMY', this.enemyBuf);
+      for (let i = 0; i < this.units.length; i++) {
+        const u = this.units[i];
         if (u.dead) continue;
         this.updateUnit(
           u,
@@ -2032,20 +2424,28 @@ export class BattleScene extends Phaser.Scene {
           u.team === 'ALLY' ? stepAllies : stepEnemies
         );
       }
-      this.units = this.units.filter((u) => !u.dead);
+      // In-place compaction when any unit died during this substep
+      let writeIdx = 0;
+      for (let i = 0; i < this.units.length; i++) {
+        if (!this.units[i].dead) {
+          if (writeIdx !== i) this.units[writeIdx] = this.units[i];
+          writeIdx++;
+        }
+      }
+      this.units.length = writeIdx;
     }
-    const allies = this.getAliveUnits('ALLY');
-    const enemies = this.getAliveUnits('ENEMY');
+    const allies = this.fillAliveUnits('ALLY', this.allyBuf);
 
     // 2.5D depth sorting by Y position
-    for (const u of this.units) {
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
       u.container.setDepth(100 + Math.floor(u.container.y));
     }
 
     // Speech bubbles ticker (concise political satire banter without cluttering characters!)
     this.bubbleTimer -= rawDt;
     if (this.bubbleTimer <= 0 && allies.length > 0) {
-      this.bubbleTimer = Phaser.Math.FloatBetween(2.4, 3.6);
+      this.bubbleTimer = this.isEcoMode ? Phaser.Math.FloatBetween(4.0, 5.5) : Phaser.Math.FloatBetween(2.4, 3.6);
       const speaker = allies[Math.floor(Math.random() * allies.length)];
       if (speaker && speaker.heroConfig && !speaker.isClone) {
         const lines = getCharacterDialogues(speaker.heroConfig.def.id, speaker.heroConfig.variant).battleLines;
@@ -2056,10 +2456,10 @@ export class BattleScene extends Phaser.Scene {
 
     this.handleModeLifecycle(dt, simDt);
 
-    // Batch flush rewards to React store
+    // Batch flush rewards to React store (850ms reduces React state commits by >2x)
     this.rewardFlushAcc += rawDt;
     if (
-      this.rewardFlushAcc >= 0.4 &&
+      this.rewardFlushAcc >= 0.85 &&
       (this.pendingRewardGold > 0 ||
         this.pendingRewardExp > 0 ||
         this.pendingRewardDia > 0 ||
@@ -2079,7 +2479,8 @@ export class BattleScene extends Phaser.Scene {
     }
 
     this.hudEmitAcc += rawDt;
-    if (this.hudEmitAcc >= 0.16) {
+    const hudInterval = this.isEcoMode ? 0.34 : 0.24;
+    if (this.hudEmitAcc >= hudInterval) {
       this.hudEmitAcc = 0;
       this.emitHudNow();
     }
@@ -2595,18 +2996,26 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private spawnFootDust(x: number, y: number) {
-    if (isQaMode()) return;
-    const dust = this.add.circle(x, y, Phaser.Math.Between(3, 5), 0xfde68a, 0.34);
-    this.vfxLayer.add(dust);
-    this.tweens.add({
-      targets: dust,
-      y: y - 7,
-      scale: 1.65,
-      alpha: 0,
-      duration: 210,
-      ease: 'Quad.easeOut',
-      onComplete: () => dust.destroy(),
-    });
+    if (isQaMode() || this.isEcoMode || this.sparkPool.length === 0) return;
+    const e = this.sparkPool[this.sparkPoolCursor];
+    this.sparkPoolCursor = (this.sparkPoolCursor + 1) % this.sparkPool.length;
+    e.active = true;
+    e.age = 0;
+    e.duration = 0.21;
+    e.startX = x;
+    e.startY = y;
+    e.dx = Phaser.Math.FloatBetween(-4, 4);
+    e.dy = -7;
+    e.startScale = 0.22;
+    e.endScale = 0.42;
+    e.startAlpha = 0.34;
+    e.obj
+      .setPosition(x, y)
+      .setTint(0xfde68a)
+      .setScale(0.22)
+      .setAlpha(0.34)
+      .setVisible(true)
+      .setActive(true);
   }
 
   private celebrateAllyVictory() {
@@ -2744,6 +3153,8 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private spawnAfterimage(u: CombatUnit) {
+    if (this.isEcoMode || isQaMode() || this.activeAfterimageCount >= 4) return;
+    this.activeAfterimageCount += 1;
     const ghost = this.add
       .image(u.container.x, u.container.y, u.sprite.texture.key)
       .setScale(u.baseScale)
@@ -2755,7 +3166,10 @@ export class BattleScene extends Phaser.Scene {
       targets: ghost,
       alpha: 0,
       duration: 180,
-      onComplete: () => ghost.destroy(),
+      onComplete: () => {
+        this.activeAfterimageCount = Math.max(0, this.activeAfterimageCount - 1);
+        ghost.destroy();
+      },
     });
   }
 
@@ -2812,20 +3226,12 @@ export class BattleScene extends Phaser.Scene {
       : 0xf97316;
 
     if (attacker.range >= 120) {
-      // Muzzle flash burst at caster
-      const muzzle = this.add
-        .circle(attacker.container.x + lungeDir * 12, attacker.container.y - 8, 9, 0xfef08a, 0.85)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.vfxLayer.add(muzzle);
-      this.tweens.add({
-        targets: muzzle,
-        scale: 1.8,
-        alpha: 0,
-        duration: 110,
-        onComplete: () => muzzle.destroy(),
-      });
+      // Lightweight pooled muzzle spark at caster (skipped in Eco mode)
+      if (!this.isEcoMode) {
+        this.spawnBurstParticles(attacker.container.x + lungeDir * 12, attacker.container.y - 8, 0xfef08a, 1);
+      }
 
-      // Tapered glowing energy comet projectile + starburst impact!
+      // Tapered glowing energy comet projectile + pooled starburst impact!
       const angleRad = Phaser.Math.Angle.Between(
         attacker.container.x,
         attacker.container.y - 8,
@@ -2848,44 +3254,36 @@ export class BattleScene extends Phaser.Scene {
         onComplete: () => {
           proj.destroy();
           if (!target.dead) {
-            const star = this.add
-              .image(target.container.x, target.container.y - 6, 'impact_star')
-              .setTint(auraHex)
-              .setScale(0.45)
-              .setBlendMode(Phaser.BlendModes.ADD);
-            this.vfxLayer.add(star);
-            this.tweens.add({
-              targets: star,
-              scale: 1.15,
-              angle: 45,
-              alpha: 0,
-              duration: 150,
-              onComplete: () => star.destroy(),
-            });
+            this.spawnPooledHitFx(
+              target.container.x,
+              target.container.y - 6,
+              'impact_star',
+              auraHex,
+              false,
+              0.45,
+              1.1,
+              0.15,
+              300
+            );
             this.applyDamage(attacker, target, 1.0, false);
           }
         },
       });
     } else {
-      if (attacker.isHero && Math.random() < 0.35) {
+      if (attacker.isHero && !this.isEcoMode && Math.random() < 0.28) {
         this.spawnAfterimage(attacker);
       }
-      // Glowing Weapon Slash Arc on melee hits!
-      const slash = this.add
-        .image(target.container.x - lungeDir * 10, target.container.y - 4, 'slash_arc')
-        .setTint(auraHex)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setFlipX(lungeDir < 0)
-        .setScale(0.82)
-        .setAlpha(0.95);
-      this.vfxLayer.add(slash);
-      this.tweens.add({
-        targets: slash,
-        scale: 1.32,
-        alpha: 0,
-        duration: 175,
-        onComplete: () => slash.destroy(),
-      });
+      // Pooled Glowing Weapon Slash Arc on melee hits!
+      this.spawnPooledHitFx(
+        target.container.x - lungeDir * 10,
+        target.container.y - 4,
+        'slash_arc',
+        auraHex,
+        lungeDir < 0,
+        0.8,
+        1.28,
+        0.17
+      );
       this.applyDamage(attacker, target, 1.0, false);
     }
   }
@@ -3785,6 +4183,54 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
+  private acquireDmgSlot(
+    x: number,
+    y: number,
+    label: string,
+    tint: number,
+    startScale: number,
+    endScale: number,
+    startAlpha: number,
+    riseY: number,
+    durationSec: number
+  ) {
+    if (this.dmgPool.length === 0) return;
+    let entry: PooledDmgEntry | null = null;
+    for (let i = 0; i < this.dmgPool.length; i++) {
+      const idx = (this.dmgPoolCursor + i) % this.dmgPool.length;
+      if (!this.dmgPool[idx].active) {
+        entry = this.dmgPool[idx];
+        this.dmgPoolCursor = (idx + 1) % this.dmgPool.length;
+        break;
+      }
+    }
+    if (!entry) {
+      entry = this.dmgPool[this.dmgPoolCursor];
+      this.dmgPoolCursor = (this.dmgPoolCursor + 1) % this.dmgPool.length;
+      if (entry.active) {
+        this.activeDamageTextCount = Math.max(0, this.activeDamageTextCount - 1);
+      }
+    }
+    entry.active = true;
+    entry.age = 0;
+    entry.duration = durationSec;
+    entry.startY = y;
+    entry.riseY = riseY;
+    entry.startScale = startScale;
+    entry.endScale = endScale;
+    entry.startAlpha = startAlpha;
+    this.activeDamageTextCount += 1;
+
+    entry.obj
+      .setText(label)
+      .setPosition(x, y)
+      .setTint(tint)
+      .setScale(startScale)
+      .setAlpha(startAlpha)
+      .setVisible(true)
+      .setActive(true);
+  }
+
   private healUnit(target: CombatUnit, amount: number) {
     if (target.dead) return;
     const ruleHealMult =
@@ -3793,52 +4239,40 @@ export class BattleScene extends Phaser.Scene {
         : 1;
     const heal = Math.max(1, Math.floor(amount * ruleHealMult));
     target.hp = Math.min(target.maxHp, target.hp + heal);
-    const txt = this.add
-      .text(target.container.x + Phaser.Math.Between(-10, 10), target.container.y - 34, `+${formatNum(heal)}`, {
-        fontFamily: '"Noto Sans KR", sans-serif',
-        fontSize: '12px',
-        fontStyle: 'bold',
-        color: '#4ade80',
-        stroke: '#052e16',
-        strokeThickness: 3,
-      })
-      .setResolution(this.dpr)
-      .setOrigin(0.5);
-    this.vfxLayer.add(txt);
-    this.tweens.add({
-      targets: txt,
-      y: txt.y - 28,
-      alpha: 0,
-      duration: 600,
-      onComplete: () => txt.destroy(),
-    });
+    if (this.isEcoMode && this.activeDamageTextCount >= 10) return;
+    this.acquireDmgSlot(
+      target.container.x + Phaser.Math.Between(-10, 10),
+      target.container.y - 34,
+      `+${formatNum(heal)}`,
+      0x4ade80,
+      0.56,
+      0.56,
+      0.86,
+      26,
+      0.58
+    );
   }
 
   private spawnCoinFountain(x: number, y: number, count: number) {
-    for (let i = 0; i < count; i++) {
-      const coin = this.add.circle(x, y, 5, 0xfde047, 1).setStrokeStyle(2, 0x92400e);
-      this.vfxLayer.add(coin);
-      const peakX = x + Phaser.Math.Between(-42, 42);
-      const peakY = y - Phaser.Math.Between(35, 78);
-      this.tweens.add({
-        targets: coin,
-        x: peakX,
-        y: peakY,
-        duration: 280 + i * 30,
-        ease: 'Quad.easeOut',
-        onComplete: () => {
-          this.tweens.add({
-            targets: coin,
-            x: 64,
-            y: 22,
-            scale: 0.4,
-            alpha: 0.2,
-            duration: 360,
-            ease: 'Cubic.easeIn',
-            onComplete: () => coin.destroy(),
-          });
-        },
-      });
+    if (this.coinPool.length === 0) return;
+    const capped = this.isEcoMode ? Math.min(3, Math.ceil(count * 0.4)) : Math.min(8, count);
+    for (let i = 0; i < capped; i++) {
+      const e = this.coinPool[this.coinPoolCursor];
+      this.coinPoolCursor = (this.coinPoolCursor + 1) % this.coinPool.length;
+      e.active = true;
+      e.age = 0;
+      e.popDuration = 0.26 + i * 0.025;
+      e.flyDuration = 0.34;
+      e.startX = x;
+      e.startY = y;
+      e.peakX = x + Phaser.Math.Between(-42, 42);
+      e.peakY = y - Phaser.Math.Between(35, 76);
+      e.obj
+        .setPosition(x, y)
+        .setScale(0.62)
+        .setAlpha(1)
+        .setVisible(true)
+        .setActive(true);
     }
   }
 
@@ -3913,46 +4347,35 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private spawnDamageNumber(x: number, y: number, dmg: number, isCrit: boolean, isSkill: boolean) {
-    if (!isCrit && !isSkill && this.activeDamageTextCount >= 14) return;
-    this.activeDamageTextCount += 1;
+    const softCap = this.isEcoMode ? 8 : 14;
+    if (!isCrit && !isSkill && this.activeDamageTextCount >= softCap) return;
+    if (this.isEcoMode && !isSkill && this.activeDamageTextCount >= 12) return;
 
     const jitterX = Phaser.Math.Between(-28, 28);
     const jitterY = Phaser.Math.Between(-14, 10);
     const label = isCrit ? `${formatNum(dmg)}!` : formatNum(dmg);
-    const color = isCrit ? (isSkill ? '#fb7185' : '#fde047') : '#e2e8f0';
-    // 30% smaller, semi-transparent typography so combat formations & satire speech bubbles shine!
-    const fontSize = isCrit ? (isSkill ? '14.5px' : '12px') : '9px';
-    const startAlpha = isCrit ? (isSkill ? 0.82 : 0.72) : 0.56;
+    const tint = isCrit ? (isSkill ? 0xfb7185 : 0xfde047) : 0xe2e8f0;
+    const baseScale = isCrit ? (isSkill ? 0.68 : 0.58) : 0.44;
+    const endScale = isCrit ? baseScale * 1.15 : baseScale * 0.96;
+    const startAlpha = isCrit ? (isSkill ? 0.88 : 0.78) : 0.62;
 
-    const text = this.add
-      .text(x + jitterX, y + jitterY, label, {
-        fontFamily: '"Noto Sans KR", "Pretendard Variable", sans-serif',
-        fontSize,
-        fontStyle: '900',
-        color,
-        stroke: '#020617',
-        strokeThickness: isCrit ? 3 : 2,
-      })
-      .setResolution(this.dpr)
-      .setAlpha(startAlpha)
-      .setOrigin(0.5);
-    this.vfxLayer.add(text);
-
-    this.tweens.add({
-      targets: text,
-      y: y + jitterY - (isCrit ? 34 : 22),
-      scale: isCrit ? 1.16 : 0.96,
-      alpha: 0,
-      duration: isCrit ? 620 : 440,
-      ease: 'Cubic.easeOut',
-      onComplete: () => {
-        this.activeDamageTextCount = Math.max(0, this.activeDamageTextCount - 1);
-        text.destroy();
-      },
-    });
+    this.acquireDmgSlot(
+      x + jitterX,
+      y + jitterY,
+      label,
+      tint,
+      baseScale,
+      endScale,
+      startAlpha,
+      isCrit ? 34 : 22,
+      isCrit ? 0.6 : 0.42
+    );
   }
 
   private spawnStatusTag(target: CombatUnit, label: string, color: string) {
+    const maxTags = this.isEcoMode ? 1 : 3;
+    if (this.activeStatusTagCount >= maxTags) return;
+    this.activeStatusTagCount += 1;
     const txt = this.add
       .text(target.container.x, target.container.y - 48, label, {
         fontFamily: '"Noto Sans KR", sans-serif',
@@ -3969,45 +4392,68 @@ export class BattleScene extends Phaser.Scene {
       targets: txt,
       y: txt.y - 26,
       alpha: 0,
-      duration: 750,
-      onComplete: () => txt.destroy(),
+      duration: 720,
+      onComplete: () => {
+        this.activeStatusTagCount = Math.max(0, this.activeStatusTagCount - 1);
+        txt.destroy();
+      },
     });
   }
 
-  private spawnRingVfx(x: number, y: number, color: number) {
-    const ring = this.add.circle(x, y, 12, color, 0.18);
-    ring.setStrokeStyle(3.5, color, 0.95);
-    ring.setBlendMode(Phaser.BlendModes.ADD);
-    this.vfxLayer.add(ring);
-    this.tweens.add({
-      targets: ring,
-      scale: 3.8,
-      alpha: 0,
-      duration: 360,
-      onComplete: () => ring.destroy(),
-    });
+  private spawnRingVfx(
+    x: number,
+    y: number,
+    color: number,
+    startScale = 0.42,
+    endScale = 1.65,
+    durationSec = 0.36
+  ) {
+    if (this.ringPool.length === 0) return;
+    const e = this.ringPool[this.ringPoolCursor];
+    this.ringPoolCursor = (this.ringPoolCursor + 1) % this.ringPool.length;
+    e.active = true;
+    e.age = 0;
+    e.duration = durationSec;
+    e.startScale = startScale;
+    e.endScale = endScale;
+    e.startAlpha = 0.92;
+    e.obj
+      .setPosition(x, y)
+      .setTint(color)
+      .setScale(startScale)
+      .setAlpha(0.92)
+      .setVisible(true)
+      .setActive(true);
   }
 
   private spawnBurstParticles(x: number, y: number, color: number, count: number) {
-    for (let i = 0; i < count; i++) {
-      const p = this.add
-        .image(x, y, 'spark')
-        .setTint(color)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setScale(Phaser.Math.FloatBetween(0.18, 0.45));
-      this.vfxLayer.add(p);
+    if (this.sparkPool.length === 0) return;
+    const capped = this.isEcoMode
+      ? Math.min(4, Math.max(1, Math.ceil(count * 0.35)))
+      : Math.min(12, count);
+    for (let i = 0; i < capped; i++) {
+      const e = this.sparkPool[this.sparkPoolCursor];
+      this.sparkPoolCursor = (this.sparkPoolCursor + 1) % this.sparkPool.length;
       const ang = Math.random() * Math.PI * 2;
-      const dist = Phaser.Math.FloatBetween(20, 62);
-      this.tweens.add({
-        targets: p,
-        x: x + Math.cos(ang) * dist,
-        y: y + Math.sin(ang) * dist,
-        alpha: 0,
-        scale: 0.04,
-        duration: Phaser.Math.Between(220, 420),
-        ease: 'Quad.easeOut',
-        onComplete: () => p.destroy(),
-      });
+      const dist = Phaser.Math.FloatBetween(20, 60);
+      const startScale = Phaser.Math.FloatBetween(0.18, 0.44);
+      e.active = true;
+      e.age = 0;
+      e.duration = Phaser.Math.FloatBetween(0.22, 0.4);
+      e.startX = x;
+      e.startY = y;
+      e.dx = Math.cos(ang) * dist;
+      e.dy = Math.sin(ang) * dist;
+      e.startScale = startScale;
+      e.endScale = 0.04;
+      e.startAlpha = 0.95;
+      e.obj
+        .setPosition(x, y)
+        .setTint(color)
+        .setScale(startScale)
+        .setAlpha(0.95)
+        .setVisible(true)
+        .setActive(true);
     }
   }
 

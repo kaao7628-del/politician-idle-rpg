@@ -576,6 +576,7 @@ export interface GameState {
   sfxEnabled: boolean;
   bgmEnabled: boolean;
   screenShakeEnabled: boolean;
+  ecoMode: boolean;
   ownedPackages: Record<string, number>;
   monthlyPassDaysLeft: number;
   summonLevel: number;     // 1 ~ 30

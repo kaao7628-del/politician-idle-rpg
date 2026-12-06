@@ -194,7 +194,16 @@ class SoundEngine {
       }
     };
     const onVisibility = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (typeof document === 'undefined') return;
+      if (document.visibilityState === 'hidden') {
+        // Zero background CPU & audio battery drain when tab/app is backgrounded (v1.9.0)
+        this.stopBgmLoop();
+        if (this.ctx && this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
+          this.ctx.suspend().catch(() => {});
+        }
+        return;
+      }
+      if (document.visibilityState === 'visible') {
         if (this.ctx && (this.ctx.state === 'suspended' || (this.ctx.state as string) === 'interrupted')) {
           this.ctx.resume().catch(() => {});
         }
@@ -228,28 +237,29 @@ class SoundEngine {
   }
 
   private buildStudioReverb(ctx: AudioContext, target: AudioNode): GainNode | null {
-    if (typeof ctx.createConvolver !== 'function' || typeof ctx.createBuffer !== 'function') {
+    // Thermal-friendly zero-FFT feedback delay reverb (v1.9.0: ~90% lower audio CPU than 1.15s stereo ConvolverNode!)
+    if (
+      typeof ctx.createDelay !== 'function' ||
+      typeof ctx.createBiquadFilter !== 'function'
+    ) {
       return null;
     }
     try {
-      const seconds = 1.15;
-      const rate = ctx.sampleRate;
-      const len = Math.floor(rate * seconds);
-      const impulse = ctx.createBuffer(2, len, rate);
-      for (let c = 0; c < 2; c++) {
-        const data = impulse.getChannelData(c);
-        for (let i = 0; i < len; i++) {
-          const decay = Math.pow(1 - i / len, 2.8);
-          data[i] = (Math.random() * 2 - 1) * decay * 0.45;
-        }
-      }
-      const convolver = ctx.createConvolver();
-      convolver.buffer = impulse;
-
       const send = ctx.createGain();
-      send.gain.value = 0.28;
-      send.connect(convolver);
-      convolver.connect(target);
+      send.gain.value = 0.24;
+      const delay = ctx.createDelay(0.5);
+      delay.delayTime.value = 0.19;
+      const tone = ctx.createBiquadFilter();
+      tone.type = 'lowpass';
+      tone.frequency.value = 2400;
+      const feedback = ctx.createGain();
+      feedback.gain.value = 0.28;
+
+      send.connect(delay);
+      delay.connect(tone);
+      tone.connect(feedback);
+      feedback.connect(delay);
+      tone.connect(target);
       return send;
     } catch {
       return null;

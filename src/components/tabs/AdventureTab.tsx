@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import { CHARACTER_MAP } from '../../data/characters';
 import { isSupabaseConnected } from '../../services/storageAdapter';
-import { useGame } from '../../state/gameStore';
+import { useBattleMode, useGame } from '../../state/gameStore';
 import {
   DUNGEON_EXTRA_DAILY_LIMIT,
   DUNGEON_EXTRA_DIA_COST,
@@ -65,7 +65,6 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
     state,
     bonuses,
     badges,
-    hud,
     rankings,
     enterDungeon,
     sweepDungeon,
@@ -78,6 +77,7 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
     abandonBattle,
     refreshRankings,
   } = useGame();
+  const battleMode = useBattleMode();
 
   const partyCoop = evaluatePartyCoop(
     rankings,
@@ -104,7 +104,7 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
     }
   }, [subTab, refreshRankings]);
 
-  const inSpecialMode = hud.mode !== 'IDLE_STAGE';
+  const inSpecialMode = battleMode !== 'IDLE_STAGE';
   useEffect(() => {
     if (!inSpecialMode) setConfirmAbandon(false);
   }, [inSpecialMode]);

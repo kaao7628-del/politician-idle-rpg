@@ -77,6 +77,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     toggleSfx,
     toggleBgm,
     toggleScreenShake,
+    toggleEcoMode,
     exportSaveCode,
     importSaveCode,
     saveNow,
@@ -466,6 +467,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="min-w-[74px]"
                 >
                   {state.screenShakeEnabled === false ? '방지 ON' : '방지 OFF'}
+                </Button>
+              </div>
+
+              <div className="p-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <SparkleIcon size={18} className="text-patina-300" />
+                  <div>
+                    <div className="text-label text-tx-hi">절전 · 발열 방지 모드</div>
+                    <div className="text-cap text-tx-lo">
+                      {state.ecoMode
+                        ? '30FPS · 저해상도 · 경량 이펙트 가동중 (배터리/발열 최소화)'
+                        : '모바일 발열·렉 감소 (30FPS · 이펙트 경량화 · 배경 루프 정지)'}
+                    </div>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant={state.ecoMode ? 'patina' : 'ink'}
+                  aria-pressed={Boolean(state.ecoMode)}
+                  aria-label="절전 발열 방지 모드 토글"
+                  onClick={toggleEcoMode}
+                  hapticTap
+                  className="min-w-[74px]"
+                >
+                  {state.ecoMode ? '절전 ON' : '절전 OFF'}
                 </Button>
               </div>
 

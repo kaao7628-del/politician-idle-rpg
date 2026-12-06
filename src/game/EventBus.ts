@@ -45,6 +45,7 @@ export interface BattleSyncPayload {
   autoBoss: boolean;
   autoSkill: boolean;
   screenShakeEnabled: boolean;
+  ecoMode: boolean;
   vipPassActive: boolean;
   goldBonusPct: number;
   expBonusPct: number;
@@ -158,6 +159,7 @@ export const EVT = {
   REQUEST_INITIAL_SYNC: 'REQUEST_INITIAL_SYNC',
   TRIGGER_FEVER: 'TRIGGER_FEVER',
   TRIGGER_HERO_SKILL: 'TRIGGER_HERO_SKILL',
+  PERFORMANCE_MODE_CHANGED: 'PERFORMANCE_MODE_CHANGED',
   // Phaser -> React
   REWARD_GAINED: 'REWARD_GAINED',
   HUD_UPDATE: 'HUD_UPDATE',

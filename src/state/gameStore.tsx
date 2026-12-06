@@ -226,6 +226,7 @@ import {
   WORLD_BOSS_UNLOCK_STAGE,
 } from '../systems/worldBoss';
 import {
+  BattleMode,
   CharacterDef,
   FormationCoord,
   GameState,
@@ -245,6 +246,7 @@ import {
   UnlockBannerNotice,
 } from '../types/game';
 import { isQaMode, publishQaGameState } from '../utils/qaMode';
+import { setEcoRenderMode } from '../utils/sdRenderer';
 import { sound } from '../utils/sound';
 import { voice } from '../utils/voice';
 
@@ -312,6 +314,7 @@ function makeDefaultState(): GameState {
     sfxEnabled: true,
     bgmEnabled: true,
     screenShakeEnabled: true,
+    ecoMode: false,
     ownedPackages: {},
     monthlyPassDaysLeft: 0,
     summonLevel: 1,
@@ -531,9 +534,6 @@ export interface GameContextValue {
   state: GameState;
   bonuses: ComputedBonuses;
   badges: BadgeSummary;
-  hud: BattleHudUpdate;
-  bossWarning: BossWarningEvent | null;
-  cutIn: CutInEvent | null;
   offlineReward: OfflineRewardSummary | null;
   lastResultModal: ResultModalData | null;
   dismissResultModal: () => void;
@@ -573,6 +573,7 @@ export interface GameContextValue {
   toggleSfx: () => void;
   toggleBgm: () => void;
   toggleScreenShake: () => void;
+  toggleEcoMode: () => void;
   buyCashPackage: (pkgId: string) => SummonPullResult[] | null;
   breakthroughHero: (heroId: string) => boolean;
   salvageOverflowShards: (heroId?: string) => number;
@@ -661,20 +662,34 @@ export interface GameContextValue {
   importSave: (rawCode: string) => { ok: boolean; error?: string };
 }
 
+export interface BattleHudContextValue {
+  hud: BattleHudUpdate;
+  bossWarning: BossWarningEvent | null;
+  cutIn: CutInEvent | null;
+}
+
+export interface HeroVisualContextValue {
+  skinVersion: number;
+  getHeroVariant: (heroId: string) => HeroVariant;
+}
+
 const GameContext = createContext<GameContextValue | null>(null);
+const BattleHudContext = createContext<BattleHudContextValue | null>(null);
+const BattleModeContext = createContext<BattleMode>('IDLE_STAGE');
+const HeroVisualContext = createContext<HeroVisualContextValue | null>(null);
 
-export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<GameState>(() => {
-    const def = makeDefaultState();
-    const saved = loadLocalGameState();
-    if (!saved) return def;
-    const migrated = migrateSave(saved, def);
-    return rolloverDaily(migrated, localTodayKey());
-  });
-
-  const [hud, setHud] = useState<BattleHudUpdate>({
+/**
+ * Isolated 4Hz battle telemetry provider (v1.9.0):
+ * Keeps HUD ticks, boss warnings, and ult cut-ins strictly decoupled from GameProvider
+ * so 95%+ of the React tree (Tabs, Modals, 117 HeroAvatars) never re-renders on battle ticks.
+ */
+const BattleHudProvider: React.FC<{ initialStage: number; children: React.ReactNode }> = ({
+  initialStage,
+  children,
+}) => {
+  const [hud, setHud] = useState<BattleHudUpdate>(() => ({
     mode: 'IDLE_STAGE',
-    stageNumber: state.stage,
+    stageNumber: initialStage,
     waveKills: 0,
     waveRequired: 8,
     isBossActive: false,
@@ -683,9 +698,54 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     feverActiveSec: 0,
     truckActive: false,
     skillSlots: [],
-  });
+  }));
   const [bossWarning, setBossWarning] = useState<BossWarningEvent | null>(null);
   const [cutIn, setCutIn] = useState<CutInEvent | null>(null);
+
+  useEffect(() => {
+    const unsubs = [
+      EventBus.on<BattleHudUpdate>(EVT.HUD_UPDATE, (update) => {
+        setHud(update);
+      }),
+      EventBus.on<BossWarningEvent>(EVT.BOSS_WARNING, (ev) => {
+        setBossWarning(ev);
+        voice.playBossWarning();
+        window.setTimeout(() => setBossWarning((cur) => (cur === ev ? null : cur)), 1750);
+      }),
+      EventBus.on<CutInEvent>(EVT.ULT_CUTIN, (ev) => {
+        setCutIn(ev);
+        const def = CHARACTER_MAP[ev.heroId];
+        if (def) {
+          voice.playHeroUlt(ev.heroId, def.role, ev.rarity);
+        }
+        window.setTimeout(() => setCutIn((cur) => (cur === ev ? null : cur)), 1200);
+      }),
+    ];
+    return () => unsubs.forEach((fn) => fn());
+  }, []);
+
+  const hudValue = useMemo<BattleHudContextValue>(
+    () => ({ hud, bossWarning, cutIn }),
+    [hud, bossWarning, cutIn]
+  );
+
+  return (
+    <BattleModeContext.Provider value={hud.mode}>
+      <BattleHudContext.Provider value={hudValue}>{children}</BattleHudContext.Provider>
+    </BattleModeContext.Provider>
+  );
+};
+
+export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [state, setState] = useState<GameState>(() => {
+    const def = makeDefaultState();
+    const saved = loadLocalGameState();
+    if (!saved) return def;
+    const migrated = migrateSave(saved, def);
+    setEcoRenderMode(Boolean(migrated.ecoMode));
+    return rolloverDaily(migrated, localTodayKey());
+  });
+
   const [offlineReward, setOfflineReward] = useState<OfflineRewardSummary | null>(null);
   const [lastResultModal, setLastResultModal] = useState<ResultModalData | null>(null);
   const [unlockQueue, setUnlockQueue] = useState<UnlockBannerNotice[]>([]);
@@ -703,8 +763,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const lastDungeonKindRef = useRef<'gold' | 'exp' | 'raid'>('gold');
   const stateRef = useRef(state);
   stateRef.current = state;
-  const hudRef = useRef(hud);
-  hudRef.current = hud;
+  const battleModeRef = useRef<BattleMode>('IDLE_STAGE');
+  const lastSavedStateRef = useRef<GameState | null>(null);
 
   const cancelTowerAutoClimbPending = useCallback(() => {
     if (towerAutoTimerRef.current) {
@@ -731,6 +791,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const saveNow = useCallback(() => {
     saveLocalGameState(stateRef.current);
+    lastSavedStateRef.current = stateRef.current;
   }, []);
 
   // Q1 PERFORMANCE FIX (§1.2, §1.6, §2.0.1):
@@ -1152,12 +1213,18 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, []);
 
-  // Sound & BGM preference sync
+  // Sound, BGM & Eco thermal mode sync
   useEffect(() => {
     sound.setEnabled(state.sfxEnabled);
     voice.setEnabled(state.sfxEnabled);
     sound.setBgmEnabled(state.bgmEnabled ?? true);
   }, [state.sfxEnabled, state.bgmEnabled]);
+
+  useEffect(() => {
+    const eco = Boolean(state.ecoMode);
+    setEcoRenderMode(eco);
+    EventBus.emit(EVT.PERFORMANCE_MODE_CHANGED, { ecoMode: eco });
+  }, [state.ecoMode]);
 
   // Check offline rewards once access is granted
   const checkedOfflineRef = useRef(false);
@@ -1175,19 +1242,27 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (summary) setOfflineReward(summary);
   }, [state.accessGranted]);
 
-  // Auto-save to localStorage every 2.5s + flush on unload/unmount
+  // Dirty-checked auto-save to localStorage every 8s + immediate flush on background/unload (v1.9.0)
   useEffect(() => {
-    const id = window.setInterval(() => {
+    const flushIfDirty = () => {
+      if (lastSavedStateRef.current === stateRef.current) return;
       saveLocalGameState(stateRef.current);
-    }, 2500);
-    const onBeforeUnload = () => {
-      saveLocalGameState(stateRef.current);
+      lastSavedStateRef.current = stateRef.current;
     };
+    const id = window.setInterval(flushIfDirty, 8000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushIfDirty();
+    };
+    const onBeforeUnload = () => {
+      flushIfDirty();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('beforeunload', onBeforeUnload);
-      saveLocalGameState(stateRef.current);
+      flushIfDirty();
     };
   }, []);
 
@@ -1202,6 +1277,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       autoBoss: s.autoBoss,
       autoSkill: s.autoSkill ?? true,
       screenShakeEnabled: s.screenShakeEnabled ?? true,
+      ecoMode: Boolean(s.ecoMode),
       vipPassActive: s.vipPassActive,
       goldBonusPct: b.totalGoldBonusPct,
       expBonusPct: b.totalExpBonusPct,
@@ -1225,6 +1301,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     state.autoBoss,
     state.autoSkill,
     state.screenShakeEnabled,
+    state.ecoMode,
     state.vipPassActive,
     bonuses,
     buildSyncPayload,
@@ -1294,21 +1371,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
               : prev.stats,
         }));
       }),
-      EventBus.on<BattleHudUpdate>(EVT.HUD_UPDATE, (update) => {
-        setHud(update);
-      }),
-      EventBus.on<BossWarningEvent>(EVT.BOSS_WARNING, (ev) => {
-        setBossWarning(ev);
-        voice.playBossWarning();
-        window.setTimeout(() => setBossWarning((cur) => (cur === ev ? null : cur)), 1750);
-      }),
-      EventBus.on<CutInEvent>(EVT.ULT_CUTIN, (ev) => {
-        setCutIn(ev);
-        const def = CHARACTER_MAP[ev.heroId];
-        if (def) {
-          voice.playHeroUlt(ev.heroId, def.role, ev.rarity);
-        }
-        window.setTimeout(() => setCutIn((cur) => (cur === ev ? null : cur)), 1200);
+      EventBus.on<BattleHudUpdate>(EVT.HUD_UPDATE, (u) => {
+        battleModeRef.current = u.mode;
       }),
       EventBus.on<{ clearedStage: number }>(EVT.STAGE_CLEARED, ({ clearedStage }) => {
         const newlyUnlocked: UnlockBannerNotice[] = [];
@@ -1882,7 +1946,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const toggleDeckHero = useCallback(
     (heroId: string) => {
-      if (hudRef.current.mode !== 'IDLE_STAGE') {
+      if (battleModeRef.current !== 'IDLE_STAGE') {
         vibrate([12, 30, 12]);
         showToast('특수 전투 종료 후 출전 덱을 변경할 수 있습니다.');
         return;
@@ -1933,7 +1997,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const autoBuildBestDeck = useCallback(() => {
-    if (hudRef.current.mode !== 'IDLE_STAGE') {
+    if (battleModeRef.current !== 'IDLE_STAGE') {
       vibrate([12, 30, 12]);
       showToast('특수 전투 종료 후 자동편성을 사용할 수 있습니다.');
       return;
@@ -1978,7 +2042,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const moveFormationHero = useCallback(
     (heroId: string, target: FormationCoord) => {
-      if (hudRef.current.mode !== 'IDLE_STAGE') {
+      if (battleModeRef.current !== 'IDLE_STAGE') {
         vibrate([12, 30, 12]);
         showToast('특수 전투 종료 후 진형을 변경할 수 있습니다.');
         return;
@@ -2005,7 +2069,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const autoArrangeFormation = useCallback(() => {
-    if (hudRef.current.mode !== 'IDLE_STAGE') {
+    if (battleModeRef.current !== 'IDLE_STAGE') {
       vibrate([12, 30, 12]);
       showToast('특수 전투 종료 후 진형을 정렬할 수 있습니다.');
       return;
@@ -2615,6 +2679,14 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setState((prev) => ({
       ...prev,
       screenShakeEnabled: !(prev.screenShakeEnabled ?? true),
+    }));
+  }, []);
+
+  const toggleEcoMode = useCallback(() => {
+    sound.playClick();
+    setState((prev) => ({
+      ...prev,
+      ecoMode: !prev.ecoMode,
     }));
   }, []);
 
@@ -4474,6 +4546,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       pickupPity: state.pickupPity || 0,
       seasonPassXp: state.seasonPass?.xp || 0,
       screenShakeEnabled: state.screenShakeEnabled ?? true,
+      ecoMode: Boolean(state.ecoMode),
     });
   }, [
     state.stage,
@@ -4496,119 +4569,230 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     state.pickupPity,
     state.seasonPass?.xp,
     state.screenShakeEnabled,
+    state.ecoMode,
   ]);
 
+  const heroVisualValue = useMemo<HeroVisualContextValue>(
+    () => ({ skinVersion, getHeroVariant }),
+    [skinVersion, getHeroVariant]
+  );
+
+  const gameContextValue = useMemo<GameContextValue>(
+    () => ({
+      state,
+      bonuses,
+      badges,
+      offlineReward,
+      lastResultModal,
+      dismissResultModal,
+      unlockBanner,
+      dismissUnlockBanner,
+      rankings,
+      skinVersion,
+      toastMessage,
+      showToast,
+      saveNow,
+      unlockAccess,
+      updateNickname,
+      upgradeStat,
+      getBulkUpgradeCost: getBulkUpgradeCostBound,
+      levelUpHero,
+      ascendHero,
+      ascendAllHeroes,
+      toggleDeckHero,
+      autoBuildBestDeck,
+      summonHeroes,
+      summonRelics,
+      claimSpecialActivityFund,
+      toggleVipPass,
+      toggleAutoBoss,
+      toggleAutoSkill,
+      getHeroVariant,
+      toggleGlobalSatireMode,
+      setHeroVariant,
+      triggerFever,
+      triggerHeroSkill,
+      cycleGameSpeed,
+      toggleSfx,
+      toggleBgm,
+      toggleScreenShake,
+      toggleEcoMode,
+      buyCashPackage,
+      breakthroughHero,
+      salvageOverflowShards,
+      buyShardShopItem,
+      claimGuideQuest,
+      claimOfflineReward,
+      challengeBossNow,
+      enterDungeon,
+      sweepDungeon,
+      sweepAllDungeons,
+      enterTower,
+      toggleTowerAutoClimb,
+      towerAutoClimbPending,
+      cancelTowerAutoClimbPending,
+      startPvP,
+      refillPvpTickets,
+      moveFormationHero,
+      autoArrangeFormation,
+      equipGear,
+      unequipGear,
+      autoEquipHeroGear,
+      enhanceGear,
+      craftGear,
+      dismantleGear,
+      dismantleBulkGear,
+      dismantleRareGear,
+      claimBond,
+      tapTownHero,
+      harvestTownBuilding,
+      harvestAllTown,
+      upgradeTownBuilding,
+      assignTownWorker,
+      buyTownDeco,
+      togglePlaceTownDeco,
+      unlockGoldenSeasonPass,
+      claimSeasonPassTier,
+      claimAllSeasonPass,
+      claimPartyCoopMilestone,
+      skipFtue,
+      abandonBattle,
+      refreshRankings,
+      resetSaveData,
+      bumpSkinVersion,
+      grantRewards,
+      rerollPotential,
+      confirmPotential,
+      togglePotentialLock,
+      buyDiceWithDia,
+      levelTrait,
+      resetTraits,
+      startExpedition,
+      claimExpedition,
+      claimAllExpeditions,
+      instantExpedition,
+      cookDish,
+      enterWorldBoss,
+      claimMission,
+      claimAllMissions,
+      claimAttendance,
+      claimAchievement,
+      equipTitle,
+      exportSaveCode,
+      importSaveCode,
+      exportSave: exportSaveCode,
+      importSave: importSaveCode,
+    }),
+    [
+      state,
+      bonuses,
+      badges,
+      offlineReward,
+      lastResultModal,
+      dismissResultModal,
+      unlockBanner,
+      dismissUnlockBanner,
+      rankings,
+      skinVersion,
+      toastMessage,
+      showToast,
+      saveNow,
+      unlockAccess,
+      updateNickname,
+      upgradeStat,
+      getBulkUpgradeCostBound,
+      levelUpHero,
+      ascendHero,
+      ascendAllHeroes,
+      toggleDeckHero,
+      autoBuildBestDeck,
+      summonHeroes,
+      summonRelics,
+      claimSpecialActivityFund,
+      toggleVipPass,
+      toggleAutoBoss,
+      toggleAutoSkill,
+      getHeroVariant,
+      toggleGlobalSatireMode,
+      setHeroVariant,
+      triggerFever,
+      triggerHeroSkill,
+      cycleGameSpeed,
+      toggleSfx,
+      toggleBgm,
+      toggleScreenShake,
+      toggleEcoMode,
+      buyCashPackage,
+      breakthroughHero,
+      salvageOverflowShards,
+      buyShardShopItem,
+      claimGuideQuest,
+      claimOfflineReward,
+      challengeBossNow,
+      enterDungeon,
+      sweepDungeon,
+      sweepAllDungeons,
+      enterTower,
+      toggleTowerAutoClimb,
+      towerAutoClimbPending,
+      cancelTowerAutoClimbPending,
+      startPvP,
+      refillPvpTickets,
+      moveFormationHero,
+      autoArrangeFormation,
+      equipGear,
+      unequipGear,
+      autoEquipHeroGear,
+      enhanceGear,
+      craftGear,
+      dismantleGear,
+      dismantleBulkGear,
+      dismantleRareGear,
+      claimBond,
+      tapTownHero,
+      harvestTownBuilding,
+      harvestAllTown,
+      upgradeTownBuilding,
+      assignTownWorker,
+      buyTownDeco,
+      togglePlaceTownDeco,
+      unlockGoldenSeasonPass,
+      claimSeasonPassTier,
+      claimAllSeasonPass,
+      claimPartyCoopMilestone,
+      skipFtue,
+      abandonBattle,
+      refreshRankings,
+      resetSaveData,
+      bumpSkinVersion,
+      grantRewards,
+      rerollPotential,
+      confirmPotential,
+      togglePotentialLock,
+      buyDiceWithDia,
+      levelTrait,
+      resetTraits,
+      startExpedition,
+      claimExpedition,
+      claimAllExpeditions,
+      instantExpedition,
+      cookDish,
+      enterWorldBoss,
+      claimMission,
+      claimAllMissions,
+      claimAttendance,
+      claimAchievement,
+      equipTitle,
+      exportSaveCode,
+      importSaveCode,
+    ]
+  );
+
   return (
-    <GameContext.Provider
-      value={{
-        state,
-        bonuses,
-        badges,
-        hud,
-        bossWarning,
-        cutIn,
-        offlineReward,
-        lastResultModal,
-        dismissResultModal,
-        unlockBanner,
-        dismissUnlockBanner,
-        rankings,
-        skinVersion,
-        toastMessage,
-        showToast,
-        saveNow,
-        unlockAccess,
-        updateNickname,
-        upgradeStat,
-        getBulkUpgradeCost: getBulkUpgradeCostBound,
-        levelUpHero,
-        ascendHero,
-        ascendAllHeroes,
-        toggleDeckHero,
-        autoBuildBestDeck,
-        summonHeroes,
-        summonRelics,
-        claimSpecialActivityFund,
-        toggleVipPass,
-        toggleAutoBoss,
-        toggleAutoSkill,
-        getHeroVariant,
-        toggleGlobalSatireMode,
-        setHeroVariant,
-        triggerFever,
-        triggerHeroSkill,
-        cycleGameSpeed,
-        toggleSfx,
-        toggleBgm,
-        toggleScreenShake,
-        buyCashPackage,
-        breakthroughHero,
-        salvageOverflowShards,
-        buyShardShopItem,
-        claimGuideQuest,
-        claimOfflineReward,
-        challengeBossNow,
-        enterDungeon,
-        sweepDungeon,
-        sweepAllDungeons,
-        enterTower,
-        toggleTowerAutoClimb,
-        towerAutoClimbPending,
-        cancelTowerAutoClimbPending,
-        startPvP,
-        refillPvpTickets,
-        moveFormationHero,
-        autoArrangeFormation,
-        equipGear,
-        unequipGear,
-        autoEquipHeroGear,
-        enhanceGear,
-        craftGear,
-        dismantleGear,
-        dismantleBulkGear,
-        dismantleRareGear,
-        claimBond,
-        tapTownHero,
-        harvestTownBuilding,
-        harvestAllTown,
-        upgradeTownBuilding,
-        assignTownWorker,
-        buyTownDeco,
-        togglePlaceTownDeco,
-        unlockGoldenSeasonPass,
-        claimSeasonPassTier,
-        claimAllSeasonPass,
-        claimPartyCoopMilestone,
-        skipFtue,
-        abandonBattle,
-        refreshRankings,
-        resetSaveData,
-        bumpSkinVersion,
-        grantRewards,
-        rerollPotential,
-        confirmPotential,
-        togglePotentialLock,
-        buyDiceWithDia,
-        levelTrait,
-        resetTraits,
-        startExpedition,
-        claimExpedition,
-        claimAllExpeditions,
-        instantExpedition,
-        cookDish,
-        enterWorldBoss,
-        claimMission,
-        claimAllMissions,
-        claimAttendance,
-        claimAchievement,
-        equipTitle,
-        exportSaveCode,
-        importSaveCode,
-        exportSave: exportSaveCode,
-        importSave: importSaveCode,
-      }}
-    >
-      {children}
+    <GameContext.Provider value={gameContextValue}>
+      <HeroVisualContext.Provider value={heroVisualValue}>
+        <BattleHudProvider initialStage={state.stage}>{children}</BattleHudProvider>
+      </HeroVisualContext.Provider>
     </GameContext.Provider>
   );
 };
@@ -4616,5 +4800,21 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 export function useGame(): GameContextValue {
   const ctx = useContext(GameContext);
   if (!ctx) throw new Error('useGame must be used inside GameProvider');
+  return ctx;
+}
+
+export function useBattleHud(): BattleHudContextValue {
+  const ctx = useContext(BattleHudContext);
+  if (!ctx) throw new Error('useBattleHud must be used inside GameProvider');
+  return ctx;
+}
+
+export function useBattleMode(): BattleMode {
+  return useContext(BattleModeContext);
+}
+
+export function useHeroVisual(): HeroVisualContextValue {
+  const ctx = useContext(HeroVisualContext);
+  if (!ctx) throw new Error('useHeroVisual must be used inside GameProvider');
   return ctx;
 }

@@ -24,6 +24,7 @@ export interface QaGameSnapshot {
   pickupPity: number;
   seasonPassXp: number;
   screenShakeEnabled: boolean;
+  ecoMode: boolean;
   battleMode: string;
   waveKills: number;
   waveRequired: number;
@@ -96,6 +97,7 @@ const DEFAULT_QA_STATE: QaGameSnapshot = {
   pickupPity: 0,
   seasonPassXp: 0,
   screenShakeEnabled: true,
+  ecoMode: false,
   battleMode: 'IDLE_STAGE',
   waveKills: 0,
   waveRequired: 8,

@@ -15,7 +15,9 @@ import type { HeroesSubTab } from './components/tabs/HeroesTab';
 import type { SummonSubTab } from './components/tabs/SummonTab';
 import type { UpgradeSubTab } from './components/tabs/UpgradeTab';
 import { LAST_SEEN_PATCH_KEY, LATEST_PATCH } from './data/patchNotes';
+import { EventBus, EVT } from './game/EventBus';
 import { PhaserGame } from './game/PhaserGame';
+import { formatNum } from './utils/format';
 import { haptic } from './hooks/useHoldRepeat';
 import {
   consumeInviteCode,
@@ -227,6 +229,12 @@ const GameShell: React.FC = () => {
   const [attendanceOpen, setAttendanceOpen] = useState(false);
   const [seasonPassOpen, setSeasonPassOpen] = useState(false);
   const [patchSheetOpen, setPatchSheetOpen] = useState(false);
+  const [idleSleep, setIdleSleep] = useState(false);
+
+  const toggleIdleSleep = useCallback((next: boolean) => {
+    setIdleSleep(next);
+    EventBus.emit(EVT.PERFORMANCE_MODE_CHANGED, { ecoMode: next || Boolean(state.ecoMode) });
+  }, [state.ecoMode]);
 
   const [summonModalData, setSummonModalData] = useState<{
     results: SummonPullResult[];
@@ -479,6 +487,20 @@ const GameShell: React.FC = () => {
             onOpenDish={() => setDishOpen(true)}
           />
           <SideRailRight compact={activeTab !== null} />
+          {!activeTab && (
+            <button
+              type="button"
+              onClick={() => {
+                haptic.tap();
+                toggleIdleSleep(true);
+              }}
+              aria-label="OLED 절전 방치 모드"
+              style={{ top: 'calc(var(--hud-h, 88px) + 114px)' }}
+              className="absolute right-1.5 z-20 px-1.5 py-1 rounded-xs bg-ink-950/90 border border-gold-700/70 text-[10px] font-extrabold text-gold-200 shadow-frame active:scale-95 transition-transform pointer-events-auto"
+            >
+              🌙 방치
+            </button>
+          )}
           <BuffChips compact={activeTab !== null} onOpenDish={() => setDishOpen(true)} />
           <CpDeltaTicker />
           <BattleOverlays compact={activeTab !== null} />
@@ -608,6 +630,46 @@ const GameShell: React.FC = () => {
         />
 
         <OverlayHost />
+
+        {/* OLED Black Idle Sleep Screen (v2.2.0) */}
+        {idleSleep && (
+          <div
+            onClick={() => {
+              haptic.tap();
+              toggleIdleSleep(false);
+            }}
+            className="absolute inset-0 z-50 bg-black flex flex-col items-center justify-center p-6 text-center select-none cursor-pointer"
+          >
+            <div className="text-3xl mb-3">🌙</div>
+            <div className="font-display text-lg text-gold-300/90 tracking-wide">
+              OLED 절전 방치 모드
+            </div>
+            <div className="text-xs text-tx-lo mt-1 mb-6">
+              화면 픽셀을 꺼 발열·배터리를 최소화하고 자동 사냥 중입니다
+            </div>
+            <div className="w-full max-w-[260px] rounded-md border border-gold-700/35 bg-[#050505] p-3.5 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-tx-lo">현재 스테이지</span>
+                <span className="num text-gold-200 font-bold">Stage {state.stage}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-tx-lo">보유 세비</span>
+                <span className="num text-gold-200">{formatNum(state.gold)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-tx-lo">보유 지지율</span>
+                <span className="num text-patina-300">{formatNum(state.exp)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-tx-lo">보유 특활비</span>
+                <span className="num text-sky-300">{formatNum(state.diamonds)}</span>
+              </div>
+            </div>
+            <div className="mt-8 px-4 py-2 rounded-full border border-gold-700/40 text-xs text-gold-200/80">
+              아무 곳이나 터치하여 복귀
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

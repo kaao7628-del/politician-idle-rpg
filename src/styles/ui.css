@@ -434,8 +434,7 @@
     background:
       radial-gradient(90% 70% at 50% 20%, rgba(255, 243, 176, 0.26), transparent 70%) padding-box,
       linear-gradient(var(--ink-850), var(--ink-850)) padding-box,
-      conic-gradient(from var(--spin, 0deg), #fff3b0, #7fd1bd, #9b6bdf, #ff8fa3, #fff3b0) border-box;
-    animation: prism-spin 4s linear infinite;
+      linear-gradient(135deg, #fff3b0, #7fd1bd, #9b6bdf, #ff8fa3, #fff3b0) border-box;
   }
 
   /* ===== 배지 (정적 점 / 숫자 카운트 — 무한 펄스 금지) ===== */

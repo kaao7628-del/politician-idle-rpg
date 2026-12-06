@@ -40,7 +40,7 @@ export const PhaserGame: React.FC = () => {
       fps: {
         target: isEcoRenderMode() ? 30 : 60,
         limit: isEcoRenderMode() ? 30 : 60,
-        forceSetTimeOut: false,
+        forceSetTimeOut: true,
       },
     });
 
@@ -103,8 +103,38 @@ export const PhaserGame: React.FC = () => {
     });
     ro.observe(el);
 
+    // Idle cruise mode: drop to 40fps after 20s of no touch/pointer input to cool 120Hz phones
+    let lastInteractionAt = Date.now();
+    let isCruising = false;
+    const markInteraction = () => {
+      lastInteractionAt = Date.now();
+      if (isCruising && gameRef.current && !isEcoRenderMode()) {
+        isCruising = false;
+        const loopAny = gameRef.current.loop as unknown as { targetFps?: number; fpsLimit?: number; _limitRate?: number };
+        loopAny.targetFps = 60;
+        loopAny.fpsLimit = 60;
+        loopAny._limitRate = 1000 / 60;
+      }
+    };
+    window.addEventListener('pointerdown', markInteraction, { passive: true });
+    window.addEventListener('touchstart', markInteraction, { passive: true });
+    const cruiseTimer = window.setInterval(() => {
+      const g = gameRef.current;
+      if (!g || isEcoRenderMode() || isCruising) return;
+      if (Date.now() - lastInteractionAt > 20_000) {
+        isCruising = true;
+        const loopAny = g.loop as unknown as { targetFps?: number; fpsLimit?: number; _limitRate?: number };
+        loopAny.targetFps = 40;
+        loopAny.fpsLimit = 40;
+        loopAny._limitRate = 1000 / 40;
+      }
+    }, 5000);
+
     return () => {
       unsubPerf();
+      window.clearInterval(cruiseTimer);
+      window.removeEventListener('pointerdown', markInteraction);
+      window.removeEventListener('touchstart', markInteraction);
       document.removeEventListener('visibilitychange', onVisibility);
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       ro.disconnect();

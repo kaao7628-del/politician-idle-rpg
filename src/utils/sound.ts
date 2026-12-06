@@ -169,6 +169,9 @@ class SoundEngine {
   private currentTrack: BgmTrack = 'FIELD_DAY';
   private bgmStep = 0;
   private bgmTimerId: number | null = null;
+  private bgmBufferCache = new Map<BgmTrack, AudioBuffer>();
+  private bgmBaking = new Set<BgmTrack>();
+  private bgmSource: AudioBufferSourceNode | null = null;
   private gestureBound = false;
 
   // Polyphony & rapid-fire throttles for 3x-speed 10v10 stability
@@ -427,7 +430,125 @@ class SoundEngine {
 
   private startBgmLoop() {
     if (typeof window === 'undefined' || !this.bgmEnabled) return;
-    if (this.bgmTimerId !== null) return;
+    if (this.bgmSource || this.bgmTimerId !== null) return;
+    const ctx = this.ensureRawCtx();
+    const dest = this.getTargetBus('BGM');
+    if (!ctx || !dest) return;
+
+    const track = this.currentTrack;
+    const cached = this.bgmBufferCache.get(track);
+    if (cached && typeof ctx.createBufferSource === 'function') {
+      try {
+        const src = ctx.createBufferSource();
+        src.buffer = cached;
+        src.loop = true;
+        src.connect(dest);
+        src.start(0);
+        this.bgmSource = src;
+        return;
+      } catch {
+        // fallback to timer
+      }
+    }
+
+    // Bake the 4-bar loop once on OfflineAudioContext (eliminates 110ms JS timer + per-note DSP overhead!)
+    const OfflineCtx =
+      window.OfflineAudioContext ||
+      (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+    if (OfflineCtx && !this.bgmBaking.has(track)) {
+      this.bgmBaking.add(track);
+      const pat = STUDIO_TRACKS[track];
+      const stepSec = pat.stepMs / 1000;
+      const totalSec = stepSec * 64;
+      const sampleRate = 22050;
+      try {
+        const off = new OfflineCtx(1, Math.ceil(totalSec * sampleRate), sampleRate);
+        const offNoise = this.buildNoiseBuffer(off as unknown as AudioContext);
+        for (let s = 0; s < 64; s++) {
+          const t = s * stepSec;
+          const step16 = s % 16;
+          const barIdx = Math.floor(s / 16) % pat.chords.length;
+          if (step16 === 0 || step16 === 10) {
+            const chord = pat.chords[barIdx];
+            const dur = step16 === 0 ? stepSec * 9.5 : stepSec * 4.5;
+            const gScale = step16 === 0 ? 1 : 0.62;
+            for (let i = 0; i < chord.length; i++) {
+              this.playFilteredBgmTone(
+                off as unknown as AudioContext,
+                off.destination,
+                chord[i],
+                'triangle',
+                t + i * 0.008,
+                dur,
+                pat.chordGain * gScale,
+                1650,
+                480,
+                i % 2 === 0 ? -4 : 4
+              );
+            }
+          }
+          const melFreq = pat.melody[s % pat.melody.length];
+          if (melFreq > 0) {
+            this.playFilteredBgmTone(
+              off as unknown as AudioContext,
+              off.destination,
+              melFreq,
+              track === 'PLAZA_TOWN' ? 'triangle' : 'sawtooth',
+              t,
+              stepSec * 1.9,
+              pat.leadGain,
+              pat.leadCutoff,
+              620,
+              -6
+            );
+          }
+          const bassFreq = pat.bass[s % pat.bass.length];
+          if (bassFreq > 0) {
+            this.playFilteredBgmTone(
+              off as unknown as AudioContext,
+              off.destination,
+              bassFreq,
+              'triangle',
+              t,
+              stepSec * 1.7,
+              pat.bassGain,
+              520,
+              180
+            );
+          }
+          const kVel = pat.kick[step16] || 0;
+          if (kVel > 0) this.playDrumKick(off as unknown as AudioContext, off.destination, t, kVel * pat.drumGain);
+          const sVel = pat.snare[step16] || 0;
+          if (sVel > 0 && offNoise) {
+            const prevNoise = this.noiseBuffer;
+            this.noiseBuffer = offNoise;
+            this.playDrumSnare(off as unknown as AudioContext, off.destination, t, sVel * pat.drumGain);
+            this.noiseBuffer = prevNoise;
+          }
+          const hVel = pat.hat[step16] || 0;
+          if (hVel > 0 && offNoise) {
+            const prevNoise = this.noiseBuffer;
+            this.noiseBuffer = offNoise;
+            this.playDrumHat(off as unknown as AudioContext, off.destination, t, hVel * pat.drumGain);
+            this.noiseBuffer = prevNoise;
+          }
+        }
+        off.startRendering().then((rendered) => {
+          this.bgmBaking.delete(track);
+          this.bgmBufferCache.set(track, rendered);
+          if (this.bgmEnabled && this.currentTrack === track && !this.bgmSource) {
+            this.stopBgmLoop();
+            this.startBgmLoop();
+          }
+        }).catch(() => {
+          this.bgmBaking.delete(track);
+        });
+        return;
+      } catch {
+        this.bgmBaking.delete(track);
+      }
+    }
+
     const pat = STUDIO_TRACKS[this.currentTrack];
     this.bgmTimerId = window.setInterval(() => {
       this.tickBgmStep();
@@ -435,6 +556,15 @@ class SoundEngine {
   }
 
   private stopBgmLoop() {
+    if (this.bgmSource) {
+      try {
+        this.bgmSource.stop();
+        this.bgmSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.bgmSource = null;
+    }
     if (this.bgmTimerId !== null && typeof window !== 'undefined') {
       window.clearInterval(this.bgmTimerId);
       this.bgmTimerId = null;

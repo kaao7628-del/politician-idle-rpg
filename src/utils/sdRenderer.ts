@@ -57,16 +57,16 @@ export function isEcoRenderMode(): boolean {
 }
 
 /**
- * Crisp QHD/Retina DPR with Eco Thermal Fallback (v2.1.0):
- * - Normal mode renders up to 2.75x Retina DPR + 512x512 POT textures so flagship AMOLED screens
- *   (e.g., Xiaomi 15 Ultra / Galaxy S / iPhone Pro) look razor-sharp while keeping 0-alloc VFX pools!
- * - Eco mode (`절전 ON`) drops DPR to 1.2x + 30FPS for ultra-low battery/thermal sessions.
+ * Crisp QHD/Retina DPR with Eco Thermal Fallback (v2.2.0):
+ * - Normal mode renders battle WebGL at 1.75x DPR (59% fewer GPU pixels than 2.75x)
+ *   while React DOM HUD/text stays at full native 3x+ Retina sharpness!
+ * - Eco mode (`절전 ON`) drops DPR to 1.15x + 30FPS for ultra-low battery/thermal sessions.
  */
 export function getRenderDpr(): number {
   if (typeof window === 'undefined') return 1;
   const raw = Math.max(1, window.devicePixelRatio || 1);
-  if (ecoRenderMode) return Math.min(raw, 1.2);
-  return Math.min(raw, 2.75);
+  if (ecoRenderMode) return Math.min(raw, 1.15);
+  return Math.min(raw, 1.75);
 }
 
 export async function renderHeroToCanvas(

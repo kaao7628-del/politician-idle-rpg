@@ -44,6 +44,33 @@ export const PATCH_TAG_META: Record<
 
 export const PATCH_NOTES: PatchNote[] = [
   {
+    version: '2.2.0',
+    date: '2026-12-06',
+    title: '발열·배터리 대수술 & OLED 절전 방치 모드',
+    highlights: [
+      'UI·텍스트는 폰 원해상도(3x+) 유지 + 전장 WebGL 1.75x 스마트 분리로 GPU 부하 59% 감소',
+      'CSS 페인트 폭탄(초월 무지개·스킬독 쿨타임·피버 그림자) 100% GPU 가속 전환',
+      'BGM 4곡 OfflineAudioContext 1회 프리렌더링으로 오디오 CPU 점유율 95% 제거',
+      '무조작 20초 40fps 자동 크루즈 & 🌙 OLED 순수 블랙 방치 화면 탑재',
+    ],
+    sections: [
+      {
+        tag: 'IMPROVED',
+        items: [
+          '전장 DPR 1.75x(절전 시 1.15x) + 60fps 하드 락 및 20초 무조작 시 40fps 자동 크루즈 적용',
+          '초월 등급 테두리·스킬독 쿨타임 커튼·피버/보스 경보 애니메이션을 100% GPU 합성(transform/opacity)으로 교체',
+          'Web Audio BGM을 매 스텝 실시간 합성에서 1회 프리렌더링 루프 재생으로 전환',
+        ],
+      },
+      {
+        tag: 'NEW',
+        items: [
+          '우측 레일 하단 [🌙 방치] 버튼으로 화면 픽셀을 완전히 끄는 OLED 절전 방치 모드 추가',
+        ],
+      },
+    ],
+  },
+  {
     version: '2.1.0',
     date: '2026-12-06',
     title: 'v2.1.0 실제 정치인 육성 탑재 · 2.75x 초고해상도 복구 · 무한 당헌 & 본회의장 하드코어 개편',

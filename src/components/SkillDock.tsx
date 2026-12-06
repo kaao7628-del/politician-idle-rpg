@@ -160,9 +160,9 @@ export const SkillDock: React.FC = () => {
                 {!slot.isReady && (
                   <div
                     aria-hidden="true"
-                    className="absolute inset-0 pointer-events-none"
+                    className="absolute inset-0 pointer-events-none bg-[#07090f]/80 origin-bottom transition-transform duration-150"
                     style={{
-                      background: `conic-gradient(rgba(7, 9, 15, 0.78) ${remainingPct}%, transparent 0)`,
+                      transform: `scaleY(${(remainingPct / 100).toFixed(3)})`,
                     }}
                   />
                 )}

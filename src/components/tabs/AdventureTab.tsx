@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import { CHARACTER_MAP } from '../../data/characters';
+import { getTowerPoliticianBoss } from '../../data/politicianBosses';
 import { isSupabaseConnected } from '../../services/storageAdapter';
 import { useBattleMode, useGame } from '../../state/gameStore';
 import {
@@ -278,7 +279,7 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
                   </span>
                 </div>
 
-                {/* Active 5-Floor Parliamentary Rule Pill */}
+                {/* Active 5-Floor Parliamentary Rule Pill + Current Politician Boss Preview */}
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
                     className={`px-1.5 py-0.5 rounded-xs border text-badge font-extrabold leading-none ${towerRule.badgeClass}`}
@@ -286,9 +287,26 @@ export const AdventureTab: React.FC<AdventureTabProps> = ({
                     {towerBracket} · {towerRule.name}
                   </span>
                 </div>
-                <p className="text-cap text-tx-md leading-snug">
-                  {towerRule.desc}
-                </p>
+                {(() => {
+                  const towerBoss = getTowerPoliticianBoss(state.towerFloor);
+                  return (
+                    <div className="flex items-center gap-1.5 px-2 py-1 rounded-xs bg-ink-950/90 border border-dan-500/60">
+                      <HeroAvatar
+                        heroId={towerBoss.heroId}
+                        variant={towerBoss.variant}
+                        className="w-7 h-7 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-extrabold text-gold-200 truncate">
+                          출전 보스: {towerBoss.bossTitle}
+                        </div>
+                        <div className="text-[10px] text-tx-lo truncate">
+                          {towerRule.desc}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="flex flex-wrap items-center gap-2 text-badge num text-tx-hi">
                   <span className="inline-flex items-center gap-1">

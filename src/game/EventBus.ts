@@ -75,6 +75,7 @@ export interface BossWarningEvent {
   bossName: string;
   warningText: string;
   mode: BattleMode;
+  bossHeroId?: string;
 }
 
 export interface SkillSlotState {

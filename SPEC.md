@@ -1,4 +1,4 @@
-# SPEC.md — 정치인 키우기: 여의도 무한대전 (v1.9.0)
+# SPEC.md — 정치인 키우기: 여의도 무한대전 (v2.0.0)
 
 > **Single Source of Truth** — 이후 모든 작업·밸런스 조정·QA 시 전체 코드를 스캔하기 전에 이 문서만 먼저 참조합니다.
 
@@ -13,8 +13,10 @@
 ---
 
 ## 2. 핵심 게임 루프 & 수식 불변식
-1. **적 성장 (`src/data/monsters.ts`)**
-   - $\text{EnemyHP}(s) = \lfloor 380 \times 1.22^{s-1} \times (1 + 0.08s) \rfloor$, $\text{EnemyATK}(s) = \lfloor 26 \times 1.16^{s-1} \rfloor$
+1. **적 성장 & 20인 거물 정치인 보스 (`src/data/monsters.ts`, `src/data/politicianBosses.ts`)**
+   - $\text{EnemyHP}(s) = \lfloor 380 \times 1.22^{s-1} \times (1 + 0.08s) \times \text{pacingFactor}(s) \rfloor$ (초중반 폭주 억제 보정 `St.12~28 ×2.20` → `St.52+ ×1.24`), $\text{EnemyATK}(s) = \lfloor 26 \times 1.16^{s-1} \rfloor$
+   - **20인 정치인 보스**: 매 5층 마일스톤(5층 안철수 · 10층 이재명 · 15층 문재인 · 20층 윤석열 ··· 100층 세종대왕) & 무한의 탑 전 층에 실제 정치인이 풀바디 일러스트·고유 궁극기·보스 대사·경보 초상화와 함께 직접 보스로 출현. 일반 층(`stage % 5 !== 0`)은 풀스크린 보스 사이렌을 울리지 않아 알림 스팸 제거.
+   - **전투 가독성 & 시그니처 VFX (`v2.0.0`)**: 좌우 폭 +48px 확대, 3열 간격 + Y-레인 앵커 + 54px 분리력, 11px `[화자]` 말풍선, 4마리 웨이브 정돈, 평타 ×0.76 템포 / ×1.32 묵직한 단발 + 아군 궁극기 0.45초 순차 큐, 6종 시그니처 스프라이트 VFX(`vfx_gavel`, `vfx_warrant`, `vfx_shield_hex`, `vfx_mic_wave`, `vfx_bill_note`, `vfx_cross_slash`).
    - $\text{BaseGold}(s) = \lfloor 55 \times 1.20^{s-1} \rfloor$, $\text{BaseEXP}(s) = \lfloor 22 \times 1.17^{s-1} \rfloor$
 2. **아군 지수 돌파 성장 (`src/systems/rewards.ts`, `src/state/gameStore.tsx`)**
    - **계정 영지 강화**: `Lv.1~99` 선형 (`atk +22%/lv`, `hp +24%/lv`), `Lv.100+`부터 **25레벨 단위 지수 승급** (`atk ×4.55`, `hp ×1.90`)

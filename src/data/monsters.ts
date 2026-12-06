@@ -66,9 +66,9 @@ export const STAGE_BOSSES: MonsterTemplate[] = [
     color: 0xdc2626,
     accent: 0xfbbf24,
     isBoss: true,
-    hpMult: 8.5,
+    hpMult: 12.5,
     atkMult: 2.1,
-    scale: 1.65,
+    scale: 1.55,
     taunt: '24시간 본회의 마비 브레스!',
   },
   {
@@ -78,9 +78,9 @@ export const STAGE_BOSSES: MonsterTemplate[] = [
     color: 0x1d4ed8,
     accent: 0xfef08a,
     isBoss: true,
-    hpMult: 9.2,
+    hpMult: 13.5,
     atkMult: 2.25,
-    scale: 1.7,
+    scale: 1.58,
     taunt: '자료 제출 거부권 발동!',
   },
   {
@@ -90,9 +90,9 @@ export const STAGE_BOSSES: MonsterTemplate[] = [
     color: 0x7c3aed,
     accent: 0xf43f5e,
     isBoss: true,
-    hpMult: 10.0,
+    hpMult: 14.5,
     atkMult: 2.3,
-    scale: 1.75,
+    scale: 1.62,
     taunt: '재의요구권 100연타!',
   },
 ];
@@ -150,12 +150,19 @@ export const WORLD_BOSS: MonsterTemplate = {
 };
 
 export function getStageEnemyStats(stage: number) {
-  // Smooth exponential idle RPG curve matching upgrades & summon power
-  const growth = Math.pow(1.22, stage - 1);
+  // Smooth exponential idle RPG curve (v2.0.0: St.1~3 crisp FTUE, St.4+ meatier pacing
+  // offsetting RARITY_COMBAT_MULT & Resonance so players enjoy combat instead of instant-melt spam)
+  const s = Math.max(1, Math.floor(stage));
+  const growth = Math.pow(1.22, s - 1);
+  // Early-mid runaway damper: peaks at x2.2 over St.12~28 (where starter summons & resonance spike),
+  // then tapers smoothly to x1.24 by St.52+ so pre-Lv.100 stages never brick-wall.
+  const earlyRamp = Math.min(1.2, Math.max(0, s - 3) * 0.14);
+  const lateTaper = s <= 28 ? 1 : Math.max(0.2, 1 - (s - 28) / 30);
+  const pacingFactor = 1 + earlyRamp * lateTaper;
   return {
-    hp: Math.floor(380 * growth * (1 + stage * 0.08)),
-    atk: Math.floor(26 * Math.pow(1.16, stage - 1)),
-    goldReward: Math.floor(55 * Math.pow(1.2, stage - 1)),
-    expReward: Math.floor(22 * Math.pow(1.17, stage - 1)),
+    hp: Math.floor(380 * growth * (1 + s * 0.08) * pacingFactor),
+    atk: Math.floor(26 * Math.pow(1.16, s - 1)),
+    goldReward: Math.floor(55 * Math.pow(1.2, s - 1)),
+    expReward: Math.floor(22 * Math.pow(1.17, s - 1)),
   };
 }

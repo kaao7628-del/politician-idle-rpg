@@ -23,6 +23,11 @@ import { getEffectLabel } from '../src/data/effectLabels';
 import { GEAR_SETS, GEAR_SLOTS } from '../src/data/gear';
 import { getStageEnemyStats } from '../src/data/monsters';
 import {
+  getStagePoliticianBoss,
+  getTowerPoliticianBoss,
+  POLITICIAN_BOSS_ROSTER,
+} from '../src/data/politicianBosses';
+import {
   calculateSummonLevel,
   getRequiredPullsForLevel,
   SUMMON_LEVELS,
@@ -1704,6 +1709,46 @@ test('v1.9.0 Performance & Thermal Overhaul: WebGL DPR cap, VFX pools, Context s
   if (decoded.ok) {
     assert.equal(decoded.state.ecoMode, true, 'Save code roundtrip must preserve ecoMode=true');
   }
+});
+
+test('v2.0.0 Director Battle Overhaul: 20 Politician Bosses, Siren Anti-Spam, Signature VFX & Lane Spacing', () => {
+  // 1. All 20 Politician Bosses map cleanly to real CHARACTER_MAP heroes
+  assert.equal(POLITICIAN_BOSS_ROSTER.length, 20, 'Must define 20 milestone Politician Bosses');
+  for (const spec of POLITICIAN_BOSS_ROSTER) {
+    assert.ok(CHARACTER_MAP[spec.heroId], `Politician boss heroId ${spec.heroId} must exist in CHARACTER_MAP`);
+    assert.ok(spec.bossTitle.length >= 4 && spec.warningText.length >= 4 && spec.introLine.length >= 4);
+    assert.ok(spec.hpMult >= 15 && spec.atkMult >= 2.0);
+  }
+  assert.equal(getStagePoliticianBoss(1), null, 'Regular stage 1 must not trigger milestone politician boss');
+  assert.equal(getStagePoliticianBoss(4), null, 'Regular stage 4 must not trigger milestone politician boss');
+  assert.equal(getStagePoliticianBoss(5)?.heroId, 'ahn_cs', 'Stage 5 must feature 안철수 boss');
+  assert.equal(getStagePoliticianBoss(10)?.heroId, 'bulletproof_leader', 'Stage 10 must feature 이재명 boss');
+  assert.equal(getStagePoliticianBoss(15)?.heroId, 'moon_ji', 'Stage 15 must feature 문재인 boss');
+  assert.equal(getStagePoliticianBoss(20)?.heroId, 'prosecutor_boss', 'Stage 20 must feature 윤석열 boss');
+  assert.equal(getStagePoliticianBoss(100)?.heroId, 'sejong', 'Stage 100 must feature 세종대왕 boss');
+  assert.equal(getTowerPoliticianBoss(1).heroId, 'ahn_cs', 'Tower 1F must feature 안철수 boss');
+  assert.equal(getTowerPoliticianBoss(2).heroId, 'bulletproof_leader', 'Tower 2F must feature 이재명 boss');
+  assert.equal(getTowerPoliticianBoss(3).heroId, 'moon_ji', 'Tower 3F must feature 문재인 boss');
+
+  // 2. BattleScene structural guards (Politician Boss spawn, reward fix, skill stagger, signature textures, anti-spam)
+  const bsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/scenes/BattleScene.ts'), 'utf8');
+  assert.ok(bsSrc.includes('spawnPoliticianBossUnit'), 'BattleScene must spawn real Politician Bosses');
+  assert.ok(bsSrc.includes('(!u.isHero || u.isPoliticianBoss)'), 'killUnit must grant rewards for Politician Bosses');
+  assert.ok(bsSrc.includes('allySkillStaggerSec'), 'BattleScene must stagger ally auto-skills');
+  for (const tex of ['vfx_gavel', 'vfx_warrant', 'vfx_shield_hex', 'vfx_mic_wave', 'vfx_bill_note', 'vfx_cross_slash']) {
+    assert.ok(bsSrc.includes(`'${tex}'`), `BattleScene must bake signature texture ${tex}`);
+  }
+  const triggerMatch = bsSrc.match(/private triggerStageBoss\(\)[\s\S]*?private attachHitShieldToUnit/);
+  assert.ok(triggerMatch, 'triggerStageBoss must exist');
+  const elsePart = triggerMatch[0].split('} else {')[1] || '';
+  assert.ok(
+    !elsePart.includes('EVT.BOSS_WARNING') && !elsePart.includes('playBossSiren'),
+    'Non-milestone regular stages must NOT emit full-screen BOSS_WARNING or playBossSiren'
+  );
+
+  // 3. BossWarning portrait overlay support
+  const overlaySrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/BattleOverlays.tsx'), 'utf8');
+  assert.ok(overlaySrc.includes('bossWarning.bossHeroId'), 'BattleOverlays must display Politician Boss portrait');
 });
 
 console.log(`\nResult: ${passed} passed, ${failed} failed`);

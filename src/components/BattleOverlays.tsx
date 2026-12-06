@@ -95,28 +95,41 @@ export const BattleOverlays: React.FC<{ compact?: boolean }> = ({ compact = fals
         </div>
       )}
 
-      {/* 4. Boss / Mode Warning Siren Banner */}
+      {/* 4. Boss / Mode Warning Siren Banner (Milestone Politician Bosses show live portrait!) */}
       {bossWarning && (
         <div className="absolute inset-0 z-30 pointer-events-none flex items-center justify-center animate-siren">
-          <div className="w-full bg-gradient-to-r from-transparent via-dan-700/95 to-transparent border-y-2 border-gold-400 py-3 px-4 text-center shadow-2xl">
-            <div className="inline-flex items-center justify-center gap-1.5 text-gold-200 text-cap font-extrabold tracking-wide mb-0.5">
-              {bossWarning.mode === 'PVP_ARENA' ? (
-                <GavelIcon size={16} />
-              ) : (
-                <SkullBossIcon size={16} />
+          <div className="w-full bg-gradient-to-r from-ink-950/90 via-dan-700/95 to-ink-950/90 border-y-2 border-gold-400 py-2.5 px-4 shadow-2xl">
+            <div className="max-w-[360px] mx-auto flex items-center justify-center gap-3">
+              {bossWarning.bossHeroId && (
+                <div className="w-14 h-14 shrink-0 rounded-sm border-2 border-gold-300 bg-ink-950/90 overflow-hidden shadow-lg">
+                  <HeroAvatar
+                    heroId={bossWarning.bossHeroId}
+                    loading="eager"
+                    className="w-14 h-14 scale-110"
+                  />
+                </div>
               )}
-              <span>{warningHeader}</span>
-              {bossWarning.mode === 'PVP_ARENA' ? (
-                <GavelIcon size={16} />
-              ) : (
-                <SkullBossIcon size={16} />
-              )}
-            </div>
-            <div className="font-display text-h2 text-paper-100 drop-shadow">
-              {bossWarning.warningText}
-            </div>
-            <div className="text-body font-bold text-dan-300 mt-0.5">
-              {bossWarning.bossName}
+              <div className={bossWarning.bossHeroId ? 'text-left min-w-0' : 'text-center'}>
+                <div className="inline-flex items-center justify-center gap-1.5 text-gold-200 text-cap font-extrabold tracking-wide mb-0.5">
+                  {bossWarning.mode === 'PVP_ARENA' ? (
+                    <GavelIcon size={15} />
+                  ) : (
+                    <SkullBossIcon size={15} />
+                  )}
+                  <span>{bossWarning.bossHeroId ? '거물 정치인 보스 강림' : warningHeader}</span>
+                  {bossWarning.mode === 'PVP_ARENA' ? (
+                    <GavelIcon size={15} />
+                  ) : (
+                    <SkullBossIcon size={15} />
+                  )}
+                </div>
+                <div className="font-display text-[17px] leading-tight text-paper-100 drop-shadow truncate">
+                  {bossWarning.warningText}
+                </div>
+                <div className="text-[12px] font-extrabold text-gold-200 mt-0.5 truncate">
+                  {bossWarning.bossName}
+                </div>
+              </div>
             </div>
           </div>
         </div>

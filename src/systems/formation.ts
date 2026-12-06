@@ -231,20 +231,20 @@ export function getArenaCoordForFormation(
   bounds: { minX: number; maxX: number; minY: number; maxY: number }
 ): { x: number; y: number } {
   const spanX = Math.max(120, bounds.maxX - bounds.minX);
-  const spanY = Math.max(56, bounds.maxY - bounds.minY - 12);
+  const spanY = Math.max(64, bounds.maxY - bounds.minY - 12);
 
   // col 0 = 후열 (left), col 1 = 중열 (middle), col 2 = 전열 (frontline)
+  // Wide 3-column separation + alternating row stagger prevents shoulder-to-shoulder overlap
   const colFractions: Record<FormationCol, number> = {
-    0: 0.08,
-    1: 0.24,
+    0: 0.04,
+    1: 0.22,
     2: 0.40,
   };
   const slotCount = getColumnSlotCount(col);
   const clampedRow = Math.max(0, Math.min(slotCount - 1, row));
   const rowFrac = (clampedRow + 0.5) / slotCount;
 
-  // Subtle horizontal stagger by row for 2.5D readability
-  const rowStagger = (clampedRow % 2) * 8;
+  const rowStagger = (clampedRow % 2) * 14;
   const x = Math.min(
     bounds.maxX - 44,
     Math.max(bounds.minX, bounds.minX + spanX * colFractions[col] + rowStagger)

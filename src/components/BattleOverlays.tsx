@@ -232,54 +232,38 @@ export const FrameOverlays: React.FC = () => {
         </div>
       )}
 
-      {/* 2. System Milestone Unlock Banner (§2.7) */}
-      <Overlay
-        open={Boolean(unlockBanner) && !offlineReward}
-        onClose={dismissUnlockBanner}
-        align="center"
-        ariaLabel="신규 콘텐츠 해금"
-      >
-        {unlockBanner && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="ui-frame ui-frame--ornate ui-frame--patina w-full max-w-[340px] p-5 text-center animate-modal-pop"
+      {/* 2. Non-Blocking System Milestone Unlock Celebration Banner (§2.7 — never hijacks menu taps!) */}
+      {unlockBanner && !offlineReward && (
+        <div
+          style={{ top: 'calc(var(--hud-h, 88px) + 6px)' }}
+          className="absolute inset-x-3 z-40 flex justify-center pointer-events-none"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              haptic.tap();
+              dismissUnlockBanner();
+            }}
+            aria-label={`신규 콘텐츠 해금: ${unlockBanner.title}`}
+            className="pointer-events-auto ui-frame ui-frame--ornate ui-frame--patina w-full max-w-[348px] px-3.5 py-2.5 flex items-center gap-2.5 text-left shadow-2xl animate-modal-pop active:scale-[0.98] transition-transform"
           >
-            <div className="w-12 h-12 mx-auto rounded-full bg-patina-900 border-2 border-patina-400 grid place-items-center mb-2.5 shadow-frame">
-              <SparkleIcon size={24} />
-            </div>
-            <TitlePlate tone="patina" size="md">
-              신규 시스템 해금
-            </TitlePlate>
-            <h3 className="font-display text-h2 text-gold-200 mt-3">
-              {unlockBanner.title}
-            </h3>
-            <p className="text-body text-tx-md mt-1.5 leading-relaxed">
-              {unlockBanner.subtitle}
-            </p>
-            {unlockBanner.rewardText && (
-              <div className="ui-slot mt-3 py-2 px-3 inline-flex items-center gap-1.5 border border-gold-600/60">
-                <GiftIcon size={15} />
-                <span className="text-body font-extrabold text-gold-200">
-                  해금 축하 지급: {unlockBanner.rewardText}
-                </span>
-              </div>
-            )}
-            <div className="mt-4">
-              <Button
-                variant="gold"
-                fullWidth
-                hapticTap
-                onClick={() => {
-                  haptic.celebrate();
-                  dismissUnlockBanner();
-                }}
-              >
-                확인
-              </Button>
-            </div>
-          </div>
-        )}
-      </Overlay>
+            <span className="w-9 h-9 shrink-0 rounded-full bg-patina-900 border border-patina-400 grid place-items-center shadow-frame">
+              <SparkleIcon size={18} />
+            </span>
+            <span className="min-w-0 flex-1 leading-snug">
+              <span className="block text-[10.5px] font-extrabold text-patina-300 tracking-wide">
+                신규 시스템 해금 {unlockBanner.rewardText ? `· ${unlockBanner.rewardText}` : ''}
+              </span>
+              <span className="block font-display text-label text-gold-200 truncate">
+                {unlockBanner.title}
+              </span>
+              <span className="block text-badge text-tx-md line-clamp-1">
+                {unlockBanner.subtitle}
+              </span>
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* 3. Offline Idle Rewards Modal (contained inside frame via Overlay) */}
       <Overlay

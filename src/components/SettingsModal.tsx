@@ -8,8 +8,8 @@ import {
   setCustomDialoguePack,
 } from '../data/characters';
 import { TITLE_CATALOG } from '../data/missions';
-import { LATEST_PATCH } from '../data/patchNotes';
 import { haptic } from '../hooks/useHoldRepeat';
+import { APP_VERSION } from '../version';
 import { go, resolvePublicAsset } from '../router';
 import {
   SkinFilterStyle,
@@ -36,7 +36,6 @@ import {
   DownloadIcon,
   FlameIcon,
   LockIcon,
-  ScrollIcon,
   ShareIcon,
   ShieldIcon,
   SoundIcon,
@@ -51,7 +50,6 @@ export interface SettingsModalProps {
   open?: boolean;
   initialTab?: SettingsTabId;
   onClose: () => void;
-  onOpenPatchNotes?: () => void;
   onOpenShop?: () => void;
 }
 
@@ -66,7 +64,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   open = true,
   initialTab = 'MENU',
   onClose,
-  onOpenPatchNotes,
   onOpenShop,
 }) => {
   const {
@@ -569,7 +566,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
 
-            {/* Portal / Wiki & Patch Notes Navigation (§3.1) */}
+            {/* Portal / Wiki Navigation (§3.1) */}
             <div className="ui-frame ui-frame--patina p-3 space-y-2">
               <Button
                 variant="patina"
@@ -584,23 +581,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <p className="text-cap text-tx-lo text-center">
                 현재 진행 상황을 즉시 저장하고 APK 다운로드 · {CHARACTERS.length}인 캐릭터 위키로 이동합니다.
               </p>
-              {onOpenPatchNotes && (
-                <Button
-                  variant="ink"
-                  size="sm"
-                  fullWidth
-                  hapticTap
-                  onClick={onOpenPatchNotes}
-                  leftIcon={<ScrollIcon size={15} />}
-                >
-                  v{LATEST_PATCH?.version || '1.1.0'} 새 소식 보기
-                </Button>
-              )}
             </div>
 
-            {/* Ranking Adapter Status */}
+            {/* Ranking Adapter & App Version Status */}
             <div className="ui-slot p-3 border border-ink-700 text-cap text-tx-lo space-y-1">
-              <div className="text-body font-bold text-tx-md">멀티 랭킹 · 서버 연결 상태</div>
+              <div className="flex items-center justify-between">
+                <span className="text-body font-bold text-tx-md">멀티 랭킹 · 버전 정보</span>
+                <span className="num text-badge text-patina-300">v{APP_VERSION}</span>
+              </div>
               <div>
                 현재 모드:{' '}
                 <strong

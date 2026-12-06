@@ -85,22 +85,23 @@ try {
   $Sha256 = (Get-FileHash -Algorithm SHA256 $PublicApk).Hash.ToLowerInvariant()
   $BuiltAt = $FileInfo.LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ")
 
-  # Read semver from package.json (fallback to "$Version.0")
-  $PkgJsonPath = Join-Path $ProjectRoot "package.json"
-  $SemVer = if ($Version -match '^\d+\.\d+\.\d+') { $Version } else { "$Version.0" }
-  if (Test-Path $PkgJsonPath) {
-    try {
-      $PkgObj = Get-Content -Raw $PkgJsonPath | ConvertFrom-Json
-      if ($PkgObj.version) { $SemVer = [string]$PkgObj.version }
-    } catch {}
+  # Read display APP_VERSION & APP_BUILD_NUMBER from src/version.ts (monotonic buildNumber for AutoUpdate!)
+  $VersionTsPath = Join-Path $ProjectRoot "src\version.ts"
+  $DisplayVer = $Version
+  $BuildNumber = 15
+  if (Test-Path $VersionTsPath) {
+    $VerSrc = Get-Content -Raw $VersionTsPath
+    if ($VerSrc -match "APP_VERSION\s*=\s*'([^']+)'") { $DisplayVer = $Matches[1] }
+    if ($VerSrc -match "APP_BUILD_NUMBER\s*=\s*(\d+)") { $BuildNumber = [int]$Matches[1] }
   }
 
   $MetadataJson = ([ordered]@{
-    version   = $SemVer
-    file      = "/downloads/$TargetName"
-    sizeBytes = $SizeBytes
-    sha256    = $Sha256
-    builtAt   = $BuiltAt
+    version     = $DisplayVer
+    buildNumber = $BuildNumber
+    file        = "/downloads/$TargetName"
+    sizeBytes   = $SizeBytes
+    sha256      = $Sha256
+    builtAt     = $BuiltAt
   } | ConvertTo-Json -Depth 2) + "`n"
 
   $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
@@ -119,7 +120,7 @@ try {
   Write-Host "  Source   : $BuiltApk"
   Write-Host "  Output   : $PublicApk"
   Write-Host "  Metadata : $PublicLatestJson"
-  Write-Host "  Version  : $SemVer"
+  Write-Host "  Version  : $DisplayVer (build $BuildNumber)"
   Write-Host "  Size     : $SizeMB MB ($SizeBytes bytes)"
   Write-Host "  SHA256   : $Sha256"
   Write-Host "  BuiltAt  : $BuiltAt"

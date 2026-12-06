@@ -16,6 +16,7 @@ export const PhaserGame: React.FC = () => {
     const cssWidth = Math.max(320, el.clientWidth);
     const cssHeight = Math.max(260, el.clientHeight);
 
+    const initCap = isEcoRenderMode() ? 30 : 60;
     const game = new Phaser.Game({
       type: Phaser.AUTO,
       parent: el,
@@ -38,11 +39,28 @@ export const PhaserGame: React.FC = () => {
       },
       scene: [BattleScene],
       fps: {
-        target: isEcoRenderMode() ? 30 : 60,
-        limit: isEcoRenderMode() ? 30 : 60,
-        forceSetTimeOut: true,
+        target: initCap,
+        limit: initCap,
+        forceSetTimeOut: false,
+        smoothStep: false,
       },
     });
+
+    const setVSyncCap = (g: Phaser.Game | null, cap: number) => {
+      if (!g?.loop) return;
+      const loopAny = g.loop as unknown as {
+        targetFps?: number;
+        fpsLimit?: number;
+        hasFpsLimit?: boolean;
+        _limitRate?: number;
+      };
+      loopAny.targetFps = cap;
+      loopAny.fpsLimit = cap;
+      loopAny.hasFpsLimit = true;
+      // Subtract 2.2ms VSync jitter tolerance so 60Hz (16.6ms) & 120Hz (2*8.33ms) never miss VSync!
+      loopAny._limitRate = Math.max(8, 1000 / cap - 2.2);
+    };
+    setVSyncCap(game, initCap);
 
     if (game.canvas) {
       game.canvas.style.width = '100%';
@@ -65,16 +83,29 @@ export const PhaserGame: React.FC = () => {
       }
     };
 
+    let sleepActive = false;
     const unsubPerf = EventBus.on<{ ecoMode: boolean }>(EVT.PERFORMANCE_MODE_CHANGED, ({ ecoMode }) => {
       const g = gameRef.current;
       if (!g) return;
-      // Dynamically adjust FPS cap & backing-buffer DPR with zero scene teardown
-      const loopAny = g.loop as unknown as { targetFps?: number; fpsLimit?: number; _limitRate?: number };
-      const cap = ecoMode ? 30 : 60;
-      loopAny.targetFps = cap;
-      loopAny.fpsLimit = cap;
-      loopAny._limitRate = 1000 / cap;
+      if (!sleepActive) {
+        setVSyncCap(g, ecoMode ? 30 : 60);
+      }
       applyResize();
+    });
+
+    const unsubSleep = EventBus.on<{ sleeping: boolean }>(EVT.IDLE_SLEEP_CHANGED, ({ sleeping }) => {
+      sleepActive = Boolean(sleeping);
+      const g = gameRef.current;
+      if (!g) return;
+      if (g.canvas) {
+        g.canvas.style.visibility = sleepActive ? 'hidden' : 'visible';
+      }
+      if (sleepActive) {
+        // 20Hz simulation tick (50ms < 66ms step clamp = 100% lossless 3x DPS with zero WebGL draw calls!)
+        setVSyncCap(g, 20);
+      } else {
+        setVSyncCap(g, isEcoRenderMode() ? 30 : 60);
+      }
     });
 
     let hiddenPaused = false;
@@ -103,35 +134,30 @@ export const PhaserGame: React.FC = () => {
     });
     ro.observe(el);
 
-    // Idle cruise mode: drop to 40fps after 20s of no touch/pointer input to cool 120Hz phones
+    // Idle cruise mode: drop to 40fps (exact 1/3 of 120Hz VSync) after 20s of no touch/pointer input
     let lastInteractionAt = Date.now();
     let isCruising = false;
     const markInteraction = () => {
       lastInteractionAt = Date.now();
-      if (isCruising && gameRef.current && !isEcoRenderMode()) {
+      if (isCruising && gameRef.current && !isEcoRenderMode() && !sleepActive) {
         isCruising = false;
-        const loopAny = gameRef.current.loop as unknown as { targetFps?: number; fpsLimit?: number; _limitRate?: number };
-        loopAny.targetFps = 60;
-        loopAny.fpsLimit = 60;
-        loopAny._limitRate = 1000 / 60;
+        setVSyncCap(gameRef.current, 60);
       }
     };
     window.addEventListener('pointerdown', markInteraction, { passive: true });
     window.addEventListener('touchstart', markInteraction, { passive: true });
     const cruiseTimer = window.setInterval(() => {
       const g = gameRef.current;
-      if (!g || isEcoRenderMode() || isCruising) return;
+      if (!g || isEcoRenderMode() || isCruising || sleepActive) return;
       if (Date.now() - lastInteractionAt > 20_000) {
         isCruising = true;
-        const loopAny = g.loop as unknown as { targetFps?: number; fpsLimit?: number; _limitRate?: number };
-        loopAny.targetFps = 40;
-        loopAny.fpsLimit = 40;
-        loopAny._limitRate = 1000 / 40;
+        setVSyncCap(g, 40);
       }
     }, 5000);
 
     return () => {
       unsubPerf();
+      unsubSleep();
       window.clearInterval(cruiseTimer);
       window.removeEventListener('pointerdown', markInteraction);
       window.removeEventListener('touchstart', markInteraction);

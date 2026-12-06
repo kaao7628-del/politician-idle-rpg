@@ -5,7 +5,6 @@ export type WikiFormParam = 'pro' | 'anti';
 export type Route =
   | { name: 'landing' }
   | { name: 'download' }
-  | { name: 'patch'; version?: string }
   | { name: 'wiki'; heroId?: string; form?: WikiFormParam }
   | { name: 'play'; code?: string };
 
@@ -38,10 +37,8 @@ export function parseHash(hash: string): Route {
     case 'download':
       return { name: 'download' };
     case 'patch':
-      return {
-        name: 'patch',
-        version: seg[1] ? decodeURIComponent(seg[1]) : undefined,
-      };
+      // Patch notes hidden for Official v1.0 release — redirect cleanly to landing
+      return { name: 'landing' };
     case 'wiki': {
       const formRaw = (q.get('form') || '').toLowerCase();
       const form: WikiFormParam | undefined =

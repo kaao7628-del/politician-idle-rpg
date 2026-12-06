@@ -1,23 +1,35 @@
 import React, { useEffect, useState } from 'react';
 import { HeroPortrait } from '../components/HeroPortrait';
 import { CHARACTERS, CHARACTER_MAP } from '../data/characters';
-import { LATEST_PATCH } from '../data/patchNotes';
 import { getPlayHref, hrefFor, resolvePublicAsset } from '../router';
 import { HeroVariant, RARITY_META } from '../types/game';
 import { SectionHeader } from '../ui/SectionHeader';
 import { TitlePlate } from '../ui/TitlePlate';
+import { APP_VERSION } from '../version';
 import {
   AutoIcon,
   ChevronRightIcon,
   CrownIcon,
   DownloadIcon,
   FlameIcon,
-  ScrollIcon,
   ShieldIcon,
   SkullBossIcon,
   SwordIcon,
   TrophyIcon,
 } from '../ui/icons/GameIcons';
+
+const ROSTER_RARITY_SUMMARY = (
+  [
+    ['TRANSCENDENT', '초월'],
+    ['MYTHIC', '신화'],
+    ['LEGEND', '전설'],
+    ['EPIC', '에픽'],
+    ['RARE', '레어'],
+    ['NORMAL', '노말'],
+  ] as const
+)
+  .map(([r, label]) => `${label} ${CHARACTERS.filter((c) => c.rarity === r).length}`)
+  .join(' · ');
 
 const HERO_LINEUP = [
   { id: 'park_jh', size: 'w-[74px] h-[74px] sm:w-[96px] sm:h-[96px]', extra: '-mr-4 sm:-mr-5 mb-1' },
@@ -86,7 +98,7 @@ export const LandingPage: React.FC = () => {
           </div>
 
           <TitlePlate size="sm" tone="patina" ornate className="mb-3">
-            여의도 무한대전 · v{LATEST_PATCH.version}
+            여의도 무한대전 · v{APP_VERSION}
           </TitlePlate>
 
           <h1 className="font-display text-[42px] sm:text-[58px] leading-[1.08] tracking-tight num-gold">
@@ -236,7 +248,7 @@ export const LandingPage: React.FC = () => {
         <section>
           <SectionHeader
             title={`${CHARACTERS.length}인 풀 로스터`}
-            subtitle="초월 4 · 신화 16 · 전설 23 · 에픽 22 · 레어 19 · 노말 24"
+            subtitle={ROSTER_RARITY_SUMMARY}
             icon={<ShieldIcon size={18} />}
             right={
               <a
@@ -287,47 +299,7 @@ export const LandingPage: React.FC = () => {
           </div>
         </section>
 
-        {/* 4. LATEST PATCH CARD */}
-        <section>
-          <article className="ui-frame ui-frame--patina ui-frame--ornate p-5">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-patina-700/60">
-              <div className="flex flex-wrap items-center gap-2">
-                <TitlePlate size="sm" tone="patina">
-                  v{LATEST_PATCH.version}
-                </TitlePlate>
-                <h2 className="font-display text-h2 text-paper-100">
-                  「{LATEST_PATCH.title}」
-                </h2>
-              </div>
-              <span className="text-cap text-patina-300 num">{LATEST_PATCH.date}</span>
-            </div>
-
-            <ul className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {LATEST_PATCH.highlights.map((line, i) => (
-                <li
-                  key={i}
-                  className="ui-slot px-3 py-2.5 flex items-start gap-2 text-body text-tx-hi leading-relaxed"
-                >
-                  <span className="w-1.5 h-1.5 rotate-45 bg-patina-400 shrink-0 mt-1.5" />
-                  <span>{line}</span>
-                </li>
-              ))}
-            </ul>
-
-            <div className="mt-4 flex justify-end">
-              <a
-                href={hrefFor(`/patch/${LATEST_PATCH.version}`)}
-                className="btn btn-patina btn-sm"
-              >
-                <ScrollIcon size={15} />
-                <span>패치노트 전체 보기</span>
-                <ChevronRightIcon size={15} />
-              </a>
-            </div>
-          </article>
-        </section>
-
-        {/* 5. INSTALL SUMMARY STRIP */}
+        {/* 4. INSTALL SUMMARY STRIP */}
         <section>
           <SectionHeader
             title="어디서나 바로 시작"

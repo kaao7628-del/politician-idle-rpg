@@ -180,7 +180,7 @@ export const SkillDock: React.FC = () => {
           })}
         </div>
 
-        {/* Right: 48px Circular Conic FEVER Gauge & Trigger */}
+        {/* Right: 48px Circular GPU-Composited FEVER Gauge & Trigger (zero conic-gradient repaint!) */}
         <button
           key={feverBurstKey > 0 ? `fb-${feverBurstKey}` : 'fever-btn'}
           type="button"
@@ -197,28 +197,30 @@ export const SkillDock: React.FC = () => {
                 ? 'FEVER 발동 가능'
                 : `FEVER 충전 ${Math.floor(feverPct)}%`
           }
-          className={`relative w-[48px] h-[48px] shrink-0 rounded-full p-[2.5px] transition-transform active:scale-95 disabled:cursor-default ${
+          className={`relative w-[48px] h-[48px] shrink-0 rounded-full p-[2.5px] overflow-hidden bg-ink-850 border border-gold-500/70 transition-transform active:scale-95 disabled:cursor-default ${
             feverBurstKey > 0 && (feverReady || feverOn) ? 'animate-punch' : ''
           }`}
           style={{
-            background: feverOn
-              ? 'conic-gradient(#fff1b8, #e3604f, #f2c94c, #fff1b8)'
-              : feverReady
-                ? 'conic-gradient(#fff6d6 0%, #f2c94c 50%, #e3604f 100%)'
-                : `conic-gradient(#e9c46a ${feverPct}%, rgba(32, 42, 66, 0.85) 0%)`,
             boxShadow:
               feverReady || feverOn
                 ? '0 0 14px rgba(242, 201, 76, 0.55)'
                 : '0 2px 6px rgba(0, 0, 0, 0.65)',
           }}
         >
+          {!feverOn && !feverReady && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-gold-500 via-gold-300 to-amber-200 origin-bottom transition-transform duration-150"
+              style={{ transform: `scaleY(${(feverPct / 100).toFixed(3)})` }}
+            />
+          )}
           <span
-            className={`w-full h-full rounded-full flex flex-col items-center justify-center border ${
+            className={`relative z-10 w-full h-full rounded-full flex flex-col items-center justify-center border ${
               feverOn
                 ? 'bg-gradient-to-b from-dan-500 to-dan-700 border-gold-200 text-gold-100'
                 : feverReady
                   ? 'bg-gradient-to-b from-gold-200 via-gold-400 to-gold-600 border-gold-100 text-ink-950'
-                  : 'bg-ink-950 border-ink-700 text-gold-200'
+                  : 'bg-ink-950/90 border-ink-700 text-gold-200'
             }`}
           >
             <FlameIcon size={14} />

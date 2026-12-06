@@ -78,7 +78,9 @@ interface CombatUnit {
   monsterTemplate?: MonsterTemplate;
   container: Phaser.GameObjects.Container;
   sprite: Phaser.GameObjects.Image;
-  auraRing?: Phaser.GameObjects.Graphics;
+  auraRing?: Phaser.GameObjects.Image;
+  attackAnimSec?: number;
+  attackLungeDir?: number;
   wbShieldOverlay?: Phaser.GameObjects.Arc;
   wbEnrageOverlay?: Phaser.GameObjects.Arc;
   hitShield?: number;
@@ -217,6 +219,20 @@ interface PooledHitFxEntry {
   spinSpeed: number;
 }
 
+interface PooledProjEntry {
+  obj: Phaser.GameObjects.Image;
+  active: boolean;
+  age: number;
+  duration: number;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  auraHex: number;
+  attacker: CombatUnit | null;
+  target: CombatUnit | null;
+}
+
 export class BattleScene extends Phaser.Scene {
   private syncState: BattleSyncPayload | null = null;
   private mode: BattleMode = 'IDLE_STAGE';
@@ -304,6 +320,9 @@ export class BattleScene extends Phaser.Scene {
   private coinPoolCursor = 0;
   private hitFxPool: PooledHitFxEntry[] = [];
   private hitFxPoolCursor = 0;
+  private projPool: PooledProjEntry[] = [];
+  private projPoolCursor = 0;
+  private isIdleSleeping = false;
   private allyBuf: CombatUnit[] = [];
   private enemyBuf: CombatUnit[] = [];
   private feverEmberAcc = 0;
@@ -317,7 +336,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private get isEcoMode(): boolean {
-    return Boolean(this.syncState?.ecoMode);
+    return Boolean(this.syncState?.ecoMode) || this.isIdleSleeping;
   }
 
   private get dpr(): number {
@@ -622,6 +641,35 @@ export class BattleScene extends Phaser.Scene {
       g.generateTexture('vfx_cross_slash', 72, 72);
       g.destroy();
     }
+    // Pre-baked grounded isometric floor halos (replaces per-unit Phaser.Graphics to preserve WebGL sprite batching!)
+    for (const [texKey, color] of [
+      ['magic_circle_LEGEND', 0xfbbf24],
+      ['magic_circle_MYTHIC', 0xfb7185],
+      ['magic_circle_TRANSCENDENT', 0xfef08a],
+    ] as const) {
+      if (!this.textures.exists(texKey)) {
+        const g = this.add.graphics();
+        g.fillStyle(color, 0.16);
+        g.fillEllipse(32, 12, 54, 16);
+        g.lineStyle(2, color, 0.78);
+        g.strokeEllipse(32, 12, 52, 15);
+        g.lineStyle(1.2, 0xffffff, 0.45);
+        g.strokeEllipse(32, 12, 36, 10.5);
+        g.generateTexture(texKey, 64, 24);
+        g.destroy();
+      }
+    }
+    if (!this.textures.exists('boss_aura_ring')) {
+      const g = this.add.graphics();
+      g.fillStyle(0xf43f5e, 0.18);
+      g.fillEllipse(52, 20, 92, 32);
+      g.lineStyle(3, 0xf43f5e, 0.92);
+      g.strokeEllipse(52, 20, 88, 30);
+      g.lineStyle(2, 0xfde047, 0.86);
+      g.strokeEllipse(52, 20, 66, 22);
+      g.generateTexture('boss_aura_ring', 104, 40);
+      g.destroy();
+    }
     if (!this.textures.exists('dmg_font')) {
       const cellW = 24;
       const cellH = 34;
@@ -785,6 +833,29 @@ export class BattleScene extends Phaser.Scene {
         spinSpeed: 0,
       });
     }
+
+    this.projPool = [];
+    for (let i = 0; i < 24; i++) {
+      const obj = this.add
+        .image(0, 0, 'energy_comet')
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setVisible(false)
+        .setActive(false);
+      this.vfxLayer.add(obj);
+      this.projPool.push({
+        obj,
+        active: false,
+        age: 0,
+        duration: 0.15,
+        startX: 0,
+        startY: 0,
+        endX: 0,
+        endY: 0,
+        auraHex: 0xfef08a,
+        attacker: null,
+        target: null,
+      });
+    }
   }
 
   private updatePooledVfx(rawDt: number) {
@@ -883,6 +954,46 @@ export class BattleScene extends Phaser.Scene {
       if (e.spinSpeed !== 0) {
         e.obj.angle += e.spinSpeed * rawDt;
       }
+    }
+
+    // 6. Pooled ranged basic-attack projectiles (zero add.image / tweens.add allocations!)
+    for (let i = 0; i < this.projPool.length; i++) {
+      const e = this.projPool[i];
+      if (!e.active) continue;
+      e.age += rawDt;
+      if (e.target && !e.target.dead && e.target.container?.scene) {
+        e.endX = e.target.container.x;
+        e.endY = e.target.container.y - 6;
+      }
+      const t = e.age / e.duration;
+      if (t >= 1) {
+        e.active = false;
+        e.obj.setVisible(false).setActive(false);
+        const tgt = e.target;
+        const atk = e.attacker;
+        e.target = null;
+        e.attacker = null;
+        if (tgt && !tgt.dead && atk) {
+          if (!this.isIdleSleeping) {
+            this.spawnPooledHitFx(
+              e.endX,
+              e.endY,
+              'impact_star',
+              e.auraHex,
+              false,
+              0.45,
+              1.1,
+              0.15,
+              300
+            );
+          }
+          this.applyDamage(atk, tgt, 1.32, false);
+        }
+        continue;
+      }
+      e.obj.x = e.startX + (e.endX - e.startX) * t;
+      e.obj.y = e.startY + (e.endY - e.startY) * t;
+      e.obj.setScale(0.72 + 0.24 * t);
     }
   }
 
@@ -1162,6 +1273,15 @@ export class BattleScene extends Phaser.Scene {
             }
           });
         });
+      })
+    );
+
+    this.unsubscribers.push(
+      EventBus.on<{ sleeping: boolean }>(EVT.IDLE_SLEEP_CHANGED, ({ sleeping }) => {
+        this.isIdleSleeping = Boolean(sleeping);
+        if (this.cameras?.main) {
+          this.cameras.main.setVisible(!this.isIdleSleeping);
+        }
       })
     );
 
@@ -1464,25 +1584,9 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
-  private createRarityMagicCircle(rarity: CombatHeroConfig['def']['rarity']): Phaser.GameObjects.Graphics | undefined {
+  private createRarityMagicCircle(rarity: CombatHeroConfig['def']['rarity']): Phaser.GameObjects.Image | undefined {
     if (rarity !== 'LEGEND' && rarity !== 'MYTHIC' && rarity !== 'TRANSCENDENT') return undefined;
-    const g = this.add.graphics();
-    const color = rarity === 'TRANSCENDENT' ? 0xfef08a : rarity === 'MYTHIC' ? 0xfb7185 : 0xfbbf24;
-    // Soft grounded floor halo (horizontal isometric plane under feet, never floating!)
-    g.fillStyle(color, 0.14);
-    g.fillCircle(0, 0, 26);
-    g.lineStyle(2, color, 0.72);
-    g.strokeCircle(0, 0, 25);
-    g.lineStyle(1.2, 0xffffff, 0.42);
-    g.strokeCircle(0, 0, 18);
-    // 4 subtle cardinal ground ticks
-    for (let i = 0; i < 4; i++) {
-      const a = (i * Math.PI) / 2;
-      g.lineBetween(Math.cos(a) * 19, Math.sin(a) * 19, Math.cos(a) * 26, Math.sin(a) * 26);
-    }
-    g.setScale(1, 0.28);
-    g.setY(26);
-    return g;
+    return this.add.image(0, 25, `magic_circle_${rarity}`).setAlpha(0.9);
   }
 
   private spawnHeroUnit(
@@ -1762,16 +1866,8 @@ export class BattleScene extends Phaser.Scene {
     const container = this.add.container(x, y);
     this.unitLayer.add(container);
 
-    // Dramatic crimson-gold Boss Magic Circle under shoes
-    const auraRing = this.add.graphics();
-    auraRing.fillStyle(0xf43f5e, 0.16);
-    auraRing.fillCircle(0, 0, 42);
-    auraRing.lineStyle(3, 0xf43f5e, 0.92);
-    auraRing.strokeCircle(0, 0, 40);
-    auraRing.lineStyle(2, 0xfde047, 0.88);
-    auraRing.strokeCircle(0, 0, 30);
-    auraRing.setScale(1, 0.32);
-    auraRing.setY(40);
+    // Dramatic crimson-gold Boss Magic Circle under shoes (pre-baked sprite for batched WebGL draw)
+    const auraRing = this.add.image(0, 40, 'boss_aura_ring').setScale(0.92).setAlpha(0.95);
 
     const outerShadow = this.add.ellipse(0, 41, 78, 20, 0x050812, 0.44);
     const shadow = this.add.ellipse(0, 40, 56, 14, 0x02040a, 0.72);
@@ -2303,19 +2399,8 @@ export class BattleScene extends Phaser.Scene {
     this.wbBossUnit = null;
   }
 
-  private createWorldBossAura(): Phaser.GameObjects.Graphics {
-    const g = this.add.graphics();
-    g.lineStyle(3.5, 0xf43f5e, 0.9);
-    g.strokeCircle(0, 0, 48);
-    g.lineStyle(2, 0xfde047, 0.8);
-    g.strokeCircle(0, 0, 36);
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3;
-      g.lineBetween(Math.cos(a) * 32, Math.sin(a) * 32, Math.cos(a) * 52, Math.sin(a) * 52);
-    }
-    g.setScale(1, 0.36);
-    g.setY(54);
-    return g;
+  private createWorldBossAura(): Phaser.GameObjects.Image {
+    return this.add.image(0, 54, 'boss_aura_ring').setScale(1.12).setAlpha(0.95);
   }
 
   private restoreUnitTint(u: CombatUnit) {
@@ -3090,9 +3175,9 @@ export class BattleScene extends Phaser.Scene {
     opponents: CombatUnit[],
     allies: CombatUnit[]
   ) {
-    // Rotate ground magic circle for Legend/Mythic/Transcendent heroes!
-    if (u.auraRing) {
-      u.auraRing.rotation += dt * 1.8;
+    // Soft grounded breath pulse on pre-baked magic circle (zero Graphics rotation distortion!)
+    if (u.auraRing && !this.isIdleSleeping) {
+      u.auraRing.setAlpha(0.76 + Math.sin(u.wobblePhase * 1.4) * 0.18);
     }
 
     // Bonus Cash Truck drives steadily right-to-left across the screen!
@@ -3297,12 +3382,33 @@ export class BattleScene extends Phaser.Scene {
       );
 
       u.wobblePhase += dt * 5.5;
-      const breath = Math.sin(u.wobblePhase) * 0.038;
-      u.sprite.setAngle(Math.sin(u.wobblePhase * 0.5) * 1.4);
-      u.sprite.y = Math.sin(u.wobblePhase) * 2.0;
-      u.sprite.setScale(u.baseScale * (1 + breath), u.baseScale * (1 - breath));
-      u.shadow.setScale(1 + breath * 0.8, 1);
-      u.shadow.setAlpha(0.52);
+      if (u.attackAnimSec && u.attackAnimSec > 0) {
+        u.attackAnimSec = Math.max(0, u.attackAnimSec - dt);
+        const elapsed = 0.14 - u.attackAnimSec;
+        const dir = u.attackLungeDir || 1;
+        if (elapsed < 0.035) {
+          const p = elapsed / 0.035;
+          u.sprite.x = -dir * 5 * p;
+          u.sprite.setAngle(-dir * 8 * p);
+          u.sprite.setScale(u.baseScale * (1 - 0.08 * p), u.baseScale * (1 + 0.08 * p));
+        } else {
+          const p = Math.sin(((elapsed - 0.035) / 0.105) * Math.PI);
+          u.sprite.x = dir * 15 * p;
+          u.sprite.setAngle(dir * 14 * p);
+          u.sprite.setScale(u.baseScale * (1 + 0.16 * p), u.baseScale * (1 - 0.13 * p));
+        }
+        if (u.attackAnimSec === 0) {
+          u.sprite.x = 0;
+        }
+      } else {
+        u.sprite.x = 0;
+        const breath = Math.sin(u.wobblePhase) * 0.038;
+        u.sprite.setAngle(Math.sin(u.wobblePhase * 0.5) * 1.4);
+        u.sprite.y = Math.sin(u.wobblePhase) * 2.0;
+        u.sprite.setScale(u.baseScale * (1 + breath), u.baseScale * (1 - breath));
+        u.shadow.setScale(1 + breath * 0.8, 1);
+        u.shadow.setAlpha(0.52);
+      }
 
       // Weighted hit rhythm (0.76x attack cadence, 1.32x per-hit damage -> identical DPS, far less clutter!)
       const feverAspd = u.team === 'ALLY' && this.feverActiveSec > 0 ? 1.45 : 1;
@@ -3516,93 +3622,60 @@ export class BattleScene extends Phaser.Scene {
 
   private performBasicAttack(attacker: CombatUnit, target: CombatUnit) {
     const lungeDir = target.container.x >= attacker.container.x ? 1 : -1;
-    // 2-stage anticipation pull-back -> explosive snap strike!
-    this.tweens.add({
-      targets: attacker.sprite,
-      x: -lungeDir * 5,
-      angle: -lungeDir * 8,
-      scaleX: attacker.baseScale * 0.92,
-      scaleY: attacker.baseScale * 1.08,
-      duration: 34,
-      ease: 'Quad.easeOut',
-      onComplete: () => {
-        if (attacker.dead || !attacker.sprite?.scene) return;
-        this.tweens.add({
-          targets: attacker.sprite,
-          x: lungeDir * 16,
-          angle: lungeDir * 15,
-          scaleX: attacker.baseScale * 1.18,
-          scaleY: attacker.baseScale * 0.85,
-          duration: 72,
-          yoyo: true,
-          ease: 'Back.easeOut',
-        });
-      },
-    });
+    // Zero-allocation anticipation -> snap lunge driven in updateUnit (replaces 2 tweens per hit!)
+    attacker.attackAnimSec = 0.14;
+    attacker.attackLungeDir = lungeDir;
 
     const auraHex = attacker.heroConfig
       ? Phaser.Display.Color.HexStringToColor(attacker.heroConfig.def.visual.auraColor).color
       : 0xf97316;
 
-    if (attacker.range >= 120) {
-      // Lightweight pooled muzzle spark at caster (skipped in Eco mode)
+    if (attacker.range >= 120 && this.projPool.length > 0 && !this.isIdleSleeping && !isQaMode()) {
       if (!this.isEcoMode) {
         this.spawnBurstParticles(attacker.container.x + lungeDir * 12, attacker.container.y - 8, 0xfef08a, 1);
       }
 
-      // Tapered glowing energy comet projectile + pooled starburst impact!
-      const angleRad = Phaser.Math.Angle.Between(
-        attacker.container.x,
-        attacker.container.y - 8,
-        target.container.x,
-        target.container.y - 6
-      );
-      const proj = this.add
-        .image(attacker.container.x, attacker.container.y - 8, 'energy_comet')
+      const startX = attacker.container.x;
+      const startY = attacker.container.y - 8;
+      const endX = target.container.x;
+      const endY = target.container.y - 6;
+      const angleRad = Phaser.Math.Angle.Between(startX, startY, endX, endY);
+      const slot = this.projPool[this.projPoolCursor];
+      this.projPoolCursor = (this.projPoolCursor + 1) % this.projPool.length;
+      slot.active = true;
+      slot.age = 0;
+      slot.duration = 0.15;
+      slot.startX = startX;
+      slot.startY = startY;
+      slot.endX = endX;
+      slot.endY = endY;
+      slot.auraHex = auraHex;
+      slot.attacker = attacker;
+      slot.target = target;
+      slot.obj
+        .setPosition(startX, startY)
         .setTint(auraHex)
         .setRotation(angleRad)
         .setScale(0.72)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.vfxLayer.add(proj);
-      this.tweens.add({
-        targets: proj,
-        x: target.container.x,
-        y: target.container.y - 6,
-        scale: 0.96,
-        duration: 150,
-        onComplete: () => {
-          proj.destroy();
-          if (!target.dead) {
-            this.spawnPooledHitFx(
-              target.container.x,
-              target.container.y - 6,
-              'impact_star',
-              auraHex,
-              false,
-              0.45,
-              1.1,
-              0.15,
-              300
-            );
-            this.applyDamage(attacker, target, 1.32, false);
-          }
-        },
-      });
+        .setAlpha(1)
+        .setVisible(true)
+        .setActive(true);
     } else {
-      if (attacker.isHero && !this.isEcoMode && Math.random() < 0.22) {
+      if (attacker.isHero && !this.isEcoMode && attacker.range < 120 && Math.random() < 0.22) {
         this.spawnAfterimage(attacker);
       }
-      // Pooled Glowing Weapon Slash Arc on melee hits!
-      this.spawnPooledHitFx(
-        target.container.x - lungeDir * 10,
-        target.container.y - 4,
-        'slash_arc',
-        auraHex,
-        lungeDir < 0,
-        0.8,
-        1.28,
-        0.17
-      );
+      if (!this.isIdleSleeping) {
+        this.spawnPooledHitFx(
+          target.container.x - lungeDir * 10,
+          target.container.y - 4,
+          attacker.range >= 120 ? 'impact_star' : 'slash_arc',
+          auraHex,
+          lungeDir < 0,
+          attacker.range >= 120 ? 0.45 : 0.8,
+          attacker.range >= 120 ? 1.1 : 1.28,
+          0.16
+        );
+      }
       this.applyDamage(attacker, target, 1.32, false);
     }
   }
@@ -5014,7 +5087,7 @@ export class BattleScene extends Phaser.Scene {
     message: string,
     kind: 'ATTACK' | 'SKILL' | 'HIT' = 'ATTACK'
   ) {
-    if (unit.dead) return;
+    if (unit.dead || this.isIdleSleeping) return;
     const isSkill = kind === 'SKILL';
     const isHit = kind === 'HIT';
     const isBossShout = Boolean(unit.isPoliticianBoss && isSkill);
@@ -5121,6 +5194,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private showCenterBanner(text: string, color: string) {
+    if (this.isIdleSleeping) return;
     const banner = this.add
       .text(this.viewW / 2, this.viewH * 0.4, text, {
         fontFamily: '"Black Han Sans", "Noto Sans KR", sans-serif',

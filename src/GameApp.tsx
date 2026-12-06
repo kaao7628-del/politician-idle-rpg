@@ -14,14 +14,12 @@ import { TopHud } from './components/TopHud';
 import type { HeroesSubTab } from './components/tabs/HeroesTab';
 import type { SummonSubTab } from './components/tabs/SummonTab';
 import type { UpgradeSubTab } from './components/tabs/UpgradeTab';
-import { LAST_SEEN_PATCH_KEY, LATEST_PATCH } from './data/patchNotes';
 import { EventBus, EVT } from './game/EventBus';
 import { PhaserGame } from './game/PhaserGame';
-import { formatNum } from './utils/format';
+import { formatDuration, formatNum } from './utils/format';
 import { haptic } from './hooks/useHoldRepeat';
 import {
   consumeInviteCode,
-  go,
   parseHash,
   stripPlayCodeFromUrl,
 } from './router';
@@ -31,14 +29,9 @@ import { isFtueBypassed } from './systems/ftue';
 import { canClaimAttendanceToday } from './systems/missions';
 import { SummonPullResult } from './types/game';
 import {
-  BottomSheet,
-  Button,
-  ChevronRightIcon,
   CloseIcon,
   OverlayHost,
   OverlayProvider,
-  ScrollIcon,
-  SparkleIcon,
 } from './ui';
 
 // Lazy-loaded tabs & heavy modals (v1.6.0 mobile bundle optimization)
@@ -84,24 +77,6 @@ const DrawerLoader: React.FC = () => (
 
 export type AdventureSubTab = 'DUNGEON' | 'WORLDBOSS' | 'DISPATCH' | 'PVP';
 
-const CURRENT_PATCH_VERSION = LATEST_PATCH?.version || '1.0.0';
-
-function getLastSeenPatch(): string | null {
-  try {
-    return window.localStorage.getItem(LAST_SEEN_PATCH_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function markPatchSeen(version: string): void {
-  try {
-    window.localStorage.setItem(LAST_SEEN_PATCH_KEY, version);
-  } catch {
-    // Ignore storage errors
-  }
-}
-
 function hasAutoShownAttendanceToday(today: string): boolean {
   try {
     return window.sessionStorage.getItem(`politician_idle_att_auto_${today}`) === '1';
@@ -117,77 +92,6 @@ function markAttendanceAutoShownToday(today: string): void {
     // Ignore storage errors
   }
 }
-
-interface PatchHighlightSheetProps {
-  open: boolean;
-  onClose: () => void;
-  onOpenFullNotes: () => void;
-}
-
-const PatchHighlightSheet: React.FC<PatchHighlightSheetProps> = ({
-  open,
-  onClose,
-  onOpenFullNotes,
-}) => {
-  const patch = LATEST_PATCH;
-  if (!patch) return null;
-
-  return (
-    <BottomSheet
-      open={open}
-      onClose={onClose}
-      id="patch-highlights-sheet"
-      title={`새 소식 · v${patch.version}`}
-      subtitle={`${patch.title} (${patch.date})`}
-      tone="gold"
-      height="auto"
-      footer={
-        <div className="grid grid-cols-2 gap-2">
-          <Button
-            variant="ink"
-            fullWidth
-            hapticTap
-            onClick={onOpenFullNotes}
-            rightIcon={<ChevronRightIcon size={15} />}
-          >
-            전체 패치노트
-          </Button>
-          <Button variant="gold" fullWidth hapticTap onClick={onClose}>
-            확인
-          </Button>
-        </div>
-      }
-    >
-      <div className="space-y-2.5">
-        <div className="ui-frame ui-frame--patina p-3 flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-full bg-patina-900 border border-patina-400 grid place-items-center shrink-0">
-            <SparkleIcon size={20} />
-          </div>
-          <div className="min-w-0">
-            <div className="font-display text-title text-gold-200">
-              「{patch.title}」 업데이트
-            </div>
-            <div className="text-cap text-tx-md">
-              주요 시스템 개편 및 신규 콘텐츠가 반영되었습니다.
-            </div>
-          </div>
-        </div>
-
-        <ul className="space-y-1.5">
-          {patch.highlights.map((line, idx) => (
-            <li
-              key={idx}
-              className="ui-slot p-2.5 border border-gold-700/45 flex items-start gap-2 text-body text-tx-hi leading-snug"
-            >
-              <ScrollIcon size={15} className="mt-0.5 shrink-0" />
-              <span>{line}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </BottomSheet>
-  );
-};
 
 const DRAWER_TAB_TITLES: Record<BottomTabId, string> = {
   GROW: '성장 · 여의도 광장 · 당헌',
@@ -228,13 +132,44 @@ const GameShell: React.FC = () => {
   const [missionOpen, setMissionOpen] = useState(false);
   const [attendanceOpen, setAttendanceOpen] = useState(false);
   const [seasonPassOpen, setSeasonPassOpen] = useState(false);
-  const [patchSheetOpen, setPatchSheetOpen] = useState(false);
   const [idleSleep, setIdleSleep] = useState(false);
+  const [sleepBaseline, setSleepBaseline] = useState<{
+    startedAt: number;
+    stage: number;
+    gold: number;
+    exp: number;
+    diamonds: number;
+  } | null>(null);
+  const [sleepElapsedSec, setSleepElapsedSec] = useState(0);
 
-  const toggleIdleSleep = useCallback((next: boolean) => {
-    setIdleSleep(next);
-    EventBus.emit(EVT.PERFORMANCE_MODE_CHANGED, { ecoMode: next || Boolean(state.ecoMode) });
-  }, [state.ecoMode]);
+  const toggleIdleSleep = useCallback(
+    (next: boolean) => {
+      setIdleSleep(next);
+      if (next) {
+        setSleepBaseline({
+          startedAt: Date.now(),
+          stage: state.stage,
+          gold: state.gold,
+          exp: state.exp,
+          diamonds: state.diamonds,
+        });
+        setSleepElapsedSec(0);
+      } else {
+        setSleepBaseline(null);
+      }
+      EventBus.emit(EVT.IDLE_SLEEP_CHANGED, { sleeping: next });
+      EventBus.emit(EVT.PERFORMANCE_MODE_CHANGED, { ecoMode: next || Boolean(state.ecoMode) });
+    },
+    [state.ecoMode, state.stage, state.gold, state.exp, state.diamonds]
+  );
+
+  useEffect(() => {
+    if (!idleSleep || !sleepBaseline) return;
+    const id = window.setInterval(() => {
+      setSleepElapsedSec(Math.max(0, Math.floor((Date.now() - sleepBaseline.startedAt) / 1000)));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [idleSleep, sleepBaseline]);
 
   const [summonModalData, setSummonModalData] = useState<{
     results: SummonPullResult[];
@@ -283,22 +218,14 @@ const GameShell: React.FC = () => {
     return () => window.removeEventListener('hashchange', attemptHashUnlock);
   }, [state.accessGranted, state.nickname, unlockAccess]);
 
-  // First-run "새 소식" patch highlight sheet & daily claimable Attendance auto-open (§2.6.3, §3.7.1)
-  // v1.6.0: Brand-new Stage 1 players skip startup popup spam & drop straight into live combat + FTUE!
+  // Daily claimable Attendance auto-open (skips brand-new Stage 1 FTUE players)
   useEffect(() => {
     if (!state.accessGranted) return;
-    if (offlineReward) return; // Let player claim offline rewards cleanly first
+    if (offlineReward) return;
     if (startupCheckDoneRef.current) return;
     startupCheckDoneRef.current = true;
 
     if (!isFtueBypassed(state) && state.maxStage <= 1 && state.totalSummons === 0) {
-      markPatchSeen(CURRENT_PATCH_VERSION);
-      return;
-    }
-
-    const lastSeen = getLastSeenPatch();
-    if (lastSeen !== CURRENT_PATCH_VERSION) {
-      setPatchSheetOpen(true);
       return;
     }
 
@@ -308,25 +235,6 @@ const GameShell: React.FC = () => {
       setAttendanceOpen(true);
     }
   }, [state, offlineReward]);
-
-  const handleClosePatchSheet = useCallback(() => {
-    markPatchSeen(CURRENT_PATCH_VERSION);
-    setPatchSheetOpen(false);
-
-    // After closing "새 소식", surface claimable daily Attendance once per day
-    const today = localTodayKey();
-    if (canClaimAttendanceToday(state, today) && !hasAutoShownAttendanceToday(today)) {
-      markAttendanceAutoShownToday(today);
-      setAttendanceOpen(true);
-    }
-  }, [state]);
-
-  const handleOpenFullPatchNotes = useCallback(() => {
-    markPatchSeen(CURRENT_PATCH_VERSION);
-    setPatchSheetOpen(false);
-    saveNow();
-    go(`/patch/${CURRENT_PATCH_VERSION}`);
-  }, [saveNow]);
 
   const openSettings = useCallback((initialTab: SettingsTabId = 'MENU') => {
     setSettingsTab(initialTab);
@@ -486,21 +394,10 @@ const GameShell: React.FC = () => {
             onOpenDispatch={() => navigateTo('ADVENTURE:dispatch')}
             onOpenDish={() => setDishOpen(true)}
           />
-          <SideRailRight compact={activeTab !== null} />
-          {!activeTab && (
-            <button
-              type="button"
-              onClick={() => {
-                haptic.tap();
-                toggleIdleSleep(true);
-              }}
-              aria-label="OLED 절전 방치 모드"
-              style={{ top: 'calc(var(--hud-h, 88px) + 114px)' }}
-              className="absolute right-1.5 z-20 px-1.5 py-1 rounded-xs bg-ink-950/90 border border-gold-700/70 text-[10px] font-extrabold text-gold-200 shadow-frame active:scale-95 transition-transform pointer-events-auto"
-            >
-              🌙 방치
-            </button>
-          )}
+          <SideRailRight
+            compact={activeTab !== null}
+            onOpenSleep={() => toggleIdleSleep(true)}
+          />
           <BuffChips compact={activeTab !== null} onOpenDish={() => setDishOpen(true)} />
           <CpDeltaTicker />
           <BattleOverlays compact={activeTab !== null} />
@@ -604,11 +501,6 @@ const GameShell: React.FC = () => {
               initialTab={settingsTab}
               onClose={() => setSettingsOpen(false)}
               onOpenShop={() => navigateTo('SUMMON:packages')}
-              onOpenPatchNotes={() => {
-                haptic.tap();
-                setSettingsOpen(false);
-                setPatchSheetOpen(true);
-              }}
             />
           )}
           {summonModalData && (
@@ -623,15 +515,9 @@ const GameShell: React.FC = () => {
           )}
         </Suspense>
 
-        <PatchHighlightSheet
-          open={patchSheetOpen}
-          onClose={handleClosePatchSheet}
-          onOpenFullNotes={handleOpenFullPatchNotes}
-        />
-
         <OverlayHost />
 
-        {/* OLED Black Idle Sleep Screen (v2.2.0) */}
+        {/* True Zero-GPU OLED Black Idle Sleep Screen */}
         {idleSleep && (
           <div
             onClick={() => {
@@ -640,33 +526,46 @@ const GameShell: React.FC = () => {
             }}
             className="absolute inset-0 z-50 bg-black flex flex-col items-center justify-center p-6 text-center select-none cursor-pointer"
           >
-            <div className="text-3xl mb-3">🌙</div>
-            <div className="font-display text-lg text-gold-300/90 tracking-wide">
-              OLED 절전 방치 모드
+            <div className="w-12 h-12 rounded-full border border-patina-500/50 bg-[#050807] grid place-items-center text-patina-300 mb-3">
+              <span className="text-xl leading-none">🌙</span>
             </div>
-            <div className="text-xs text-tx-lo mt-1 mb-6">
-              화면 픽셀을 꺼 발열·배터리를 최소화하고 자동 사냥 중입니다
+            <div className="font-display text-lg text-gold-200/90 tracking-wide">
+              절전 방치 모드 가동 중
             </div>
-            <div className="w-full max-w-[260px] rounded-md border border-gold-700/35 bg-[#050505] p-3.5 space-y-2 text-xs">
+            <div className="text-cap text-tx-lo mt-1 mb-5">
+              GPU 렌더링 중지 · 100% 정상 속도로 백그라운드 사냥 정산 중 ({formatDuration(sleepElapsedSec)})
+            </div>
+            <div className="w-full max-w-[272px] rounded-sm border border-gold-700/35 bg-[#040507] p-3.5 space-y-2 text-xs">
               <div className="flex justify-between">
-                <span className="text-tx-lo">현재 스테이지</span>
-                <span className="num text-gold-200 font-bold">Stage {state.stage}</span>
+                <span className="text-tx-lo">진행 스테이지</span>
+                <span className="num text-gold-200 font-bold">
+                  Stage {state.stage}
+                  {sleepBaseline && state.stage > sleepBaseline.stage
+                    ? ` (+${state.stage - sleepBaseline.stage})`
+                    : ''}
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-tx-lo">보유 세비</span>
-                <span className="num text-gold-200">{formatNum(state.gold)}</span>
+                <span className="text-tx-lo">획득 세비</span>
+                <span className="num text-gold-200">
+                  +{formatNum(Math.max(0, state.gold - (sleepBaseline?.gold ?? state.gold)))}
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-tx-lo">보유 지지율</span>
-                <span className="num text-patina-300">{formatNum(state.exp)}</span>
+                <span className="text-tx-lo">획득 지지율</span>
+                <span className="num text-patina-300">
+                  +{formatNum(Math.max(0, state.exp - (sleepBaseline?.exp ?? state.exp)))}
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-tx-lo">보유 특활비</span>
-                <span className="num text-sky-300">{formatNum(state.diamonds)}</span>
+                <span className="text-tx-lo">획득 특활비</span>
+                <span className="num text-sky-300">
+                  +{formatNum(Math.max(0, state.diamonds - (sleepBaseline?.diamonds ?? state.diamonds)))}
+                </span>
               </div>
             </div>
-            <div className="mt-8 px-4 py-2 rounded-full border border-gold-700/40 text-xs text-gold-200/80">
-              아무 곳이나 터치하여 복귀
+            <div className="mt-8 px-4 py-2 rounded-full border border-gold-700/40 text-xs text-gold-200/75">
+              화면을 터치하면 전장으로 복귀합니다
             </div>
           </div>
         )}

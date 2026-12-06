@@ -17,9 +17,6 @@ const LazyLandingPage = React.lazy(() =>
 const LazyDownloadPage = React.lazy(() =>
   import('./portal/DownloadPage').then((m) => ({ default: m.DownloadPage }))
 );
-const LazyPatchNotesPage = React.lazy(() =>
-  import('./portal/PatchNotesPage').then((m) => ({ default: m.PatchNotesPage }))
-);
 const LazyWikiPage = React.lazy(() =>
   import('./portal/WikiPage').then((m) => ({ default: m.WikiPage }))
 );
@@ -81,11 +78,6 @@ export const Root: React.FC = () => {
       case 'download':
         document.title = '다운로드 · 설치 안내 — 정치인 키우기';
         break;
-      case 'patch':
-        document.title = route.version
-          ? `패치노트 v${route.version} — 정치인 키우기`
-          : '패치노트 — 정치인 키우기';
-        break;
       case 'wiki': {
         const hero = route.heroId ? CHARACTER_MAP[route.heroId] : undefined;
         document.title = hero
@@ -121,7 +113,6 @@ export const Root: React.FC = () => {
         <Suspense fallback={<PortalFallback />}>
           {route.name === 'landing' && <LazyLandingPage />}
           {route.name === 'download' && <LazyDownloadPage />}
-          {route.name === 'patch' && <LazyPatchNotesPage version={route.version} />}
           {route.name === 'wiki' &&
             (route.heroId ? (
               <LazyWikiHeroDetail heroId={route.heroId} initialForm={route.form} />

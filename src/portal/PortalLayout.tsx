@@ -1,8 +1,8 @@
 import React from 'react';
 import { CHARACTERS } from '../data/characters';
-import { LATEST_PATCH } from '../data/patchNotes';
-import { getPlayHref, hrefFor, Route } from '../router';
-import { BookIcon, DownloadIcon, GavelIcon, ScrollIcon, SwordIcon } from '../ui/icons/GameIcons';
+import { getPlayHref, hrefFor, resolvePublicAsset, Route } from '../router';
+import { BookIcon, DownloadIcon, GavelIcon, SwordIcon } from '../ui/icons/GameIcons';
+import { APP_VERSION } from '../version';
 import './portal.css';
 
 interface PortalLayoutProps {
@@ -11,13 +11,12 @@ interface PortalLayoutProps {
 }
 
 const NAV_ITEMS: Array<{
-  key: 'download' | 'patch' | 'wiki';
+  key: 'download' | 'wiki';
   label: string;
   shortLabel: string;
   to: string;
 }> = [
   { key: 'wiki', label: '캐릭터 위키', shortLabel: '위키', to: '/wiki' },
-  { key: 'patch', label: '패치노트', shortLabel: '패치', to: '/patch' },
   { key: 'download', label: '다운로드', shortLabel: '설치', to: '/download' },
 ];
 
@@ -37,15 +36,19 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({ route, children }) =
             href={hrefFor('/')}
             className="inline-flex items-center gap-2 min-h-tap py-1 group"
           >
-            <span className="w-8 h-8 rounded-sm bg-ink-850 border border-gold-600/80 grid place-items-center shadow-frame group-hover:border-gold-400 transition-colors">
-              <GavelIcon size={18} />
+            <span className="w-8 h-8 rounded-sm bg-ink-850 border border-gold-600/80 overflow-hidden grid place-items-center shadow-frame group-hover:border-gold-400 transition-colors">
+              <img
+                src={resolvePublicAsset('/icon-192.png')}
+                alt=""
+                className="w-full h-full object-cover"
+              />
             </span>
             <span className="flex flex-col leading-none">
               <span className="font-display text-h2 num-gold tracking-tight">
                 정치인 키우기
               </span>
               <span className="text-badge text-tx-lo tracking-wider mt-0.5">
-                YEOUIDO v{LATEST_PATCH?.version || '1.1.0'}
+                YEOUIDO v{APP_VERSION}
               </span>
             </span>
           </a>
@@ -96,15 +99,12 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({ route, children }) =
                 정치인 키우기: 여의도 무한대전
               </span>
               <span className="text-badge px-2 py-0.5 rounded-xs bg-patina-900/80 text-patina-200 border border-patina-600/60">
-                v{LATEST_PATCH?.version || '1.1.0'}
+                v{APP_VERSION}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-4 text-body text-tx-md">
               <a href={hrefFor('/wiki')} className="hover:text-gold-200 transition-colors">
                 {CHARACTERS.length}인 위키
-              </a>
-              <a href={hrefFor('/patch')} className="hover:text-gold-200 transition-colors">
-                패치노트
               </a>
               <a href={hrefFor('/download')} className="hover:text-gold-200 transition-colors">
                 APK · PWA 설치
@@ -120,7 +120,7 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({ route, children }) =
             무관합니다. 캐릭터 이미지는 캐리커처입니다.
           </p>
           <p className="mt-2 text-badge text-tx-dim">
-            v{LATEST_PATCH?.version || '1.1.0'} 「{LATEST_PATCH?.title || '여의도 대개편'}」 · 빌드 {LATEST_PATCH?.date || '2026-11-30'} · 비상업적 프라이빗 포털
+            v{APP_VERSION} 정식판 · 비상업적 프라이빗 포털
           </p>
         </div>
       </footer>
@@ -131,7 +131,7 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({ route, children }) =
         style={{ paddingBottom: 'var(--safe-b)' }}
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-ink-950/95 backdrop-blur-md border-t border-gold-700/60 shadow-[0_-6px_20px_rgba(0,0,0,0.65)]"
       >
-        <div className="grid grid-cols-4 h-14 max-w-[480px] mx-auto">
+        <div className="grid grid-cols-3 h-14 max-w-[480px] mx-auto">
           <a
             href={hrefFor('/')}
             aria-current={route.name === 'landing' ? 'page' : undefined}
@@ -158,20 +158,6 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({ route, children }) =
             )}
             <BookIcon size={18} />
             <span>위키</span>
-          </a>
-
-          <a
-            href={hrefFor('/patch')}
-            aria-current={route.name === 'patch' ? 'page' : undefined}
-            className={`relative flex flex-col items-center justify-center gap-0.5 text-badge transition-colors ${
-              route.name === 'patch' ? 'text-gold-200' : 'text-tx-lo'
-            }`}
-          >
-            {route.name === 'patch' && (
-              <span className="absolute top-0 left-4 right-4 h-[2px] bg-gold-400" />
-            )}
-            <ScrollIcon size={18} />
-            <span>패치노트</span>
           </a>
 
           <a

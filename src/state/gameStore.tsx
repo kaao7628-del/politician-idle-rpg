@@ -783,6 +783,15 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const dismissUnlockBanner = useCallback(() => {
     setUnlockQueue((q) => q.slice(1));
   }, []);
+
+  // Auto-advance non-blocking milestone unlock celebration banner after 3.2s
+  useEffect(() => {
+    if (!unlockBanner) return;
+    const id = window.setTimeout(() => {
+      setUnlockQueue((q) => q.slice(1));
+    }, 3200);
+    return () => window.clearTimeout(id);
+  }, [unlockBanner]);
   const dismissResultModal = useCallback(() => {
     cancelTowerAutoClimbPending();
     setLastResultModal(null);
@@ -1166,10 +1175,48 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const bonusesRef = useRef(bonuses);
   bonusesRef.current = bonuses;
 
+  // Cheap 6-stat affordability boolean so gold ticks never trigger full 117-hero selectBadges() scans!
+  const canAffordAnyStatUpgrade = (
+    ['atk', 'hp', 'critRate', 'critDmg', 'aspd', 'goldGain'] as const
+  ).some((k) => {
+    const lv = state.upgrades[k];
+    if (lv >= getUpgradeMaxLevel(k)) return false;
+    return state.gold >= getUpgradeCost(k, lv, bonuses.traitBonuses.upgradeDiscountPct);
+  });
+
+  // Bucket kill milestones to coarse 50-kill steps so per-second kill counters don't spam badge scans
+  const killBadgeBucket = Math.floor((state.daily.counters.kills || 0) / 50);
+
   const badges = useMemo<BadgeSummary>(() => {
     void badgeTick;
-    return selectBadges(state, Date.now());
-  }, [state, badgeTick]);
+    void canAffordAnyStatUpgrade;
+    void killBadgeBucket;
+    return selectBadges(stateRef.current, Date.now());
+  }, [
+    canAffordAnyStatUpgrade,
+    killBadgeBucket,
+    state.ownedHeroes,
+    state.claimedBonds,
+    state.deck,
+    state.expeditions,
+    state.dungeonTickets,
+    state.worldBoss.attemptsLeft,
+    state.maxStage,
+    state.partyPointsEarned,
+    state.traits,
+    state.upgrades,
+    state.daily.claimed,
+    state.daily.allClearClaimed,
+    state.daily.counters.summons,
+    state.daily.counters.upgrades,
+    state.daily.counters.dungeonClears,
+    state.daily.counters.worldBoss,
+    state.achievements,
+    state.attendance,
+    state.activeBuffs,
+    state.ingredients,
+    badgeTick,
+  ]);
 
   // Periodic midnight rollover (Q3), dish expiry watch (§2.4.3), and expedition badge tick
   useEffect(() => {

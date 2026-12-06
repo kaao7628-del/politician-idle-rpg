@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CHARACTERS } from '../data/characters';
-import { LATEST_PATCH } from '../data/patchNotes';
 import { getPlayHref, resolvePublicAsset } from '../router';
+import { APP_VERSION } from '../version';
 import { Button } from '../ui/Button';
 import { SectionHeader } from '../ui/SectionHeader';
 import { TitlePlate } from '../ui/TitlePlate';
@@ -148,7 +148,7 @@ export const DownloadPage: React.FC = () => {
     }
     try {
       await navigator.share({
-        title: `정치인 키우기: 여의도 무한대전 v${LATEST_PATCH?.version || '1.5.0'}`,
+        title: `정치인 키우기: 여의도 무한대전 v${APP_VERSION}`,
         text: `${CHARACTERS.length}인 정치인 수집 · 10인 군중 난투 방치형 RPG! 링크로 바로 플레이하세요.`,
         url: playInviteUrl,
       });
@@ -205,11 +205,11 @@ export const DownloadPage: React.FC = () => {
         {/* APK Main Card (3 cols) */}
         <div className="md:col-span-3 ui-frame ui-frame--ornate p-5 flex flex-col justify-between gap-5">
           <div className="flex items-start gap-4">
-            <div className="w-16 h-16 shrink-0 rounded-md bg-ink-850 border-2 border-gold-500/80 p-2 grid place-items-center shadow-frame">
+            <div className="w-16 h-16 shrink-0 rounded-md bg-ink-850 border-2 border-gold-500/80 overflow-hidden grid place-items-center shadow-frame">
               <img
-                src={resolvePublicAsset('/icon.svg')}
+                src={resolvePublicAsset('/icon-192.png')}
                 alt="정치인 키우기 앱 아이콘"
-                className="w-full h-full object-contain"
+                className="w-full h-full object-cover"
               />
             </div>
             <div className="min-w-0 flex-1">
@@ -218,7 +218,7 @@ export const DownloadPage: React.FC = () => {
                   정치인 키우기
                 </h1>
                 <span className="text-badge px-2 py-0.5 rounded-xs bg-patina-900 text-patina-200 border border-patina-500/60">
-                  {apkMeta ? `v${apkMeta.version}` : `v${LATEST_PATCH?.version || '1.5.0'}`}
+                  {apkMeta ? `v${apkMeta.version}` : `v${APP_VERSION}`}
                 </span>
               </div>
               <p className="mt-1 text-body text-tx-md">

@@ -2,14 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Download, RefreshCw, X } from 'lucide-react';
 import {
+  APP_BUILD_NUMBER,
   APP_VERSION,
   REMOTE_APK_URL,
   REMOTE_VERSION_URL,
-  compareSemver,
 } from '../version';
 
 interface RemoteVersionInfo {
   version: string;
+  buildNumber?: number;
   builtAt?: string;
   sizeBytes?: number;
 }
@@ -38,9 +39,13 @@ export const AutoUpdateModal: React.FC = () => {
         const data = (await res.json()) as RemoteVersionInfo;
         if (!data?.version || cancelled) return;
 
-        if (compareSemver(data.version, APP_VERSION) > 0) {
+        // Strict monotonic buildNumber check so legacy pre-1.0 manifests (without buildNumber) never trigger false popups!
+        const hasNewerUpdate =
+          typeof data.buildNumber === 'number' && data.buildNumber > APP_BUILD_NUMBER;
+
+        if (hasNewerUpdate) {
           if (!isNative) {
-            const reloadKey = `web_auto_reloaded_${data.version}`;
+            const reloadKey = `web_auto_reloaded_${data.buildNumber ?? data.version}`;
             if (!sessionStorage.getItem(reloadKey)) {
               sessionStorage.setItem(reloadKey, '1');
               window.location.reload();

@@ -184,10 +184,27 @@ export const SideRailLeft: React.FC<SideRailLeftProps> = ({
   );
 };
 
+const MoonSleepIcon: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path
+      d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"
+      fill="currentColor"
+      fillOpacity="0.22"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 /**
  * Right battle control rail inside the battle frame (§1.5.3).
  */
-export const SideRailRight: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+export const SideRailRight: React.FC<{
+  compact?: boolean;
+  onOpenSleep?: () => void;
+}> = ({ compact = false, onOpenSleep }) => {
   const { state, toggleAutoBoss, challengeBossNow } = useGame();
   const { hud } = useBattleHud();
   const ftueUnlocks = getFtueUnlocks(state);
@@ -256,6 +273,15 @@ export const SideRailRight: React.FC<{ compact?: boolean }> = ({ compact = false
           label="보스"
           tone="danger"
           onClick={challengeBossNow}
+        />
+      )}
+      {onOpenSleep && (
+        <IconButton
+          icon={<MoonSleepIcon size={16} />}
+          ariaLabel="OLED 절전 방치 모드"
+          label="절전방치"
+          tone="patina"
+          onClick={onOpenSleep}
         />
       )}
     </aside>

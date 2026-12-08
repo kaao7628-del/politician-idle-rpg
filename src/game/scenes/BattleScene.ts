@@ -116,6 +116,7 @@ interface CombatUnit {
   attackTimer: number;
   skillCooldown: number;
   skillTimer: number;
+  skillReadyWaitSec?: number;
   wobblePhase: number;
   // Statuses & buffs
   stunSec: number;
@@ -1257,6 +1258,7 @@ export class BattleScene extends Phaser.Scene {
         const allies = this.getAliveUnits('ALLY');
         if (enemies.length === 0) return;
         ally.skillTimer = ally.skillCooldown;
+        ally.skillReadyWaitSec = 0;
         this.castHeroSkill(ally, enemies[0], enemies, allies, true);
       })
     );
@@ -2873,7 +2875,6 @@ export class BattleScene extends Phaser.Scene {
 
     if (this.tapStrikeCooldown > 0) this.tapStrikeCooldown -= rawDt;
     if (this.cutInCooldown > 0) this.cutInCooldown -= rawDt;
-    if (this.allySkillStaggerSec > 0) this.allySkillStaggerSec = Math.max(0, this.allySkillStaggerSec - rawDt);
 
     // Combo decay & Fever countdown (speed-synced so 3x speed doesn't grant 3x fever attacks)
     if (this.comboDecaySec > 0) {
@@ -2934,6 +2935,9 @@ export class BattleScene extends Phaser.Scene {
     }
 
     for (let step = 0; step < subSteps; step++) {
+      if (this.allySkillStaggerSec > 0) {
+        this.allySkillStaggerSec = Math.max(0, this.allySkillStaggerSec - simDtPerStep);
+      }
       const stepAllies = this.fillAliveUnits('ALLY', this.allyBuf);
       const stepEnemies = this.fillAliveUnits('ENEMY', this.enemyBuf);
       for (let i = 0; i < this.units.length; i++) {
@@ -2946,6 +2950,8 @@ export class BattleScene extends Phaser.Scene {
           u.team === 'ALLY' ? stepAllies : stepEnemies
         );
       }
+      // Fair FIFO auto-skill dispatcher for allies (speed-synced stagger, no distance starvation!)
+      this.dispatchAutoAllySkills(stepAllies, stepEnemies);
       // In-place compaction when any unit died during this substep
       let writeIdx = 0;
       for (let i = 0; i < this.units.length; i++) {
@@ -3422,15 +3428,18 @@ export class BattleScene extends Phaser.Scene {
       }
     }
 
-    // Skill cooldown tick + Cookie-Run-style ally stagger queue so ultimates showcase one-by-one!
+    // Skill cooldown tick (Ally auto-casts are dispatched fairly in FIFO order by dispatchAutoAllySkills)
     if (u.isHero && !u.isClone && u.silenceSec <= 0) {
       const feverCd = u.team === 'ALLY' && this.feverActiveSec > 0 ? 1.45 : 1.0;
       u.skillTimer = Math.max(0, u.skillTimer - dt * feverCd);
-      const shouldAutoCast = u.team === 'ENEMY' || (this.syncState?.autoSkill ?? true);
-      const staggerReady = u.team === 'ENEMY' || isQaMode() || this.allySkillStaggerSec <= 0;
-      if (u.skillTimer <= 0 && shouldAutoCast && staggerReady && dist <= Math.max(u.range + 100, 220)) {
+      if (u.team === 'ALLY') {
+        if (u.skillTimer <= 0) {
+          u.skillReadyWaitSec = (u.skillReadyWaitSec ?? 0) + dt;
+        } else {
+          u.skillReadyWaitSec = 0;
+        }
+      } else if (u.skillTimer <= 0 && dist <= Math.max(u.range + 100, 220)) {
         u.skillTimer = u.skillCooldown;
-        if (u.team === 'ALLY') this.allySkillStaggerSec = 0.45;
         this.castHeroSkill(u, target, opponents, allies);
         return;
       }
@@ -3841,6 +3850,50 @@ export class BattleScene extends Phaser.Scene {
         );
       }
       this.applyDamage(attacker, target, 1.32, false);
+    }
+  }
+
+  /**
+   * Fair FIFO ally auto-skill dispatcher (v1.1.1):
+   * - Runs on speed-synced `simDtPerStep` stagger (`0.16s`) so 2x/3x + Fever never starves slots #5~#10.
+   * - Matches manual SkillDock taps 1:1 (no 220px distance gate that skipped backline supports/tanks).
+   * - Always casts the longest-waiting ready ally first (`skillReadyWaitSec` descending).
+   */
+  private dispatchAutoAllySkills(allies: CombatUnit[], enemies: CombatUnit[]) {
+    if (!(this.syncState?.autoSkill ?? true)) return;
+    if (enemies.length === 0) return;
+
+    const liveEnemies = enemies.filter((e) => !e.dead);
+    if (liveEnemies.length === 0) return;
+
+    const readyAllies = allies.filter(
+      (a) =>
+        !a.dead &&
+        a.isHero &&
+        !a.isClone &&
+        a.skillTimer <= 0 &&
+        a.stunSec <= 0 &&
+        a.sleepSec <= 0 &&
+        a.silenceSec <= 0
+    );
+    if (readyAllies.length === 0) return;
+
+    const qaActive = isQaMode();
+    if (!qaActive && this.allySkillStaggerSec > 0) return;
+
+    readyAllies.sort((a, b) => (b.skillReadyWaitSec ?? 0) - (a.skillReadyWaitSec ?? 0));
+
+    const toCast = qaActive ? readyAllies : [readyAllies[0]];
+    for (const caster of toCast) {
+      const currentLiveEnemies = liveEnemies.filter((e) => !e.dead);
+      if (currentLiveEnemies.length === 0) break;
+      const target = this.findTarget(caster, currentLiveEnemies) || currentLiveEnemies[0];
+      caster.skillTimer = caster.skillCooldown;
+      caster.skillReadyWaitSec = 0;
+      if (!qaActive) {
+        this.allySkillStaggerSec = 0.16;
+      }
+      this.castHeroSkill(caster, target, currentLiveEnemies, allies, false);
     }
   }
 

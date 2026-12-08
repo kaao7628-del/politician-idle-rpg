@@ -1847,5 +1847,22 @@ test('v1.1.0 Principal Game Designer Overhaul: Infinite Guide, 1st-Hour Hook, Bo
   assert.ok(!boSrc.includes('backdrop-blur'), 'BattleOverlays must NEVER use backdrop-blur over WebGL');
 });
 
+test('v1.1.1 Auto-Skill Fair FIFO & Speed-Synced Stagger: zero starvation for slots #5~#10 & backline supports', () => {
+  const bsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/scenes/BattleScene.ts'), 'utf8');
+  assert.ok(bsSrc.includes('dispatchAutoAllySkills'), 'BattleScene must use dedicated dispatchAutoAllySkills FIFO dispatcher');
+  assert.ok(bsSrc.includes('skillReadyWaitSec'), 'BattleScene must track skillReadyWaitSec for fair FIFO cast ordering');
+  assert.ok(
+    bsSrc.includes('this.allySkillStaggerSec - simDtPerStep') &&
+      !bsSrc.includes('this.allySkillStaggerSec - rawDt'),
+    'allySkillStaggerSec must tick on speed-synced simDtPerStep (never rawDt) so 2x/3x speed never starves ultimates'
+  );
+  const dispatchMatch = bsSrc.match(/private dispatchAutoAllySkills[\s\S]*?private castHeroSkill/);
+  assert.ok(dispatchMatch, 'dispatchAutoAllySkills method body must exist');
+  assert.ok(
+    !dispatchMatch[0].includes('Math.max(u.range + 100, 220)'),
+    'dispatchAutoAllySkills must NOT gate ally auto-cast on 220px distance'
+  );
+});
+
 console.log(`\nResult: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

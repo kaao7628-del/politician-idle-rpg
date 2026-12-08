@@ -428,6 +428,65 @@ export const ResultModal: React.FC = () => {
           </div>
         )}
 
+        {/* Combat Contribution Top-5 DPS Meter (v1.1.0) */}
+        {lastResultModal.damageBreakdown && lastResultModal.damageBreakdown.length > 0 && (
+          <div className="mt-3 ui-slot p-2.5 border border-gold-700/45 text-left">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-badge font-extrabold text-gold-200">
+                전투 기여도 TOP {lastResultModal.damageBreakdown.length}
+              </span>
+              <span className="text-[10px] text-tx-lo">누적 피해량 기준</span>
+            </div>
+            <div className="space-y-1.5">
+              {(() => {
+                const totalDamage = Math.max(
+                  1,
+                  lastResultModal.damageBreakdown.reduce(
+                    (sum, e) => sum + Math.max(0, e.damage),
+                    0
+                  )
+                );
+                return lastResultModal.damageBreakdown.map((entry, idx) => {
+                  const pct = Math.round((Math.max(0, entry.damage) / totalDamage) * 100);
+                  return (
+                    <div key={entry.heroId} className="flex items-center gap-2">
+                      <div className="w-6 h-6 rounded-xs overflow-hidden border border-gold-600/60 bg-ink-950 shrink-0">
+                        <HeroAvatar heroId={entry.heroId} className="w-6 h-6" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1 text-[11px] leading-tight">
+                          <span className="flex items-center gap-1 min-w-0">
+                            {idx === 0 && (
+                              <span className="px-1 py-[1px] rounded-xs bg-gold-400 text-ink-950 text-[9px] font-extrabold shrink-0">
+                                MVP
+                              </span>
+                            )}
+                            <span className="font-bold text-paper-100 truncate">{entry.name}</span>
+                          </span>
+                          <span className="num text-[10.5px] text-gold-200 shrink-0">
+                            {formatNum(entry.damage)}{' '}
+                            <span className="text-tx-lo">({pct}%)</span>
+                          </span>
+                        </div>
+                        <div className="mt-0.5 h-1.5 w-full rounded-full bg-ink-950 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              idx === 0
+                                ? 'bg-gradient-to-r from-gold-500 to-gold-300'
+                                : 'bg-gradient-to-r from-patina-600 to-patina-400'
+                            }`}
+                            style={{ width: `${Math.max(4, Math.min(100, pct))}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          </div>
+        )}
+
         {/* Infinite Tower Auto-Climb Controls */}
         {lastResultModal.mode === 'TOWER' && (
           <div className="mt-3 ui-slot px-3 py-2 border border-patina-600/60 flex items-center justify-between gap-2">

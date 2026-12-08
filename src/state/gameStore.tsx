@@ -59,6 +59,7 @@ import {
   BattleHudUpdate,
   BattleModeCompleteEvent,
   BattleSyncPayload,
+  BossDefeatEvent,
   BossWarningEvent,
   CombatHeroConfig,
   CutInEvent,
@@ -66,6 +67,12 @@ import {
   EVT,
   RewardGainedEvent,
 } from '../game/EventBus';
+import {
+  CORE_GUIDE_QUESTS,
+  getGuideQuest,
+  getPoliticalRank,
+  GuideQuestDef,
+} from '../systems/guideQuests';
 import { skinService } from '../services/skinService';
 import {
   calculateOfflineRewards,
@@ -397,112 +404,9 @@ function makeDefaultState(): GameState {
   };
 }
 
-export interface GuideQuest {
-  title: string;
-  target: number;
-  progress: (s: GameState) => number;
-  rewardDia: number;
-  rewardGold: number;
-  rewardDice?: number;
-}
-
-export const GUIDE_QUESTS: GuideQuest[] = [
-  {
-    title: '언변력 Lv.10 달성하기',
-    target: 10,
-    progress: (s) => s.upgrades.atk,
-    rewardDia: 800,
-    rewardGold: 3000,
-  },
-  {
-    title: '정치인 소환 30회 달성하기',
-    target: 30,
-    progress: (s) => s.totalSummons,
-    rewardDia: 1000,
-    rewardGold: 5000,
-  },
-  {
-    title: '출전 덱 8명 이상 편성하기',
-    target: 8,
-    progress: (s) => s.deck.length,
-    rewardDia: 1200,
-    rewardGold: 8000,
-  },
-  {
-    title: '스테이지 3 돌파하기',
-    target: 3,
-    progress: (s) => s.maxStage,
-    rewardDia: 1200,
-    rewardGold: 15000,
-  },
-  {
-    title: '일일 추경 보급 1회 받기',
-    target: 1,
-    progress: (s) => s.specialFundClicks,
-    rewardDia: 1000,
-    rewardGold: 20000,
-  },
-  {
-    title: '소환 레벨 Lv.8(신화 해금) 도달',
-    target: 8,
-    progress: (s) => s.summonLevel,
-    rewardDia: 3500,
-    rewardGold: 50000,
-  },
-  {
-    title: '소환 레벨 Lv.12(초월 4인방 해금) 도달',
-    target: 12,
-    progress: (s) => s.summonLevel,
-    rewardDia: 6000,
-    rewardGold: 100000,
-  },
-  {
-    title: '본회의장 무한의 탑 5층 도달',
-    target: 5,
-    progress: (s) => s.towerFloor,
-    rewardDia: 3000,
-    rewardGold: 150000,
-  },
-  {
-    title: '스테이지 15 돌파하기',
-    target: 15,
-    progress: (s) => s.maxStage,
-    rewardDia: 4000,
-    rewardGold: 300000,
-  },
-  {
-    title: '잠재력 리롤 1회 실시',
-    target: 1,
-    progress: (s) => s.stats.rerolls,
-    rewardDia: 2500,
-    rewardGold: 200000,
-    rewardDice: 3,
-  },
-  {
-    title: '당헌 특성 1포인트 투자',
-    target: 1,
-    progress: (s) => traitSpent(s.traits),
-    rewardDia: 2500,
-    rewardGold: 250000,
-    rewardDice: 3,
-  },
-  {
-    title: '여의도 회식 1회 열기',
-    target: 1,
-    progress: (s) => s.stats.dishes,
-    rewardDia: 3000,
-    rewardGold: 400000,
-    rewardDice: 5,
-  },
-  {
-    title: '월드보스 1회 도전하기',
-    target: 1,
-    progress: (s) => s.stats.worldBoss,
-    rewardDia: 4500,
-    rewardGold: 600000,
-    rewardDice: 5,
-  },
-];
+export type GuideQuest = GuideQuestDef;
+export const GUIDE_QUESTS: GuideQuest[] = CORE_GUIDE_QUESTS;
+export { getGuideQuest, getPoliticalRank };
 
 export interface ComputedBonuses {
   synergies: AggregatedSynergyBonuses;
@@ -541,6 +445,8 @@ export interface GameContextValue {
   offlineReward: OfflineRewardSummary | null;
   lastResultModal: ResultModalData | null;
   dismissResultModal: () => void;
+  bossDefeatNotice: BossDefeatEvent | null;
+  dismissBossDefeatNotice: () => void;
   unlockBanner: UnlockBannerNotice | null;
   dismissUnlockBanner: () => void;
   rankings: RankingEntry[];
@@ -553,11 +459,13 @@ export interface GameContextValue {
   unlockAccess: (code: string, nickname: string) => boolean;
   updateNickname: (name: string) => void;
   upgradeStat: (stat: keyof StatUpgrades, count: 1 | 10 | 100 | 'MAX') => number;
+  smartUpgradeAllStats: () => number;
   getBulkUpgradeCost: (
     stat: keyof StatUpgrades,
     count: number | 'MAX'
   ) => { levels: number; cost: number };
   levelUpHero: (heroId: string, times: 1 | 10) => boolean;
+  levelUpDeckEvenly: () => number;
   ascendHero: (heroId: string) => boolean;
   ascendAllHeroes: () => number;
   toggleDeckHero: (heroId: string) => void;
@@ -753,6 +661,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const [offlineReward, setOfflineReward] = useState<OfflineRewardSummary | null>(null);
   const [lastResultModal, setLastResultModal] = useState<ResultModalData | null>(null);
+  const [bossDefeatNotice, setBossDefeatNotice] = useState<BossDefeatEvent | null>(null);
   const [unlockQueue, setUnlockQueue] = useState<UnlockBannerNotice[]>([]);
   const [rankings, setRankings] = useState<RankingEntry[]>([]);
   const [skinVersion, setSkinVersion] = useState(0);
@@ -764,6 +673,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [towerAutoClimbPending, setTowerAutoClimbPending] = useState(false);
 
   const toastTimerRef = useRef<number | null>(null);
+  const bossDefeatTimerRef = useRef<number | null>(null);
   const towerAutoTimerRef = useRef<number | null>(null);
   const lastDungeonKindRef = useRef<'gold' | 'exp' | 'raid'>('gold');
   const stateRef = useRef(state);
@@ -796,6 +706,14 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     cancelTowerAutoClimbPending();
     setLastResultModal(null);
   }, [cancelTowerAutoClimbPending]);
+
+  const dismissBossDefeatNotice = useCallback(() => {
+    if (bossDefeatTimerRef.current) {
+      window.clearTimeout(bossDefeatTimerRef.current);
+      bossDefeatTimerRef.current = null;
+    }
+    setBossDefeatNotice(null);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -1442,6 +1360,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           let bonusSoulStones = 0;
           let polBossBonusDia = 0;
           let nextOwnedHeroes = prev.ownedHeroes;
+          let nextDeck = prev.deck;
+          let nextFormation = prev.formation;
           let nextIngredients = prev.ingredients;
           const milestones = new Set(prev.unlockedMilestones || []);
 
@@ -1451,7 +1371,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
               if (s % 3 === 0) bonusDice += 1;
             }
 
-            // v2.1.0 Milestone Politician Boss First-Clear Jackpot (every 5th stage!)
+            // v1.1.0 Milestone Politician Boss First-Clear Jackpot + 5/10/15F Direct Recruitment!
             const polBoss = getStagePoliticianBoss(clearedStage);
             const bossKey = `pol_boss_${clearedStage}`;
             if (polBoss && !milestones.has(bossKey)) {
@@ -1461,17 +1381,53 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
               bonusSoulStones = 10 + Math.min(35, Math.floor(clearedStage / 2));
               bonusPartyPoints += 2;
               const existingBossHero = prev.ownedHeroes[polBoss.heroId];
-              if (existingBossHero) {
-                nextOwnedHeroes = {
-                  ...prev.ownedHeroes,
-                  [polBoss.heroId]: {
-                    ...existingBossHero,
-                    copies: existingBossHero.copies + 1,
-                  },
-                };
-              }
               const bossCharName = CHARACTER_MAP[polBoss.heroId]?.name || polBoss.bossTitle;
-              milestoneToast = `🏆 ${clearedStage}층 [${bossCharName}] 초회 격파! 특활비 +${polBossBonusDia.toLocaleString()} · 인장 +${bonusSoulStones} · 당원P +2${existingBossHero ? ` · ${bossCharName} 조각 +1` : ''}`;
+              const isDirectRecruitStage = clearedStage <= 15;
+
+              if (isDirectRecruitStage) {
+                if (!existingBossHero) {
+                  nextOwnedHeroes = {
+                    ...prev.ownedHeroes,
+                    [polBoss.heroId]: { id: polBoss.heroId, level: 1, stars: 0, copies: 0 },
+                  };
+                  const dispatched = getDispatchedHeroIds(prev.expeditions);
+                  if (
+                    nextDeck.length < 10 &&
+                    !dispatched.has(polBoss.heroId) &&
+                    !nextDeck.includes(polBoss.heroId)
+                  ) {
+                    nextDeck = [...nextDeck, polBoss.heroId];
+                    nextFormation = normalizeFormation(
+                      nextDeck,
+                      prev.formation,
+                      (id) => CHARACTER_MAP[id]?.role || 'MELEE'
+                    );
+                  }
+                  milestoneToast = `🎉 ${clearedStage}층 [${bossCharName}] 영입 완료! 특활비 +${polBossBonusDia.toLocaleString()} · 인장 +${bonusSoulStones}`;
+                } else {
+                  nextOwnedHeroes = {
+                    ...prev.ownedHeroes,
+                    [polBoss.heroId]: {
+                      ...existingBossHero,
+                      copies: existingBossHero.copies + 2,
+                    },
+                  };
+                  milestoneToast = `🏆 ${clearedStage}층 [${bossCharName}] 격파! 조각 +2 · 특활비 +${polBossBonusDia.toLocaleString()} · 인장 +${bonusSoulStones}`;
+                }
+              } else {
+                if (existingBossHero) {
+                  nextOwnedHeroes = {
+                    ...prev.ownedHeroes,
+                    [polBoss.heroId]: {
+                      ...existingBossHero,
+                      copies: existingBossHero.copies + 1,
+                    },
+                  };
+                } else {
+                  bonusSoulStones += 25;
+                }
+                milestoneToast = `🏆 ${clearedStage}층 [${bossCharName}] 초회 격파! 특활비 +${polBossBonusDia.toLocaleString()} · 인장 +${bonusSoulStones} · 당원P +2${existingBossHero ? ` · ${bossCharName} 조각 +1` : ''}`;
+              }
             }
 
             // v1.6 FTUE Stage 2~5 progressive unlock notices & completion reward
@@ -1554,6 +1510,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             pollDice: prev.pollDice + bonusDice,
             partyPointsEarned: prev.partyPointsEarned + bonusPartyPoints,
             ownedHeroes: nextOwnedHeroes,
+            deck: nextDeck,
+            formation: nextFormation,
             ingredients: nextIngredients,
             unlockedMilestones: Array.from(milestones),
             seasonPass: { ...prevSp, xp: prevSp.xp + spXpGain },
@@ -1614,6 +1572,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             wbTier: wbRes.tier,
             wbGrade: wbRes.grade,
             isNewRecord: wbRes.isNewRecord,
+            damageBreakdown: ev.damageBreakdown,
             canRetry:
               cur.worldBoss.attemptsLeft > 0 ||
               cur.worldBoss.extraBought < WORLD_BOSS_EXTRA_DAILY_LIMIT,
@@ -1792,6 +1751,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           rewards: rewardsBundle,
           dungeonKind,
           rival: ev.rival,
+          damageBreakdown: ev.damageBreakdown,
           canRetry:
             ev.mode === 'PVP_ARENA'
               ? Boolean(ev.rival) && pvpTicketsLeft > 0
@@ -1838,9 +1798,27 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           });
         }
       }),
+      EventBus.on<BossDefeatEvent>(EVT.BOSS_DEFEAT, (ev) => {
+        setBossDefeatNotice(ev);
+        if (bossDefeatTimerRef.current) {
+          window.clearTimeout(bossDefeatTimerRef.current);
+        }
+        bossDefeatTimerRef.current = window.setTimeout(() => {
+          bossDefeatTimerRef.current = null;
+          setBossDefeatNotice(null);
+        }, 9000);
+        // Prevent infinite silent wipe loop by switching to safe mob farming (except QA auto-climb)
+        if (!isQaMode() && stateRef.current.autoBoss) {
+          setState((prev) => (prev.autoBoss ? { ...prev, autoBoss: false } : prev));
+        }
+      }),
     ];
     return () => {
       cancelTowerAutoClimbPending();
+      if (bossDefeatTimerRef.current) {
+        window.clearTimeout(bossDefeatTimerRef.current);
+        bossDefeatTimerRef.current = null;
+      }
       unsubs.forEach((fn) => fn());
     };
   }, [buildSyncPayload, buildSelfRankingEntry, refreshRankings, cancelTowerAutoClimbPending]);
@@ -1940,6 +1918,101 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     []
   );
 
+  // v1.1.0 1-tap Smart Balanced Stat Upgrade (prioritizes ATK/HP with 0.74x cost weight)
+  const smartUpgradeAllStats = useCallback((): number => {
+    const cur = stateRef.current;
+    const discountPct = computeTraitBonuses(cur.traits).upgradeDiscountPct;
+    const statsOrder: (keyof StatUpgrades)[] = [
+      'atk',
+      'hp',
+      'critRate',
+      'critDmg',
+      'aspd',
+      'goldGain',
+    ];
+    const nextUp = { ...cur.upgrades };
+    let gold = cur.gold;
+    let totalLevels = 0;
+
+    for (let step = 0; step < 60; step++) {
+      let bestStat: keyof StatUpgrades | null = null;
+      let bestScore = Infinity;
+      let bestCost = 0;
+
+      for (const st of statsOrder) {
+        const maxLv = getUpgradeMaxLevel(st);
+        if (nextUp[st] >= maxLv) continue;
+        const cost = getUpgradeCost(st, nextUp[st], discountPct);
+        if (cost > gold) continue;
+        const weight = st === 'atk' || st === 'hp' ? 0.74 : 1.0;
+        const score = cost * weight;
+        if (score < bestScore) {
+          bestScore = score;
+          bestStat = st;
+          bestCost = cost;
+        }
+      }
+      if (!bestStat) break;
+      gold -= bestCost;
+      nextUp[bestStat] += 1;
+      totalLevels += 1;
+    }
+
+    if (totalLevels <= 0) {
+      showToast('추천 강화에 필요한 골드가 부족합니다.');
+      return 0;
+    }
+
+    setState((prev) => {
+      const disc = computeTraitBonuses(prev.traits).upgradeDiscountPct;
+      const up = { ...prev.upgrades };
+      let g = prev.gold;
+      let gained = 0;
+      for (let step = 0; step < 60; step++) {
+        let bestStat: keyof StatUpgrades | null = null;
+        let bestScore = Infinity;
+        let bestCost = 0;
+        for (const st of statsOrder) {
+          const maxLv = getUpgradeMaxLevel(st);
+          if (up[st] >= maxLv) continue;
+          const cost = getUpgradeCost(st, up[st], disc);
+          if (cost > g) continue;
+          const weight = st === 'atk' || st === 'hp' ? 0.74 : 1.0;
+          const score = cost * weight;
+          if (score < bestScore) {
+            bestScore = score;
+            bestStat = st;
+            bestCost = cost;
+          }
+        }
+        if (!bestStat) break;
+        g -= bestCost;
+        up[bestStat] += 1;
+        gained += 1;
+      }
+      if (gained <= 0) return prev;
+      return {
+        ...prev,
+        gold: g,
+        upgrades: up,
+        daily: {
+          ...prev.daily,
+          counters: {
+            ...prev.daily.counters,
+            upgrades: prev.daily.counters.upgrades + gained,
+          },
+        },
+        stats: {
+          ...prev.stats,
+          upgrades: prev.stats.upgrades + gained,
+        },
+      };
+    });
+    sound.playUpgrade();
+    showToast(`추천 일괄 강화 완료! 총 +${totalLevels} Lv`);
+    return totalLevels;
+  }, [showToast]);
+
   const levelUpHero = useCallback((heroId: string, times: 1 | 10): boolean => {
     const cur = stateRef.current;
     const hero = cur.ownedHeroes[heroId];
@@ -1964,6 +2037,80 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     sound.playUpgrade();
     return true;
   }, []);
+
+  // v1.1.0 1-tap Even Deck Level-Up (maximizes Resonance Floor with available EXP)
+  const levelUpDeckEvenly = useCallback((): number => {
+    const cur = stateRef.current;
+    const deckIds = cur.deck.filter((id) => Boolean(cur.ownedHeroes[id]));
+    if (deckIds.length === 0) return 0;
+
+    const tempLevels: Record<string, number> = {};
+    for (const id of deckIds) tempLevels[id] = cur.ownedHeroes[id].level;
+    let exp = cur.exp;
+    let totalUps = 0;
+
+    for (let step = 0; step < 50; step++) {
+      let lowestId: string | null = null;
+      let lowestLv = Infinity;
+      let lowestCost = Infinity;
+      for (const id of deckIds) {
+        const lv = tempLevels[id];
+        if (lv >= 999) continue;
+        const cost = getHeroLevelUpCost(lv);
+        if (cost <= exp && lv < lowestLv) {
+          lowestLv = lv;
+          lowestId = id;
+          lowestCost = cost;
+        }
+      }
+      if (!lowestId) break;
+      exp -= lowestCost;
+      tempLevels[lowestId] += 1;
+      totalUps += 1;
+    }
+
+    if (totalUps <= 0) {
+      showToast('출전 덱 일괄 강화에 필요한 의정 경험치가 부족합니다.');
+      return 0;
+    }
+
+    let nextResonance = 1;
+    setState((prev) => {
+      const nextOwned = { ...prev.ownedHeroes };
+      const ids = prev.deck.filter((id) => Boolean(nextOwned[id]));
+      let e = prev.exp;
+      let ups = 0;
+      for (let step = 0; step < 50; step++) {
+        let lowestId: string | null = null;
+        let lowestLv = Infinity;
+        let lowestCost = Infinity;
+        for (const id of ids) {
+          const lv = nextOwned[id].level;
+          if (lv >= 999) continue;
+          const cost = getHeroLevelUpCost(lv);
+          if (cost <= e && lv < lowestLv) {
+            lowestLv = lv;
+            lowestId = id;
+            lowestCost = cost;
+          }
+        }
+        if (!lowestId) break;
+        e -= lowestCost;
+        nextOwned[lowestId] = { ...nextOwned[lowestId], level: nextOwned[lowestId].level + 1 };
+        ups += 1;
+      }
+      if (ups <= 0) return prev;
+      nextResonance = computeResonanceLevel(nextOwned);
+      return {
+        ...prev,
+        exp: e,
+        ownedHeroes: nextOwned,
+      };
+    });
+    sound.playUpgrade();
+    showToast(`출전 덱 일괄 강화 +${totalUps} Lv! (공명 Lv.${nextResonance})`);
+    return totalUps;
+  }, [showToast]);
 
   const ascendHero = useCallback((heroId: string): boolean => {
     const cur = stateRef.current;
@@ -2196,13 +2343,31 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const dispatched = getDispatchedHeroIds(cur.expeditions);
       const nextOwned = { ...cur.ownedHeroes };
       const nextDeck = [...cur.deck];
+      const isFirstEverPull = cur.totalSummons === 0;
       let tempTotal = cur.totalSummons;
       let tempPity = cur.pickupPity || 0;
 
       for (let i = 0; i < count; i++) {
         const { level: curLv } = calculateSummonLevel(tempTotal);
         let picked: CharacterDef;
-        if (weeklyBanner) {
+        if (
+          isFirstEverPull &&
+          i === count - 1 &&
+          !results.some(
+            (r) =>
+              r.rarity === 'LEGEND' ||
+              r.rarity === 'MYTHIC' ||
+              r.rarity === 'TRANSCENDENT'
+          )
+        ) {
+          // v1.1.0 First-ever summon guarantees 1 headliner LEGEND politician
+          const starterLegends = ['hong_jp', 'ahn_cs', 'yong_hi', 'heo_ky', 'kim_ms']
+            .map((id) => CHARACTER_MAP[id])
+            .filter(Boolean);
+          picked =
+            starterLegends[Math.floor(Math.random() * starterLegends.length)] ||
+            CHARACTERS[0];
+        } else if (weeklyBanner) {
           tempPity += 1;
           if (tempPity >= PICKUP_PITY_MAX) {
             tempPity = 0;
@@ -2691,8 +2856,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const toggleAutoBoss = useCallback(() => {
     sound.playClick();
+    dismissBossDefeatNotice();
     setState((prev) => ({ ...prev, autoBoss: !prev.autoBoss }));
-  }, []);
+  }, [dismissBossDefeatNotice]);
 
   const toggleAutoSkill = useCallback(() => {
     sound.playClick();
@@ -2793,22 +2959,28 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const claimGuideQuest = useCallback(() => {
     const cur = stateRef.current;
-    const quest = GUIDE_QUESTS[cur.questStep];
+    const quest = getGuideQuest(cur.questStep);
     if (!quest || quest.progress(cur) < quest.target) return;
     sound.playCoin();
-    setState((prev) => ({
-      ...prev,
-      diamonds: prev.diamonds + quest.rewardDia,
-      gold: prev.gold + quest.rewardGold,
-      pollDice: prev.pollDice + (quest.rewardDice || 0),
-      questStep: prev.questStep + 1,
-    }));
+    setState((prev) => {
+      const prevSp = normalizeSeasonPass(prev.seasonPass);
+      return {
+        ...prev,
+        diamonds: prev.diamonds + quest.rewardDia,
+        gold: prev.gold + quest.rewardGold,
+        pollDice: prev.pollDice + (quest.rewardDice || 0),
+        soulStones: (prev.soulStones || 0) + (quest.rewardSoulStones || 0),
+        seasonPass: { ...prevSp, xp: prevSp.xp + 20 },
+        questStep: prev.questStep + 1,
+      };
+    });
     const bundle: RewardBundle = {
       dia: quest.rewardDia,
       gold: quest.rewardGold,
       ...(quest.rewardDice ? { dice: quest.rewardDice } : {}),
+      ...(quest.rewardSoulStones ? { soulStones: quest.rewardSoulStones } : {}),
     };
-    showToast(`가이드 완료: ${formatRewardSummary(bundle)}`);
+    showToast(`의정 가이드 #${cur.questStep + 1} 완료: ${formatRewardSummary(bundle)}`);
   }, [showToast]);
 
   const claimOfflineReward = useCallback(() => {
@@ -2824,8 +2996,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const challengeBossNow = useCallback(() => {
     sound.playClick();
+    dismissBossDefeatNotice();
     EventBus.emit(EVT.CHALLENGE_BOSS, undefined);
-  }, []);
+  }, [dismissBossDefeatNotice]);
 
   const enterDungeon = useCallback(
     (kind: 'gold' | 'exp' | 'raid', buyExtra = false): boolean => {
@@ -4697,6 +4870,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       offlineReward,
       lastResultModal,
       dismissResultModal,
+      bossDefeatNotice,
+      dismissBossDefeatNotice,
       unlockBanner,
       dismissUnlockBanner,
       rankings,
@@ -4707,8 +4882,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unlockAccess,
       updateNickname,
       upgradeStat,
+      smartUpgradeAllStats,
       getBulkUpgradeCost: getBulkUpgradeCostBound,
       levelUpHero,
+      levelUpDeckEvenly,
       ascendHero,
       ascendAllHeroes,
       toggleDeckHero,
@@ -4803,6 +4980,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       offlineReward,
       lastResultModal,
       dismissResultModal,
+      bossDefeatNotice,
+      dismissBossDefeatNotice,
       unlockBanner,
       dismissUnlockBanner,
       rankings,
@@ -4813,8 +4992,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unlockAccess,
       updateNickname,
       upgradeStat,
+      smartUpgradeAllStats,
       getBulkUpgradeCostBound,
       levelUpHero,
+      levelUpDeckEvenly,
       ascendHero,
       ascendAllHeroes,
       toggleDeckHero,

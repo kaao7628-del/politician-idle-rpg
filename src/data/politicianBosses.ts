@@ -15,7 +15,57 @@ export interface PoliticianBossSpec {
   hpMult: number;
   /** Boss ATK multiplier relative to stage base enemy ATK */
   atkMult: number;
+  /** Campaign Chapter title for the 5-stage arc leading up to this boss */
+  chapterName?: string;
+  /** Telegraphed ultimate skill name that players can counter with 대국민 반박 (BREAK) */
+  breakSkillName?: string;
 }
+
+export const CAMPAIGN_CHAPTER_NAMES: string[] = [
+  '초선 보궐선거',
+  '여의도 방탄전선',
+  'A4 담화 공방전',
+  '특검 압수수색전',
+  '청문회 24자리 설전',
+  '법전 낭독 본회의',
+  '사이다 직설 토론장',
+  '데이터 팩폭 전선',
+  '한강 르네상스 결전',
+  '4대강 불도저 공세',
+  '우주의 기운 결집전',
+  '추다르크 법사위전',
+  '금융실명제 대격변',
+  '햇볕 포용 정상회담',
+  '관세 500% 통상전쟁',
+  'DOGE 예산 삭감전',
+  '봉하 사자후 대합창',
+  '새마을 초월 총돌격',
+  '여의도 절대 정상화',
+  '집현전 훈민정음 심판',
+];
+
+export const BOSS_BREAK_SKILL_NAMES: Record<string, string> = {
+  ahn_cs: '단일화 간보기 선언',
+  bulletproof_leader: '5겹 케블라 방탄막',
+  moon_ji: 'A4 30장 수면 낭독',
+  prosecutor_boss: '파란박스 500개 압수수색',
+  han_dh: '청문회 24자리 반문',
+  cho_gk: '3년은 너무 길다 선고',
+  hong_jp: '홍카콜라 사이다 직설포',
+  lee_js: '양두구육 키보드 팩폭',
+  oh_sh: '한강 물폭탄 세례',
+  lee_mb: '4대강 녹조 불도저',
+  park_gh: '유체이탈 우주 폭격',
+  choo_ma: '추다르크 철퇴 선고',
+  kim_ys: '새벽 닭목 금융실명제',
+  kim_dj: '초고출력 햇볕 광선',
+  trump: '보복 관세 500% 폭탄',
+  elon_musk: 'DOGE 황금 전기톱',
+  roh_mh: '초월 코알라 사자후',
+  park_jh: '새마을 초월 총돌격',
+  shin_cs: '기가창섭 절대 정상화',
+  sejong: '훈민정음 철야 운석우',
+};
 
 /**
  * 20-Politician Milestone Boss Roster (v2.0.0):
@@ -238,7 +288,12 @@ export function getStagePoliticianBoss(stage: number): PoliticianBossSpec | null
   const slot = Math.floor(s / 5 - 1);
   const idx = slot % POLITICIAN_BOSS_ROSTER.length;
   const cycle = Math.floor(slot / POLITICIAN_BOSS_ROSTER.length);
-  return applyMultiTermBossPrestige(POLITICIAN_BOSS_ROSTER[idx], cycle);
+  const spec = applyMultiTermBossPrestige(POLITICIAN_BOSS_ROSTER[idx], cycle);
+  return {
+    ...spec,
+    chapterName: CAMPAIGN_CHAPTER_NAMES[idx],
+    breakSkillName: BOSS_BREAK_SKILL_NAMES[spec.heroId] || spec.bossTitle,
+  };
 }
 
 /**
@@ -250,5 +305,46 @@ export function getTowerPoliticianBoss(floor: number): PoliticianBossSpec {
   const slot = f - 1;
   const idx = slot % POLITICIAN_BOSS_ROSTER.length;
   const cycle = Math.floor(slot / POLITICIAN_BOSS_ROSTER.length);
-  return applyMultiTermBossPrestige(POLITICIAN_BOSS_ROSTER[idx], cycle);
+  const spec = applyMultiTermBossPrestige(POLITICIAN_BOSS_ROSTER[idx], cycle);
+  return {
+    ...spec,
+    chapterName: CAMPAIGN_CHAPTER_NAMES[idx],
+    breakSkillName: BOSS_BREAK_SKILL_NAMES[spec.heroId] || spec.bossTitle,
+  };
+}
+
+export interface CampaignChapterInfo {
+  chapterNum: number;
+  chapterName: string;
+  nextBossStage: number;
+  stagesLeft: number;
+  boss: PoliticianBossSpec;
+  recruitsOnClear: boolean;
+}
+
+/**
+ * Returns the current 5-stage Political Campaign Chapter & countdown to the next Politician Boss.
+ * Stages 5 (안철수), 10 (이재명), and 15 (문재인) recruit the defeated boss directly on first clear!
+ */
+export function getCampaignChapterInfo(stage: number): CampaignChapterInfo {
+  const s = Math.max(1, Math.floor(stage));
+  const chapterNum = Math.ceil(s / 5);
+  const nextBossStage = chapterNum * 5;
+  const stagesLeft = nextBossStage - s;
+  const idx = (chapterNum - 1) % POLITICIAN_BOSS_ROSTER.length;
+  const cycle = Math.floor((chapterNum - 1) / POLITICIAN_BOSS_ROSTER.length);
+  const baseBoss = applyMultiTermBossPrestige(POLITICIAN_BOSS_ROSTER[idx], cycle);
+  const chapterName = CAMPAIGN_CHAPTER_NAMES[idx] || '여의도 총력전';
+  return {
+    chapterNum,
+    chapterName,
+    nextBossStage,
+    stagesLeft,
+    boss: {
+      ...baseBoss,
+      chapterName,
+      breakSkillName: BOSS_BREAK_SKILL_NAMES[baseBoss.heroId] || baseBoss.bossTitle,
+    },
+    recruitsOnClear: nextBossStage <= 15,
+  };
 }

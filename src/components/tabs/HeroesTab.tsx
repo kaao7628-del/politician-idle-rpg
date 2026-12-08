@@ -277,6 +277,7 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
     getHeroVariant,
     setHeroVariant,
     levelUpHero,
+    levelUpDeckEvenly,
     ascendHero,
     ascendAllHeroes,
     breakthroughHero,
@@ -549,22 +550,34 @@ export const HeroesTab: React.FC<HeroesTabProps> = ({ initialSubTab = 'HEROES' }
               <span className="text-label num text-patina-200">{formatNum(state.exp)}</span>
             </div>
 
-            {batchAscendCount > 0 ? (
+            <div className="flex items-center gap-1.5 shrink-0">
               <Button
-                variant="gold"
+                variant="patina"
                 size="sm"
                 hapticTap
-                onClick={ascendAllHeroes}
-                leftIcon={<StarIcon size={13} />}
+                onClick={levelUpDeckEvenly}
+                leftIcon={<BoltIcon size={13} />}
                 className="!min-h-[44px]"
               >
-                일괄 승급 ({batchAscendCount})
+                덱 일괄 강화
               </Button>
-            ) : (
-              <span className="text-cap text-tx-lo num">
-                표시 {filteredHeroes.length} / {CHARACTERS.length}
-              </span>
-            )}
+              {batchAscendCount > 0 ? (
+                <Button
+                  variant="gold"
+                  size="sm"
+                  hapticTap
+                  onClick={ascendAllHeroes}
+                  leftIcon={<StarIcon size={13} />}
+                  className="!min-h-[44px]"
+                >
+                  일괄 승급 ({batchAscendCount})
+                </Button>
+              ) : (
+                <span className="text-cap text-tx-lo num hidden min-[390px]:inline">
+                  {filteredHeroes.length}/{CHARACTERS.length}
+                </span>
+              )}
+            </div>
           </div>
 
           {/* Horizontal Filter Chips (44px touch height wrapper) */}

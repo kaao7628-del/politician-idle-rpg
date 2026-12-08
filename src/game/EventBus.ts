@@ -4,6 +4,7 @@ import {
   CharacterSkill,
   FormationCol,
   FormationRow,
+  HeroCombatContribution,
   HeroVariant,
   PvPDeckSnapshotItem,
   Rarity,
@@ -90,6 +91,15 @@ export interface SkillSlotState {
   isReady: boolean;
 }
 
+export interface BossDefeatEvent {
+  stage: number;
+  reason: 'WIPE' | 'TIMEOUT';
+  bossName: string;
+  bossHpPct: number;
+  bossHeroId?: string;
+  topContributors: HeroCombatContribution[];
+}
+
 export interface BattleHudUpdate {
   mode: BattleMode;
   stageNumber: number;
@@ -110,6 +120,12 @@ export interface BattleHudUpdate {
   wbDamage?: number;
   wbPhase?: 0 | 1 | 2 | 3;
   dungeonGimmickText?: string;
+  bossBreakCharging?: {
+    skillName: string;
+    progressPct: number;
+    secLeft: number;
+  };
+  bossBrokenSec?: number;
 }
 
 export interface BattleModeCompleteEvent {
@@ -121,6 +137,7 @@ export interface BattleModeCompleteEvent {
   diaReward: number;
   rival?: RankingEntry;
   damageDealt?: number;
+  damageBreakdown?: HeroCombatContribution[];
 }
 
 export interface StartPvPEvent {
@@ -172,4 +189,5 @@ export const EVT = {
   ULT_CUTIN: 'ULT_CUTIN',
   MODE_COMPLETE: 'MODE_COMPLETE',
   STAGE_CLEARED: 'STAGE_CLEARED',
+  BOSS_DEFEAT: 'BOSS_DEFEAT',
 } as const;

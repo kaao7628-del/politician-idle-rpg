@@ -1,5 +1,7 @@
 import React, { useEffect, useRef } from 'react';
+import { CHARACTER_MAP } from '../data/characters';
 import { DAILY_CASH_STIPEND_WON } from '../data/cashPackages';
+import { getCampaignChapterInfo } from '../data/politicianBosses';
 import { useBattleHud, useGame } from '../state/gameStore';
 import {
   computeWorldBossTier,
@@ -127,6 +129,9 @@ export const TopHud: React.FC<TopHudProps> = ({
   const chapterBiomes = ['윤중로', '정론관', '대토론장', '광화문', '청와대'];
   const biomeLabel =
     chapterBiomes[Math.floor(Math.max(0, state.stage - 1) / 5) % chapterBiomes.length];
+  const chapterInfo = getCampaignChapterInfo(state.stage);
+  const nextBossName =
+    CHARACTER_MAP[chapterInfo.boss.heroId]?.name || chapterInfo.boss.bossTitle;
 
   const modeLabel = (() => {
     switch (hud.mode) {
@@ -309,6 +314,38 @@ export const TopHud: React.FC<TopHudProps> = ({
           )}
         </div>
 
+        {/* Campaign Chapter Horizon + Next Politician Boss Countdown (v1.1.0) */}
+        {!isSpecialMode && (
+          <div className="mt-0.5 flex items-center justify-center">
+            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-ink-950/85 border border-gold-700/45 text-[10.5px] leading-tight max-w-full">
+              <span className="font-extrabold text-gold-300 shrink-0">
+                Ch.{chapterInfo.chapterNum} {chapterInfo.chapterName}
+              </span>
+              <span className="text-ink-500">·</span>
+              <span className="text-tx-md truncate">
+                {chapterInfo.nextBossStage}층 [{nextBossName}]{' '}
+                <span
+                  className={
+                    chapterInfo.stagesLeft === 0
+                      ? 'font-extrabold text-dan-300'
+                      : chapterInfo.recruitsOnClear
+                        ? 'font-bold text-patina-300'
+                        : 'font-bold text-gold-200'
+                  }
+                >
+                  {chapterInfo.stagesLeft === 0
+                    ? chapterInfo.recruitsOnClear
+                      ? '영입 보스전!'
+                      : '보스전!'
+                    : chapterInfo.recruitsOnClear
+                      ? `영입 D-${chapterInfo.stagesLeft}`
+                      : `D-${chapterInfo.stagesLeft}`}
+                </span>
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Row 3: Mode-Specific Progress (World Boss 4-Phase | Boss HP | 8-Segment Wave) */}
         <div className="mt-1.5">
           {isWorldBoss ? (
@@ -405,6 +442,28 @@ export const TopHud: React.FC<TopHudProps> = ({
                   style={{ width: `${bossHpPct}%` }}
                 />
               </div>
+              {hud.bossBreakCharging ? (
+                <div className="mt-1 px-1.5 py-1 rounded-xs bg-gradient-to-r from-dan-900/95 via-[#3d170c]/95 to-dan-900/95 border border-gold-300/85">
+                  <div className="flex items-center justify-between gap-1 text-[10.5px] font-extrabold text-gold-200 leading-tight">
+                    <span className="truncate">
+                      ⚠️ {hud.bossBreakCharging.skillName} · 반박 {hud.bossBreakCharging.progressPct}%
+                    </span>
+                    <span className="num text-dan-200 shrink-0">
+                      {hud.bossBreakCharging.secLeft.toFixed(1)}s · 탭/스킬!
+                    </span>
+                  </div>
+                  <div className="mt-0.5 h-1.5 w-full rounded-full bg-ink-950 overflow-hidden border border-gold-500/40">
+                    <div
+                      className="h-full bg-gradient-to-r from-gold-400 via-amber-300 to-paper-100 transition-all duration-100"
+                      style={{ width: `${Math.min(100, Math.max(0, hud.bossBreakCharging.progressPct))}%` }}
+                    />
+                  </div>
+                </div>
+              ) : hud.bossBrokenSec && hud.bossBrokenSec > 0 ? (
+                <div className="mt-1 px-2 py-0.5 rounded-xs bg-gold-500/90 border border-gold-200 text-[10.5px] font-extrabold text-ink-950 text-center">
+                  💥 대국민 반박 BREAK! 받는 피해 ×2배 ({hud.bossBrokenSec.toFixed(1)}s)
+                </div>
+              ) : null}
               {hud.dungeonGimmickText && (
                 <div className="mt-1 text-badge text-gold-200 font-bold text-center truncate">
                   {hud.dungeonGimmickText}

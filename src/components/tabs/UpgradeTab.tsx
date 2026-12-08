@@ -244,7 +244,7 @@ export interface UpgradeTabProps {
 }
 
 export const UpgradeTab: React.FC<UpgradeTabProps> = ({ initialSubTab = 'UPGRADE' }) => {
-  const { state: rawState, bonuses, upgradeStat, showToast } = useGame();
+  const { state: rawState, bonuses, upgradeStat, smartUpgradeAllStats, showToast } = useGame();
   const state = rawState as ExtendedUpgradeState;
   const [subTab, setSubTab] = useState<UpgradeSubTab>(initialSubTab);
   const [bulk, setBulk] = useState<BulkOption>(1);
@@ -379,6 +379,19 @@ export const UpgradeTab: React.FC<UpgradeTabProps> = ({ initialSubTab = 'UPGRADE
               role="group"
               aria-label="일괄 강화 배수"
             >
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.tap();
+                  smartUpgradeAllStats();
+                }}
+                aria-label="추천 일괄 강화"
+                className="min-h-[44px] px-0.5 flex items-center justify-center mr-0.5"
+              >
+                <span className="h-7 px-2 rounded-xs flex items-center justify-center text-[11px] font-extrabold border bg-patina-800 border-patina-400 text-patina-100 shadow-frame whitespace-nowrap">
+                  추천 강화
+                </span>
+              </button>
               {([1, 10, 'MAX'] as const).map((opt) => {
                 const active = bulk === opt;
                 return (

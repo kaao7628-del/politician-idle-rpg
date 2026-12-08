@@ -400,7 +400,7 @@ const GameShell: React.FC = () => {
           />
           <BuffChips compact={activeTab !== null} onOpenDish={() => setDishOpen(true)} />
           <CpDeltaTicker />
-          <BattleOverlays compact={activeTab !== null} />
+          <BattleOverlays compact={activeTab !== null} onNavigate={navigateTo} />
           <SkillDock />
         </section>
 

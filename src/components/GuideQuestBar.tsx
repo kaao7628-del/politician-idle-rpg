@@ -1,6 +1,7 @@
 import React from 'react';
 import { haptic } from '../hooks/useHoldRepeat';
-import { GUIDE_QUESTS, useGame } from '../state/gameStore';
+import { useGame } from '../state/gameStore';
+import { getGuideQuest, getPoliticalRank } from '../systems/guideQuests';
 import { CheckIcon, ChevronRightIcon, DiaGem, PollDice } from '../ui';
 import { formatNum } from '../utils/format';
 
@@ -8,30 +9,14 @@ export interface GuideQuestBarProps {
   onNavigate: (target: string) => void;
 }
 
-const QUEST_NAV_TARGETS: string[] = [
-  'GROW:upgrade',        // 0: 언변력 Lv.10
-  'SUMMON',              // 1: 정치인 소환 30회
-  'DECK',                // 2: 출전 덱 8명
-  'BATTLE',              // 3: 스테이지 3 돌파
-  'SUMMON',              // 4: 긴급 추경 1회
-  'SUMMON',              // 5: 소환 Lv.6
-  'SUMMON',              // 6: 소환 Lv.8
-  'ADVENTURE:dungeon',   // 7: 무한의 탑 5층
-  'BATTLE',              // 8: 스테이지 15 돌파
-  'HEROES',              // 9: 잠재력 리롤 1회
-  'GROW:trait',          // 10: 당헌 특성 1포인트
-  'SHEET:dish',          // 11: 여의도 회식 1회
-  'ADVENTURE:worldboss', // 12: 월드보스 1회
-];
-
 /**
- * Compact clickable Guide Quest bar sitting directly between Battle Arena and Tabs (§1.5.1, §2.7).
- * Enforces >=44px touch height while remaining sleek (single-line lacquer bar).
+ * Infinite Political Career Guide Quest bar sitting directly between Battle Arena and Tabs (v1.1.0).
+ * Never disappears after quest #13 — displays political rank badge + infinite scaling goals!
  */
 export const GuideQuestBar: React.FC<GuideQuestBarProps> = ({ onNavigate }) => {
   const { state, claimGuideQuest } = useGame();
-  const quest = GUIDE_QUESTS[state.questStep];
-  if (!quest) return null;
+  const quest = getGuideQuest(state.questStep);
+  const rank = getPoliticalRank(state.questStep);
 
   const current = quest.progress(state);
   const done = current >= quest.target;
@@ -43,8 +28,7 @@ export const GuideQuestBar: React.FC<GuideQuestBarProps> = ({ onNavigate }) => {
       claimGuideQuest();
     } else {
       haptic.tap();
-      const target = QUEST_NAV_TARGETS[state.questStep] || 'GROW';
-      onNavigate(target);
+      onNavigate(quest.navTarget || 'GROW');
     }
   };
 
@@ -80,7 +64,7 @@ export const GuideQuestBar: React.FC<GuideQuestBarProps> = ({ onNavigate }) => {
               : 'bg-ink-800 border border-gold-700/60 text-gold-200'
           }`}
         >
-          가이드 {state.questStep + 1}
+          {rank.shortTitle} #{state.questStep + 1}
         </span>
         <span className="text-body font-bold text-tx-hi truncate">{quest.title}</span>
         <span className="num text-cap text-tx-lo shrink-0">

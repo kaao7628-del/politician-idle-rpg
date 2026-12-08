@@ -1,5 +1,5 @@
-export const APP_VERSION = '1.0';
-export const APP_BUILD_NUMBER = 15;
+export const APP_VERSION = '1.1';
+export const APP_BUILD_NUMBER = 16;
 
 export const REMOTE_VERSION_URL =
   'https://kaao7628-del.github.io/politician-idle-rpg/downloads/latest.json';

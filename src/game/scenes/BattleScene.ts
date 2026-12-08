@@ -45,6 +45,7 @@ import { sound } from '../../utils/sound';
 import {
   BattleMode,
   CharacterDef,
+  HeroCombatContribution,
   HeroVariant,
   PvPDeckSnapshotItem,
   RARITY_META,
@@ -54,6 +55,7 @@ import {
   BattleHudUpdate,
   BattleModeCompleteEvent,
   BattleSyncPayload,
+  BossDefeatEvent,
   BossWarningEvent,
   CombatHeroConfig,
   CutInEvent,
@@ -330,6 +332,16 @@ export class BattleScene extends Phaser.Scene {
   private activeAfterimageCount = 0;
   // v2.0.0 Global ally auto-skill stagger queue (prevents 10 ultimates firing on the same frame)
   private allySkillStaggerSec = 0;
+  // v1.1.0 Combat DPS/Heal meter & Politician Boss "대국민 반박 (BREAK)" state
+  private heroDamageMap = new Map<string, number>();
+  private heroHealMap = new Map<string, number>();
+  private bossChargeCooldown = 6.5;
+  private bossChargingSec = 0;
+  private bossChargeMaxSec = 3.4;
+  private bossBreakPct = 0;
+  private bossBrokenSec = 0;
+  private bossChargeSkillName = '';
+  private bossChargeUnit: CombatUnit | null = null;
 
   constructor() {
     super('BattleScene');
@@ -1369,6 +1381,121 @@ export class BattleScene extends Phaser.Scene {
         this.applyDirectDamage(e, teamAtk * mult, true, true);
       }
     }
+
+    // Manual tap contributes +16% toward Politician Boss "대국민 반박 (BREAK)" interrupt!
+    if (this.bossChargingSec > 0 && this.bossChargeUnit && !this.bossChargeUnit.dead) {
+      this.applyBossBreakProgress(16);
+    }
+  }
+
+  private resetCombatMetrics() {
+    this.heroDamageMap.clear();
+    this.heroHealMap.clear();
+    this.bossChargeCooldown = 6.5;
+    this.bossChargingSec = 0;
+    this.bossBreakPct = 0;
+    this.bossBrokenSec = 0;
+    this.bossChargeSkillName = '';
+    this.bossChargeUnit = null;
+  }
+
+  private getTopContributors(limit = 5): HeroCombatContribution[] {
+    const ids = new Set<string>([...this.heroDamageMap.keys(), ...this.heroHealMap.keys()]);
+    const list: HeroCombatContribution[] = [];
+    for (const heroId of ids) {
+      const def = CHARACTER_MAP[heroId];
+      if (!def) continue;
+      list.push({
+        heroId,
+        name: getHeroDisplayName(def),
+        rarity: def.rarity,
+        damage: Math.floor(this.heroDamageMap.get(heroId) || 0),
+        heal: Math.floor(this.heroHealMap.get(heroId) || 0),
+      });
+    }
+    list.sort((a, b) => b.damage - a.damage || b.heal - a.heal);
+    return list.slice(0, limit);
+  }
+
+  private applyBossBreakProgress(amountPct: number) {
+    if (this.bossChargingSec <= 0 || !this.bossChargeUnit || this.bossChargeUnit.dead) return;
+    this.bossBreakPct = Math.min(100, this.bossBreakPct + amountPct);
+    const boss = this.bossChargeUnit;
+    this.spawnBurstParticles(boss.container.x, boss.container.y - 16, 0xfde047, 5);
+    if (this.bossBreakPct >= 100) {
+      // BREAK SUCCESS! Cancel boss ultimate, stun 3.5s, 2x damage taken!
+      this.bossChargingSec = 0;
+      this.bossBreakPct = 0;
+      this.bossBrokenSec = 3.5;
+      this.bossChargeCooldown = 10.5;
+      boss.stunSec = Math.max(boss.stunSec, 3.5);
+      boss.skillTimer = Math.max(boss.skillTimer, 5.0);
+      this.comboCount += 10;
+      this.comboDecaySec = 4.0;
+      if (this.feverActiveSec <= 0) {
+        this.feverPct = Math.min(100, this.feverPct + 15);
+      }
+      const stageGold = getStageEnemyStats(Math.max(1, this.syncState?.stage || 1)).goldReward;
+      this.pendingRewardGold += stageGold * 4;
+      sound.playSummonFanfare(true, false);
+      this.shakeCamera(240, 0.011);
+      this.flashCamera(160, 253, 224, 71);
+      this.spawnRingVfx(boss.container.x, boss.container.y, 0xfde047, 0.6, 2.5, 0.42);
+      this.spawnBurstParticles(boss.container.x, boss.container.y - 10, 0xfde047, 14);
+      this.spawnStatusTag(boss, '대국민 반박 BREAK! 피해×2', '#fde047');
+      this.showCenterBanner('💥 대국민 반박 성공! 보스 그로기 · 피해 ×2배!', '#fde047');
+      this.emitHudNow();
+    }
+  }
+
+  private updatePoliticianBossBreak(simDt: number, enemies: CombatUnit[], allies: CombatUnit[]) {
+    if (this.mode !== 'IDLE_STAGE' && this.mode !== 'TOWER') return;
+    const polBoss = enemies.find((e) => e.isPoliticianBoss && !e.dead);
+    if (!polBoss) {
+      this.bossChargingSec = 0;
+      this.bossBrokenSec = 0;
+      this.bossChargeUnit = null;
+      return;
+    }
+
+    if (this.bossBrokenSec > 0) {
+      this.bossBrokenSec = Math.max(0, this.bossBrokenSec - simDt);
+      return;
+    }
+
+    if (this.bossChargingSec > 0) {
+      this.bossChargingSec = Math.max(0, this.bossChargingSec - simDt);
+      if (this.bossChargingSec <= 0) {
+        // Charge completed without interrupt -> unleash boss signature AoE blast!
+        this.bossBreakPct = 0;
+        this.bossChargeCooldown = 9.0;
+        sound.playSkill('HEAVY');
+        this.shakeCamera(220, 0.01);
+        this.spawnRingVfx(polBoss.container.x, polBoss.container.y, 0xf43f5e, 0.5, 2.4, 0.4);
+        this.spawnStatusTag(polBoss, `${this.bossChargeSkillName}!`, '#fb7185');
+        for (const a of allies) {
+          if (!a.dead) this.applyDamage(polBoss, a, 1.15, true);
+        }
+      }
+      return;
+    }
+
+    this.bossChargeCooldown -= simDt;
+    if (this.bossChargeCooldown <= 0) {
+      this.bossChargeUnit = polBoss;
+      this.bossChargingSec = this.bossChargeMaxSec;
+      this.bossBreakPct = 0;
+      const spec =
+        this.mode === 'TOWER'
+          ? getTowerPoliticianBoss(this.activeTowerFloor)
+          : getStagePoliticianBoss(this.syncState?.stage || 5);
+      this.bossChargeSkillName =
+        spec?.breakSkillName || polBoss.heroConfig?.activeSkill.name || '정치 필살기';
+      sound.playBossSiren();
+      this.spawnRingVfx(polBoss.container.x, polBoss.container.y, 0xf59e0b, 0.45, 2.0, 0.35);
+      this.spawnStatusTag(polBoss, `⚠️ 반박 찬스!`, '#fde047');
+      this.emitHudNow();
+    }
   }
 
   private igniteFeverMode() {
@@ -2071,6 +2198,7 @@ export class BattleScene extends Phaser.Scene {
 
   private resetIdleStage() {
     this.cancelPendingModeReset();
+    this.resetCombatMetrics();
     this.mode = 'IDLE_STAGE';
     this.waveKills = 0;
     this.waveRequired = this.getWaveRequiredForStage(this.syncState?.stage || 1);
@@ -2114,6 +2242,7 @@ export class BattleScene extends Phaser.Scene {
   private triggerStageBoss() {
     if (!this.syncState) return;
     this.cancelPendingModeReset();
+    this.resetCombatMetrics();
     this.isBossActive = true;
     this.modeTimerSec = 35 + (this.syncState.bossTimerBonusSec || 0);
     this.syncBgmTrackForArena();
@@ -2223,6 +2352,7 @@ export class BattleScene extends Phaser.Scene {
   ) {
     if (!this.syncState) return;
     this.cancelPendingModeReset();
+    this.resetCombatMetrics();
     this.mode = mode;
     this.activeRival = null;
     this.clearWorldBossState();
@@ -2345,6 +2475,7 @@ export class BattleScene extends Phaser.Scene {
   private startPvPMode(rival: RankingEntry, rivalDeck: PvPDeckSnapshotItem[]) {
     if (!this.syncState) return;
     this.cancelPendingModeReset();
+    this.resetCombatMetrics();
     this.mode = 'PVP_ARENA';
     this.activeRival = rival;
     // P0-3 fix: Clear any idle-stage FEVER / combo state so PvP Arena is 100% fair and symmetric!
@@ -2546,6 +2677,7 @@ export class BattleScene extends Phaser.Scene {
   private startWorldBossMode() {
     if (!this.syncState) return;
     this.cancelPendingModeReset();
+    this.resetCombatMetrics();
     this.mode = 'WORLD_BOSS';
     this.activeRival = null;
     // P0-3 fix: Reset carried-over idle FEVER/combo at World Boss start for fair 60s DPS ranking!
@@ -2700,6 +2832,7 @@ export class BattleScene extends Phaser.Scene {
       expReward: 0,
       diaReward: 0,
       damageDealt: totalDamage,
+      damageBreakdown: this.getTopContributors(5),
     });
 
     this.cancelPendingModeReset();
@@ -3000,6 +3133,21 @@ export class BattleScene extends Phaser.Scene {
 
     if (allies.length === 0) {
       if (this.mode === 'IDLE_STAGE') {
+        if (this.isBossActive) {
+          const bossUnit = enemies.find((e) => e.isBoss);
+          const bossHpPct = bossUnit
+            ? Math.max(1, Math.round((bossUnit.hp / Math.max(1, bossUnit.maxHp)) * 100))
+            : 50;
+          EventBus.emit<BossDefeatEvent>(EVT.BOSS_DEFEAT, {
+            stage: this.syncState.stage,
+            reason: 'WIPE',
+            bossName: this.activeBossName || `${this.syncState.stage}층 보스`,
+            bossHpPct,
+            bossHeroId: bossUnit?.heroConfig?.def.id,
+            topContributors: this.getTopContributors(3),
+          });
+        }
+        this.resetCombatMetrics();
         this.isBossActive = false;
         this.waveKills = 0;
         this.rebuildAllies();
@@ -3024,9 +3172,24 @@ export class BattleScene extends Phaser.Scene {
         this.modeTimerSec > 0
       ) {
         this.updateDungeonGimmicks(rawDt, enemies);
+      } else if ((this.mode === 'IDLE_STAGE' || this.mode === 'TOWER') && this.modeTimerSec > 0) {
+        this.updatePoliticianBossBreak(rawDt, enemies, allies);
       }
       if (this.modeTimerSec <= 0) {
         if (this.mode === 'IDLE_STAGE') {
+          const bossUnit = enemies.find((e) => e.isBoss);
+          const bossHpPct = bossUnit
+            ? Math.max(1, Math.round((bossUnit.hp / Math.max(1, bossUnit.maxHp)) * 100))
+            : 50;
+          EventBus.emit<BossDefeatEvent>(EVT.BOSS_DEFEAT, {
+            stage: this.syncState.stage,
+            reason: 'TIMEOUT',
+            bossName: this.activeBossName || `${this.syncState.stage}층 보스`,
+            bossHpPct,
+            bossHeroId: bossUnit?.heroConfig?.def.id,
+            topContributors: this.getTopContributors(3),
+          });
+          this.resetCombatMetrics();
           this.isBossActive = false;
           this.waveKills = 0;
           this.clearUnits('ENEMY');
@@ -3157,6 +3320,7 @@ export class BattleScene extends Phaser.Scene {
       expReward,
       diaReward,
       rival: finishedRival,
+      damageBreakdown: this.getTopContributors(5),
     });
 
     this.cancelPendingModeReset();
@@ -3719,6 +3883,11 @@ export class BattleScene extends Phaser.Scene {
     }
 
     const mult = skill.damageMultiplier * caster.skillDmgMult;
+
+    // Ally ultimate contributes heavily to Politician Boss "대국민 반박 (BREAK)" (+38% manual, +24% auto)!
+    if (caster.team === 'ALLY' && this.bossChargingSec > 0) {
+      this.applyBossBreakProgress(isManual ? 38 : 24);
+    }
 
     switch (skill.vfx) {
       case 'HANGUL_METEOR': {
@@ -4605,6 +4774,9 @@ export class BattleScene extends Phaser.Scene {
       if (this.wbShieldActive) scaled *= 0.3;
       else if (this.wbEnrageActive) scaled *= 1.5;
     }
+    if (target.isPoliticianBoss && this.bossBrokenSec > 0) {
+      scaled *= 2.0;
+    }
     scaled *= this.processHitShield(target, isSkill ? 3 : 1);
     const dmg = Math.max(1, Math.floor(scaled));
 
@@ -4715,10 +4887,18 @@ export class BattleScene extends Phaser.Scene {
       if (this.wbShieldActive) dmg *= 0.3;
       else if (this.wbEnrageActive) dmg *= 1.5;
     }
+    if (target.isPoliticianBoss && this.bossBrokenSec > 0) {
+      dmg *= 2.0;
+    }
     if (attacker.team === 'ALLY') {
       dmg *= this.processHitShield(target, isSkill ? 3 : 1);
     }
     dmg = Math.max(1, Math.floor(dmg));
+
+    if (attacker.team === 'ALLY' && attacker.heroConfig) {
+      const hid = attacker.heroConfig.def.id;
+      this.heroDamageMap.set(hid, (this.heroDamageMap.get(hid) || 0) + dmg);
+    }
 
     if (target.shieldHp > 0) {
       const absorbed = Math.min(target.shieldHp, dmg);
@@ -4858,6 +5038,10 @@ export class BattleScene extends Phaser.Scene {
         : 1;
     const heal = Math.max(1, Math.floor(amount * ruleHealMult));
     target.hp = Math.min(target.maxHp, target.hp + heal);
+    if (target.team === 'ALLY' && target.heroConfig) {
+      const hid = target.heroConfig.def.id;
+      this.heroHealMap.set(hid, (this.heroHealMap.get(hid) || 0) + heal);
+    }
     if (this.isEcoMode && this.activeDamageTextCount >= 10) return;
     this.acquireDmgSlot(
       target.container.x + Phaser.Math.Between(-10, 10),
@@ -5318,6 +5502,15 @@ export class BattleScene extends Phaser.Scene {
         this.mode === 'TOWER'
           ? this.dungeonGimmickText || undefined
           : undefined,
+      bossBreakCharging:
+        this.bossChargingSec > 0
+          ? {
+              skillName: this.bossChargeSkillName,
+              progressPct: Math.round(this.bossBreakPct),
+              secLeft: Number(this.bossChargingSec.toFixed(1)),
+            }
+          : undefined,
+      bossBrokenSec: this.bossBrokenSec > 0 ? Number(this.bossBrokenSec.toFixed(1)) : undefined,
     });
   }
 }

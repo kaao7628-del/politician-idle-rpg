@@ -512,6 +512,14 @@ export interface RankingEntry {
   isMock?: boolean;
 }
 
+export interface HeroCombatContribution {
+  heroId: string;
+  name: string;
+  rarity: Rarity;
+  damage: number;
+  heal: number;
+}
+
 export interface ResultModalData {
   mode: BattleMode;
   victory: boolean;
@@ -525,6 +533,7 @@ export interface ResultModalData {
   dungeonKind?: 'gold' | 'exp' | 'raid';
   rival?: RankingEntry;
   canRetry?: boolean;
+  damageBreakdown?: HeroCombatContribution[];
 }
 
 export interface UnlockBannerNotice {

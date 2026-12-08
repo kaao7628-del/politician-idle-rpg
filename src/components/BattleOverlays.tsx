@@ -23,8 +23,12 @@ import { HeroAvatar } from './HeroAvatar';
  * In-Arena Battle Overlays rendered strictly inside the battle section (§1.5.1, U5).
  * Positioned dynamically from `--hud-h` so nothing ever collides with TopHud or SideRail.
  */
-export const BattleOverlays: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+export const BattleOverlays: React.FC<{
+  compact?: boolean;
+  onNavigate?: (target: string) => void;
+}> = ({ compact = false, onNavigate }) => {
   const { hud, bossWarning, cutIn } = useBattleHud();
+  const { bossDefeatNotice, dismissBossDefeatNotice } = useGame();
   const feverOn = hud.feverActiveSec > 0;
 
   const warningHeader = (() => {
@@ -136,7 +140,64 @@ export const BattleOverlays: React.FC<{ compact?: boolean }> = ({ compact = fals
         </div>
       )}
 
-      {/* 5. Dramatic Manga Speed-Line Ultimate Cut-In Strip (strictly clear of HUD, Combo & SideRails) */}
+      {/* 5.5 Boss Defeat Diagnosis & Auto-Farm Recovery Card (v1.1.0, solid dark bg) */}
+      {bossDefeatNotice && !hud.isBossActive && (
+        <div className="absolute bottom-[76px] inset-x-2 z-30 pointer-events-auto flex justify-center">
+          <div className="w-full max-w-[360px] rounded-sm bg-ink-950/95 border border-dan-400/85 shadow-[0_8px_24px_rgba(0,0,0,0.85)] px-2.5 py-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[11.5px] font-extrabold text-dan-200 leading-snug">
+                  ⚠️ {bossDefeatNotice.stage}층 {bossDefeatNotice.bossName}{' '}
+                  {bossDefeatNotice.reason === 'WIPE' ? '전원 격파' : '시간 초과'}{' '}
+                  <span className="num text-gold-300">(남은 HP {bossDefeatNotice.bossHpPct}%)</span>
+                </div>
+                <div className="text-[10.5px] text-tx-md leading-snug mt-0.5">
+                  안전 파밍 모드로 전환했습니다. 강화 후 우측 [보스 도전]으로 재도전하세요.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.tap();
+                  dismissBossDefeatNotice();
+                }}
+                aria-label="진단 카드 닫기"
+                className="w-7 h-7 shrink-0 rounded-xs bg-ink-900 border border-ink-700 text-tx-lo text-xs font-bold grid place-items-center"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-1.5">
+              <Button
+                variant="gold"
+                size="sm"
+                hapticTap
+                onClick={() => {
+                  dismissBossDefeatNotice();
+                  onNavigate?.('GROW:upgrade');
+                }}
+                className="!min-h-[34px] text-[11px]"
+              >
+                {bossDefeatNotice.reason === 'WIPE' ? '맷집/스탯 강화' : '언변력/스탯 강화'}
+              </Button>
+              <Button
+                variant="patina"
+                size="sm"
+                hapticTap
+                onClick={() => {
+                  dismissBossDefeatNotice();
+                  onNavigate?.(bossDefeatNotice.reason === 'WIPE' ? 'DECK' : 'HEROES');
+                }}
+                className="!min-h-[34px] text-[11px]"
+              >
+                {bossDefeatNotice.reason === 'WIPE' ? '진형/장비 점검' : '영웅 일괄 강화'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 6. Dramatic Manga Speed-Line Ultimate Cut-In Strip (strictly clear of HUD, Combo & SideRails) */}
       {cutIn && (
         <div
           style={

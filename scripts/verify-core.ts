@@ -23,10 +23,12 @@ import { getEffectLabel } from '../src/data/effectLabels';
 import { GEAR_SETS, GEAR_SLOTS } from '../src/data/gear';
 import { getStageEnemyStats } from '../src/data/monsters';
 import {
+  getCampaignChapterInfo,
   getStagePoliticianBoss,
   getTowerPoliticianBoss,
   POLITICIAN_BOSS_ROSTER,
 } from '../src/data/politicianBosses';
+import { getGuideQuest, getPoliticalRank } from '../src/systems/guideQuests';
 import {
   calculateSummonLevel,
   getRequiredPullsForLevel,
@@ -1794,6 +1796,55 @@ test('v2.1.0 Follow-up Overhaul: Real Archival Voices + Anti-Fatigue, Tier-5 Inf
   const bsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/scenes/BattleScene.ts'), 'utf8');
   assert.ok(bsSrc.includes('const isAllyCaster = caster.team === \'ALLY\';'), 'HANGUL_METEOR must target left/right based on caster.team');
   assert.ok(bsSrc.includes('const maxChars = isBossShout || isSkill ? 96 : 48;'), 'Boss speech bubbles must not truncate at 25 chars');
+});
+
+test('v1.1.0 Principal Game Designer Overhaul: Infinite Guide, 1st-Hour Hook, Boss Break, DPS Meter, Defeat Diagnosis & 1-Tap QoL', () => {
+  // 1. Infinite Guide Quest & Political Career Rank never terminates
+  for (const step of [0, 5, 12, 13, 25, 60, 120, 250]) {
+    const q = getGuideQuest(step);
+    assert.ok(q && q.title.length >= 4 && q.target > 0, `Guide quest #${step} must be valid`);
+    assert.ok(q.rewardDia > 0 && q.rewardGold > 0, `Guide quest #${step} must grant rewards`);
+  }
+  assert.equal(getPoliticalRank(0).title, '초선 의원');
+  assert.equal(getPoliticalRank(200).title, '여의도 황제');
+
+  // 2. Campaign Chapter Horizon & 5/10/15F recruitment flag
+  const ch1 = getCampaignChapterInfo(1);
+  assert.equal(ch1.chapterNum, 1);
+  assert.equal(ch1.nextBossStage, 5);
+  assert.equal(ch1.stagesLeft, 4);
+  assert.equal(ch1.recruitsOnClear, true);
+  const ch10 = getCampaignChapterInfo(10);
+  assert.equal(ch10.nextBossStage, 10);
+  assert.equal(ch10.stagesLeft, 0);
+  assert.equal(ch10.recruitsOnClear, true);
+  const ch21 = getCampaignChapterInfo(21);
+  assert.equal(ch21.nextBossStage, 25);
+  assert.equal(ch21.recruitsOnClear, false);
+
+  // 3. BattleScene Boss Break, DPS Meter & BossDefeat hooks
+  const bsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/scenes/BattleScene.ts'), 'utf8');
+  assert.ok(bsSrc.includes('applyBossBreakProgress'), 'BattleScene must implement Boss Break progress');
+  assert.ok(bsSrc.includes('updatePoliticianBossBreak'), 'BattleScene must tick Politician Boss Break');
+  assert.ok(bsSrc.includes('getTopContributors'), 'BattleScene must compute Top-5 DPS breakdown');
+  assert.ok(bsSrc.includes('EVT.BOSS_DEFEAT'), 'BattleScene must emit EVT.BOSS_DEFEAT on stage boss wipe/timeout');
+
+  // 4. gameStore First-Pull Legend, 5/10/15F Direct Recruitment, BossDefeat auto-farm & 1-Tap QoL
+  const gsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/state/gameStore.tsx'), 'utf8');
+  assert.ok(gsSrc.includes('isFirstEverPull'), 'gameStore must guarantee headliner LEGEND on first-ever pull');
+  assert.ok(gsSrc.includes('isDirectRecruitStage'), 'gameStore must recruit 5/10/15F politician bosses on first clear');
+  assert.ok(gsSrc.includes('smartUpgradeAllStats'), 'gameStore must expose smartUpgradeAllStats');
+  assert.ok(gsSrc.includes('levelUpDeckEvenly'), 'gameStore must expose levelUpDeckEvenly');
+  assert.ok(gsSrc.includes('EVT.BOSS_DEFEAT'), 'gameStore must subscribe to EVT.BOSS_DEFEAT');
+
+  // 5. UI components: ResultModal DPS meter, TopHud Break gauge, BattleOverlays zero backdrop-blur
+  const rmSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ResultModal.tsx'), 'utf8');
+  assert.ok(rmSrc.includes('damageBreakdown'), 'ResultModal must render Top-5 DPS breakdown');
+  const hudSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/TopHud.tsx'), 'utf8');
+  assert.ok(hudSrc.includes('bossBreakCharging') && hudSrc.includes('getCampaignChapterInfo'), 'TopHud must render Campaign Chapter & Break Gauge');
+  const boSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/BattleOverlays.tsx'), 'utf8');
+  assert.ok(boSrc.includes('bossDefeatNotice'), 'BattleOverlays must render Boss Defeat Diagnosis card');
+  assert.ok(!boSrc.includes('backdrop-blur'), 'BattleOverlays must NEVER use backdrop-blur over WebGL');
 });
 
 console.log(`\nResult: ${passed} passed, ${failed} failed`);

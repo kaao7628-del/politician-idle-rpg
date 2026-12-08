@@ -1,8 +1,8 @@
 {
-    "version":  "1.1.1",
-    "buildNumber":  17,
+    "version":  "1.0",
+    "buildNumber":  18,
     "file":  "/downloads/politician-idle-v1.0.apk",
-    "sizeBytes":  15794021,
-    "sha256":  "b0700419c2414880af2defa4b0612b1df52a86c511af1372604e63ba25f8bc95",
-    "builtAt":  "2026-12-08T07:29:03Z"
+    "sizeBytes":  15794033,
+    "sha256":  "ec735e2df10183471bb00f7c4f74e7d07aa8514894a52ade2dbca6b6668bfa88",
+    "builtAt":  "2026-12-08T07:34:16Z"
 }
